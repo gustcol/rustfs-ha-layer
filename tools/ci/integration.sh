@@ -255,12 +255,10 @@ run_backup() {
     grep -q "apparmor=${APPARMOR}" "${bk}/compose.drill.yml" || { echo "integration: could not set the AppArmor profile" >&2; return 1; }
   fi
   if [[ "${mode}" == backup ]]; then
-    # The seed adds four objects of 100 MiB and more, one of them in a single part. Four of 12 MiB
-    # with 5 MiB parts keep the multipart case (it has no usable MD5, so it takes the SHA-256 path
-    # of the backup) at a fraction of the cost. Checked, so a changed seed fails here instead of
-    # quietly running the big one.
-    sed -i.bak -E 's#(big-[1-4]\.bin", )[0-9]+, [0-9]+\)#\112, 5)#g' "${bk}/s3lite.py" && rm -f "${bk}/s3lite.py.bak"
-    [[ "$(grep -o -E 'big-[1-4]\.bin", 12, 5\)' "${bk}/s3lite.py" | wc -l | tr -d ' ')" == 4 ]] || { echo "integration: could not shrink the seed's large objects" >&2; return 1; }
+    # The seed adds four objects of 100 MiB and more, one of them in a single part. BIG_MB=12 scales
+    # them to 12 to 13 MiB (still multipart, so the SHA-256 path of the backup is covered) at a
+    # fraction of the cost; drill/01-seed.sh passes it as --big-mb.
+    export BIG_MB="${BIG_MB:-12}"
   else
     export OBJECTS="${OBJECTS:-5000}"
   fi

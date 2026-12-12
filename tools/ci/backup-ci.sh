@@ -68,7 +68,7 @@ PY
 step "seed the primary"
 use_s3 primary
 for b in "${buckets[@]}"; do py_run req PUT "/${b}" | head -1; done
-py_run seed --buckets "${bucket_csv}" --objects "${OBJECTS}" --manifest-dir /work/manifests/v0 | tee "${RESULTS}/seed.json"
+py_run seed --buckets "${bucket_csv}" --objects "${OBJECTS}" --big-mb "${BIG_MB:-12}" --manifest-dir /work/manifests/v0 | tee "${RESULTS}/seed.json"
 
 step "full backup of every bucket"
 expect_rc 0 env RUN_ID=full BUCKETS=all "${BK}/drill/run-backup.sh"
