@@ -212,7 +212,7 @@ That change is in progress and not committed.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/hardening-dark.svg">
-  <img src="images/hardening-light.svg" alt="A filesystem preflight, still in progress, runs before docker compose up and stops the start on failure. The hardened stack wraps each container in layers: kernel seccomp and AppArmor, an internal network where only HAProxy is published on loopback, and per container a non-root user, read-only root filesystem, no capabilities, no new privileges, resource limits and secrets as files. Images are pinned by digest.">
+  <img src="images/hardening-light.svg" alt="A filesystem preflight gate runs before docker compose up and stops the start on failure. The hardened stack wraps each container in layers: kernel seccomp and AppArmor, an internal network where only HAProxy is published on loopback, and per container a non-root user, read-only root filesystem, no capabilities, no new privileges, resource limits and secrets as files. Images are pinned by digest.">
 </picture>
 
 The hardening profile is a Compose override (`deploy/hardening`), so the base stacks stay as they

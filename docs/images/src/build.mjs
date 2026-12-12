@@ -55,7 +55,7 @@ function topologies(t) {
   const c = new Canvas(t, 840, 612, 'Three topologies and their status',
     'Three columns. A, distributed cluster, is the default and is tested: HAProxy in front of four erasure-coded nodes. ' +
     'B, read-only replicas, is tested with caveats and works only with a 1.0.4 replica image: HAProxy answers GET and HEAD only, ' +
-    'replicas read a volume that one writer owns. C, the HAProxy cache, is experimental: B plus a 256 MB cache that stores presigned GETs and keeps serving them after the presign expires, a known defect.');
+    'replicas read a volume that one writer owns. C, the HAProxy cache, is experimental: B plus a 256 MB cache that skips any request with credentials or a query string and stores only responses marked public; on 1.0.7 it stores nothing.');
   const cols = [
     { x: 20, name: 'A  Distributed cluster', chip: 'tested', kind: 'green' },
     { x: 300, name: 'B  Read-only replicas', chip: 'tested with caveats', kind: 'amber' },
@@ -93,7 +93,7 @@ function topologies(t) {
   const bullets = [
     ['Any node reads and writes.', 'HAProxy drops a node when', '/health/ready stops saying', '200.', 'Needs quorum: one node down', 'is survivable, two is not.', 'Smoke test runs in CI.', 'Failure runs: see the timeline.'],
     ['One writer, read-only readers', 'on the same volume.', 'Works with a 1.0.4 replica', 'image only. 1.0.7 exits on a', 'read-only data directory.', 'An overlay workaround served', 'stale and deleted objects.', 'Bucket config on replicas can', 'be stale: restart them.'],
-    ['B plus an HAProxy cache.', 'Stores presigned GETs: the', 'URL signature is the only', 'credential. Not cached: auth', 'header, cookie, admin paths.', 'Known defect: a hit is served', 'after the presign expires or', 'the key is revoked, up to 5', 'minutes. Benchmark only.'],
+    ['B plus an HAProxy cache.', 'Skips any request with', 'credentials or a query', 'string, so presigned URLs', 'are not cached. Stores only', 'responses marked public.', '1.0.7 sends Vary: Origin,', 'so it stores nothing.', 'No invalidation. Benchmark', 'only.'],
   ];
   bullets.forEach((b, i) => c.text(cols[i].x + 16, 412, b, { size: 14, gap: 19 }));
   return c.render();
@@ -126,7 +126,7 @@ function encryption(t) {
   c.box({ x: 30, y: 574, w: 350, h: 90, kind: 'purple', title: 'On disk: ciphertext only', lines: ['SSE-S3 and SSE-C objects, including', 'small ones kept inside xl.meta'], lsize: 14 });
   c.arrow([[605, 574], [605, 524]], { dashed: true });
   c.text(617, 556, 'unseals', { size: 13, fill: t.muted });
-  c.box({ x: 480, y: 576, w: 250, h: 88, kind: 'box', dashed: true, title: 'HSM seal (optional)', lines: ['PKCS#11, tested with SoftHSM2', 'hardware run: see the HSM doc'], lsize: 13 });
+  c.box({ x: 480, y: 576, w: 250, h: 88, kind: 'box', dashed: true, title: 'HSM seal (optional)', lines: ['PKCS#11, tested with SoftHSM2', 'and one run on a YubiHSM 2'], lsize: 13 });
 
   c.frame({ x: 380, y: 24, w: 350, h: 214, label: '', kind: 'purple', fillOpacity: 0.25 });
   c.text(396, 52, 'Where the data key lives', { size: 17, weight: 700 });
@@ -143,7 +143,7 @@ function encryption(t) {
     'Default mode falls back to X25519 for clients that do not offer it; strict mode refuses them.',
     'Authentication stays classical: ECDSA P-256 certificates, SigV4, AppRole secrets.',
     'RustFS 1.0.7 also has a native AWS KMS backend (RUSTFS_KMS_BACKEND=aws);',
-    'emulator tests are in progress.',
+    'tested against an emulator only, not a real AWS account.',
   ], { size: 14, fill: t.muted, gap: 20 });
   return c.render();
 }
@@ -151,11 +151,11 @@ function encryption(t) {
 // ---------------------------------------------------------------- 7. hardening and preflight
 function hardening(t) {
   const c = new Canvas(t, 760, 770, 'Container hardening layers and the preflight gate',
-    'A filesystem preflight, still in progress, runs before docker compose up and stops the start if the data directory fails its probes. ' +
+    'A filesystem preflight gate runs before docker compose up and stops the start if the data directory fails its checks. ' +
     'The hardened stack then wraps each container in layers: kernel seccomp and AppArmor, an internal network with only HAProxy published on loopback, ' +
     'and per container a non-root user, read-only root filesystem, dropped capabilities, resource limits and secrets as files. Images are pinned by digest.');
-  c.box({ x: 30, y: 20, w: 700, h: 124, kind: 'amber', dashed: true, align: 'left', title: 'Preflight gate (in progress, not in this repository yet)',
-    lines: ['fsprobe.sh measures the data directory and prints facts, no verdicts:', 'mount and device, write/rename/delete/exec, fsync latency,', 'timestamps, name length and case folding, xattr limits.', 'Runs on the host and as uid 10001 inside the pinned image.'], lsize: 14 });
+  c.box({ x: 30, y: 20, w: 700, h: 124, kind: 'blue', align: 'left', title: 'Preflight gate (scripts/preflight/gate.sh)',
+    lines: ['preflight.sh checks the data directory and returns pass, warn or fail:', 'filesystem and mount options, write/rename/delete as uid 10001,', 'fsync latency, free space, timestamps, xattr limits, shared devices.', 'The gate starts the stack only when nothing fails.'], lsize: 14 });
   c.arrow([[380, 144], [380, 196]]);
   c.chip(380, 170, 'pass', 'green');
   c.arrow([[412, 170], [530, 170]]);
