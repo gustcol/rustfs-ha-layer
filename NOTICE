@@ -33,6 +33,8 @@ helm/rustfs-ha/
     serviceAccount.automount false (the server never calls the Kubernetes API),
     podSecurityContext.seccompProfile RuntimeDefault, resource requests (cpu 500m, memory
     1Gi), and the busybox init image pinned by version and digest instead of "stable".
+  - templates/service.yaml: the console port is published only when
+    config.rustfs.console_enable is "true".
   - templates/ingress.yaml: a path without servicePort goes to the S3 port; upstream sends it
     to the console.
   - templates/ingress-certificate.yaml: added. Renders a cert-manager Certificate for the

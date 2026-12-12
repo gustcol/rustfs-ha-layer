@@ -14,6 +14,7 @@ changed templates/ingress.yaml
 added templates/networkpolicy.yaml
 added templates/prometheusrule-ha.yaml
 changed templates/pvc.yaml
+changed templates/service.yaml
 changed templates/statefulset.yaml
 added values-production.yaml
 changed values.yaml
