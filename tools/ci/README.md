@@ -1,0 +1,68 @@
+# Integration checks
+
+The four integration jobs of CI (`Integration (distributed)`, `(hardened)`, `(encryption)`,
+`(backup)`) are one script, `integration.sh MODE`. You can run the same script, with the same
+images and environment, on a Docker host before you push.
+
+**Run it before you push changes that touch `deploy/`, `scripts/` or `tools/ci/`.**
+
+```sh
+tools/ci/run-local.sh all                 # the four jobs, one after the other
+tools/ci/run-local.sh backup              # one job
+CI_REMOTE=myhost tools/ci/run-local.sh all
+```
+
+With `CI_REMOTE=host` the tree is copied with rsync to a scratch directory on that host over ssh
+(tracked files and new files that are not ignored), the job runs there, the log is fetched into
+`${TMPDIR:-/tmp}/rustfsha-ci-logs/` and the scratch directory is removed. Without it the job runs
+on the machine you are on, which needs Docker. Stacks are named `rustfsha-ci-<random>-*`, so a
+stack someone else runs on the same host is not touched. Run one `run-local.sh` per host at a
+time: the stacks use fixed local ports.
+
+The last line of every job is the result:
+
+```
+PASS integration backup in 221s
+FAIL integration encryption: step 'encrypted multipart, range and copy round trip' (status 1) after 131s
+```
+
+On failure the job also prints the last 20 to 30 log lines of each container. Nothing follows
+logs (`tail -f`), and each suite stays bounded.
+
+## Jobs
+
+| Mode | What it checks |
+| --- | --- |
+| `distributed` | 4 RustFS nodes behind HAProxy, all four up, S3 smoke test |
+| `hardened` | the same stack with `deploy/hardening`: non-root, read-only root, credentials as files |
+| `encryption` | `deploy/encryption` with hybrid post-quantum TLS and SSE-S3 (OpenBao Transit): multipart, range and copy on encrypted objects |
+| `backup` | small and self-contained (`backup-ci.sh`): seed about 150 objects, full backup, incremental, the delete guard (refused with exit 3, applied with `ALLOW_MASS_DELETE=1`), restore into an empty server, point-in-time restore. Every restore is checked by an independent client (own SigV4 code) that lists, downloads and hashes each object against the manifest |
+| `backup-large` | the same sequence with `OBJECTS` (default 5000) objects and the full-size large objects. Weekly and on request: `.github/workflows/backup-drill.yml` |
+
+The exploratory drill steps (consistency under concurrent writes, cold copy, failure injection)
+are not part of CI. Run them by hand from `scripts/backup/drill/`.
+
+## Variables
+
+| Variable | Meaning |
+| --- | --- |
+| `CI_REMOTE` | ssh host for `run-local.sh` |
+| `CI_PREFIX` | prefix of projects, containers, volumes and networks (default `rustfsha-ci`; `run-local.sh` adds a random suffix) |
+| `CI_APPARMOR_PROFILE` | name of a loaded AppArmor profile for the RustFS containers. Empty on GitHub runners. Set it on hosts where the stock profile blocks unix sockets. Never `unconfined` |
+| `CI_NET_PREFIX` | for example `10.251`: each stack gets its own `/24` (`.41` to `.44`). For hosts whose default Docker address pools are used up. Empty on GitHub runners |
+| `CI_FAULT=1` | break one check on purpose. The job must then end in FAIL; this is how to check that a failing check still fails the job |
+| `CI_TIMEOUT` | seconds per job in `run-local.sh` (default 1500) |
+| `KEEP=1` | leave the stack running after the job |
+| `OBJECTS` | number of small objects in the backup case |
+
+## Notes on how it works
+
+- Scripts that write state (certificates, `.env` files, the drill's compose project) run on a
+  copy of the tree in a temporary directory. The copy is where the AppArmor profile, the network,
+  the project names and the HAProxy file limit are applied, so the files under `deploy/` and
+  `scripts/` are never edited here.
+- Cleanup runs in an `EXIT` trap, in a subshell, with everything it needs in global variables. A
+  `local` variable of the mode function is unset when the trap runs, and with `set -u` that used to
+  turn a passing job into exit status 1.
+- `CI_FAULT=1` for `encryption` expects a wrong encryption header; for `backup` it overwrites one
+  object on the backup target before the independent check.
