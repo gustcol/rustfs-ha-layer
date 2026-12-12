@@ -97,7 +97,7 @@ jobs:
   integration:
     name: Integration (${{ matrix.mode }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     needs: [compose-haproxy]
     strategy:
       fail-fast: false
@@ -107,4 +107,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: tools/ci/integration.sh "${{ matrix.mode }}"
+      # The same script runs locally: tools/ci/run-local.sh (see tools/ci/README.md). The last line of
+      # its output is PASS or FAIL with the failing step.
+      - name: Run the suite
+        timeout-minutes: 12
+        run: tools/ci/integration.sh "${{ matrix.mode }}"

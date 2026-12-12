@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Integration tests with the official image. Each mode brings a stack up, runs a short round
-# trip through it, and tears it down again.
+# trip through it, and tears it down again. The last line of the output is always
+#   PASS integration MODE in Ns      or      FAIL integration MODE: step 'NAME' (status N) ...
 #
-#   tools/ci/integration.sh [MODE]        MODE: distributed (default), hardened, encryption, backup
+#   tools/ci/integration.sh [MODE]        MODE: distributed (default), hardened, encryption, backup, backup-large
 #   KEEP=1 tools/ci/integration.sh MODE   leave the stack running
+#   tools/ci/run-local.sh MODE|all        the same thing on a Docker host, see tools/ci/README.md
 #
 #   distributed  4 RustFS nodes behind HAProxy; HAProxy must see all four up; S3 smoke test.
 #   hardened     the same stack with deploy/hardening applied (non-root, read-only root fs,
@@ -11,31 +13,65 @@
 #   encryption   deploy/encryption distributed stack, hybrid PQ TLS at the edge, SSE-S3 with
 #                keys from OpenBao Transit; multipart, range and copy round trip on encrypted
 #                objects (scripts/pq/s3-roundtrip.sh).
-#   backup       backup drill: seed a primary, full backup to a target, restore into an empty
-#                instance, compare (scripts/backup/drill steps 00, 01, 02, 07, 09).
+#   backup       a small, self-contained backup drill (tools/ci/backup-ci.sh): full and
+#                incremental backup, the delete guard, restore into an empty server, and a
+#                download-and-hash check with an independent client (about 150 objects).
+#   backup-large the same sequence with 5000 objects and the full-size large objects (OBJECTS=n
+#                changes it). Not part of the push checks; see .github/workflows/backup-drill.yml.
+#
+# Environment (all optional):
+#   CI_PREFIX            prefix of every compose project, container, volume and network (rustfsha-ci)
+#   CI_APPARMOR_PROFILE  name of a loaded AppArmor profile for the RustFS containers. Empty on
+#                        GitHub runners. Needed on hosts where the stock profile blocks unix sockets.
+#   CI_NET_PREFIX        first two octets of a private range (for example 10.251) from which each
+#                        stack gets its own /24 network. Needed on hosts whose default Docker
+#                        address pools are used up; empty on GitHub runners.
+#   CI_FAULT=1           break one check on purpose (encryption, backup): the run must then FAIL
+#   KEEP=1               leave the stack running
 #
 # Scripts that write state (certificates, .env files) run on a temporary copy of the tree.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${here}/../.." && pwd)"
+# shellcheck source=lib.sh
+. "${here}/lib.sh"
 mode="${1:-distributed}"
+P="${CI_PREFIX:-rustfsha-ci}"
+APPARMOR="${CI_APPARMOR_PROFILE:-}"
+NET_PREFIX="${CI_NET_PREFIX:-}"
 work="$(mktemp -d)"
+CI_STEP_FILE="${work}.step"
+export CI_STEP_FILE CI_PREFIX="${P}" CI_APPARMOR_PROFILE="${APPARMOR}"
+: >"${CI_STEP_FILE}"
 start=$(date +%s)
-# shellcheck disable=SC2329  # redefined by each mode, called from teardown
-down() { :; }
+# The two functions below are redefined by each mode and called from teardown. They run in a
+# subshell, so an error in them cannot change the exit status of the job.
+# shellcheck disable=SC2329
+diag() { :; }   # print what helps to debug a failure (bounded)
+# shellcheck disable=SC2329
+down() { :; }   # remove everything the mode created
 
-# Each mode's down() runs from the EXIT trap, after the mode function returned, so the paths it
-# uses are globals: a local would be unset there and "set -u" would end the trap early.
+# Everything a mode's diag() and down() use is a global: the EXIT trap runs after the mode
+# function returned, and a "local" would be unset there (this made a green run exit 1 once).
 teardown() {
-  local rc=$?
-  if [[ "${rc}" -ne 0 ]]; then echo "integration ${mode}: FAILED (status ${rc})" >&2; fi
+  local rc=$? failed_step secs
+  set +e
+  failed_step="$(cat "${CI_STEP_FILE}" 2>/dev/null)"
+  secs=$(( $(date +%s) - start ))
+  if [[ "${rc}" -ne 0 ]]; then ( diag ) >&2; fi
   if [[ -z "${KEEP:-}" ]]; then
-    down "${rc}" >/dev/null 2>&1 || true
+    ( down ) >/dev/null 2>&1 || echo "warning: cleanup of ${mode} reported errors; check for leftovers named ${P}-*" >&2
     # Containers leave files owned by their own users in bind-mounted directories; remove those
     # through a container when the runner user cannot.
     rm -rf "${work}" 2>/dev/null ||
-      docker run --rm -v "${work}:/w" --entrypoint sh busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec -c 'rm -rf /w/* /w/.[!.]*' >/dev/null 2>&1 || true
-    rm -rf "${work}" 2>/dev/null || true
+      docker run --rm -v "${work}:/w" --entrypoint sh busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec -c 'rm -rf /w/* /w/.[!.]*' >/dev/null 2>&1
+    rm -rf "${work}" 2>/dev/null
+  fi
+  rm -f "${CI_STEP_FILE}"
+  if [[ "${rc}" -eq 0 ]]; then
+    echo "PASS integration ${mode} in ${secs}s"
+  else
+    echo "FAIL integration ${mode}: step '${failed_step:-setup}' (status ${rc}) after ${secs}s"
   fi
   exit "${rc}"
 }
@@ -68,33 +104,72 @@ wait_servers() { # wait_servers PORT BACKEND PASSWORD COUNT
   [[ "${up}" == "$4" ]]
 }
 
+# ipam_yaml N: a compose "networks.default" block with the /24 CI_NET_PREFIX.N.0, or nothing.
+ipam_block() { # ipam_block INDENT SUBNET_INDEX
+  printf '%sipam:\n%s  config:\n%s    - subnet: %s.%s.0/24\n' "$1" "$1" "$1" "${NET_PREFIX}" "$2"
+}
+
+# AppArmor override for HAProxy and the RustFS nodes of deploy/compose/distributed.yaml, when a profile is set.
+apparmor_override() {
+  local f="${work}/apparmor.yaml" n
+  {
+    echo "services:"
+    for n in haproxy node0 node1 node2 node3; do printf '  %s:\n    security_opt:\n      - apparmor=%s\n' "${n}" "${APPARMOR}"; done
+  } >"${f}"
+  printf '%s' "${f}"
+}
+
+# Copy of the compose files the plain stacks use, with a network of its own when CI_NET_PREFIX is set.
+compose_tree() { # compose_tree SUBNET_INDEX paths...
+  local idx="$1" f="${work}/tree/deploy/compose/distributed.yaml"
+  shift
+  copy_tree deploy/compose deploy/haproxy "$@"
+  if [[ -n "${NET_PREFIX}" ]]; then
+    awk -v blk="$(ipam_block '    ' "${idx}")" '{ print } /^    driver: bridge$/ { print blk }' "${f}" >"${f}.new" && mv "${f}.new" "${f}"
+    grep -q "subnet: ${NET_PREFIX}.${idx}.0/24" "${f}" || { echo "integration: could not set the network of the stack" >&2; return 1; }
+  fi
+}
+
 run_distributed() {
-  cd "${root}/deploy/compose"
-  export RUSTFS_PROJECT_NAME="${RUSTFS_PROJECT_NAME:-rustfs-ha-ci}"
+  compose_tree 41
+  cd "${work}/tree/deploy/compose"
+  export RUSTFS_PROJECT_NAME="${RUSTFS_PROJECT_NAME:-${P}-dist}"
   export RUSTFS_PROXY_PORT="${RUSTFS_PROXY_PORT:-18090}" HAPROXY_STATS_PORT="${HAPROXY_STATS_PORT:-18405}"
   RUSTFS_ACCESS_KEY="$(openssl rand -hex 12)"
   RUSTFS_SECRET_KEY="$(openssl rand -hex 24)"
   HAPROXY_STATS_PASSWORD="$(openssl rand -hex 16)"
   export RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY HAPROXY_STATS_PASSWORD
-  dc() { docker compose -f distributed.yaml -f "${here}/compose-haproxy-nofile.yaml" "$@"; }
-  down() { [[ "$1" -eq 0 ]] || { dc ps -a; dc logs --no-color --tail 50; } >&2; dc down -v --remove-orphans; }
+  dcfiles=(-f distributed.yaml -f "${here}/compose-haproxy-nofile.yaml")
+  [[ -z "${APPARMOR}" ]] || dcfiles+=(-f "$(apparmor_override)")
+  dc() { docker compose "${dcfiles[@]}" "$@"; }
+  diag() { dc ps -a; dc logs --no-color --tail 30; }
+  down() { dc down -v --remove-orphans; }
+  step "bring the stack up"
   dc up -d --wait --wait-timeout 420
   echo "stack healthy after $(( $(date +%s) - start ))s"
+  step "HAProxy sees all four nodes"
   wait_servers "${HAPROXY_STATS_PORT}" rustfs_distributed "${HAPROXY_STATS_PASSWORD}" 4
+  step "S3 smoke test"
   ENDPOINT="http://127.0.0.1:${RUSTFS_PROXY_PORT}" "${here}/s3-smoke.sh"
 }
 
 run_hardened() {
-  local secrets="${work}/secrets" c user ro
-  "${root}/scripts/hardening/gen-secrets.sh" "${secrets}" >/dev/null
-  export RUSTFS_SECRETS_DIR="${secrets}" RUSTFS_PROJECT_NAME="${RUSTFS_PROJECT_NAME:-rustfs-ha-ci-hard}"
+  local c user ro
+  secrets="${work}/secrets"
+  compose_tree 42 deploy/hardening scripts/hardening
+  "${work}/tree/scripts/hardening/gen-secrets.sh" "${secrets}" >/dev/null
+  export RUSTFS_SECRETS_DIR="${secrets}" RUSTFS_PROJECT_NAME="${RUSTFS_PROJECT_NAME:-${P}-hard}"
   export RUSTFS_PROXY_PORT="${RUSTFS_PROXY_PORT:-18092}"
+  [[ -z "${APPARMOR}" ]] || export RUSTFS_APPARMOR_PROFILE="${APPARMOR}"
   # Some hosts keep all data volumes on one device; the server refuses that unless told.
   export RUSTFS_UNSAFE_BYPASS_DISK_CHECK="${RUSTFS_UNSAFE_BYPASS_DISK_CHECK:-true}"
-  dc() { "${root}/scripts/hardening/compose.sh" distributed "$@"; }
-  down() { [[ "$1" -eq 0 ]] || { dc ps -a; dc logs --no-color --tail 50; } >&2; dc down -v --remove-orphans; }
+  dc() { "${work}/tree/scripts/hardening/compose.sh" distributed "$@"; }
+  diag() { dc ps -a; dc logs --no-color --tail 30; }
+  down() { dc down -v --remove-orphans; }
+  step "bring the hardened stack up"
   dc up -d --wait --wait-timeout 420
   echo "hardened stack healthy after $(( $(date +%s) - start ))s"
+  step "containers are non-root with a read-only root filesystem"
   for c in $(dc ps -q); do
     read -r user ro < <(docker inspect -f '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}}' "${c}")
     if [[ "${ro}" != true || -z "${user}" || "${user}" == 0 || "${user}" == 0:* || "${user}" == root* ]]; then
@@ -103,6 +178,7 @@ run_hardened() {
     fi
   done
   echo "ok   every running container is non-root with a read-only root filesystem"
+  step "credentials are not in any container environment"
   local ids
   mapfile -t ids < <(dc ps -q)
   if grep -q -E '^(RUSTFS_ACCESS_KEY|RUSTFS_SECRET_KEY)=' < <(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${ids[@]}"); then
@@ -110,6 +186,7 @@ run_hardened() {
     return 1
   fi
   echo "ok   credentials are not in any container environment"
+  step "S3 smoke test"
   set -a
   # shellcheck disable=SC1091  # written by gen-secrets.sh above
   . "${secrets}/client.env"
@@ -119,52 +196,88 @@ run_hardened() {
 }
 
 run_encryption() {
+  local rt extra
   copy_tree deploy/encryption scripts/pq
   enc="${work}/tree/deploy/encryption"
+  rt="${work}/tree/scripts/pq/s3-roundtrip.sh"
   rm -rf "${enc}/certs" "${enc}/secrets" "${enc}/.env" "${enc}/.stack-state"
   export ENC_SCHEME=https ENC_TLS_MODE=hybrid ENC_SSE=sse-s3 ENC_TOPOLOGY=distributed
-  down() { [[ "$1" -eq 0 ]] || "${enc}/stack.sh" logs >&2; "${enc}/stack.sh" destroy distributed; }
+  [[ -z "${APPARMOR}" ]] || export ENC_APPARMOR_PROFILE="${APPARMOR}"
+  diag() { "${enc}/stack.sh" logs >&2; }
+  down() { "${enc}/stack.sh" destroy distributed; }
+  step "generate certificates and secrets"
   "${enc}/stack.sh" init >/dev/null
   # Own project names, so a stack someone runs from the source branch on the same Docker host
   # is not reused or torn down.
-  sed -i.bak 's/^ENC_PROJECT_BASE=.*/ENC_PROJECT_BASE=rustfsha-enc-ci/' "${enc}/.env" && rm -f "${enc}/.env.bak"
+  sed -i.bak "s/^ENC_PROJECT_BASE=.*/ENC_PROJECT_BASE=${P}-enc/" "${enc}/.env" && rm -f "${enc}/.env.bak"
   # Same HAProxy file limit as the base stack needs on Linux runners (see compose-haproxy-nofile.yaml).
   cp "${here}/compose-haproxy-nofile.yaml" "${enc}/ci-haproxy-nofile.yml"
+  extra="-f ci-haproxy-nofile.yml"
+  if [[ -n "${NET_PREFIX}" ]]; then
+    { echo "networks:"; echo "  default:"; ipam_block '    ' 43; } >"${enc}/ci-network.yml"
+    extra="${extra} -f ci-network.yml"
+  fi
   # shellcheck disable=SC2016  # ${KMS_FILE} is text in stack.sh, not a variable here
-  sed -i.bak 's|-f "${KMS_FILE}")|-f "${KMS_FILE}" -f ci-haproxy-nofile.yml)|' "${enc}/stack.sh" && rm -f "${enc}/stack.sh.bak"
+  sed -i.bak "s#-f \"\${KMS_FILE}\")#-f \"\${KMS_FILE}\" ${extra})#" "${enc}/stack.sh" && rm -f "${enc}/stack.sh.bak"
   grep -q ci-haproxy-nofile.yml "${enc}/stack.sh" || { echo "integration: could not add the HAProxy file limit" >&2; return 1; }
+  # The range check pipes "tail | head"; head exits first and tail prints "Broken pipe" for every
+  # range check. Same bytes, no noise. Applied only while the imported script still has the old line.
+  # shellcheck disable=SC2016  # the pattern is text in s3-roundtrip.sh
+  sed -i.bak 's#tail -c +\$((first + 1)) "\${WORK}/full" | head -c \$((last - first + 1))#head -c $((last + 1)) "${WORK}/full" | tail -c $((last - first + 1))#' "${rt}" && rm -f "${rt}.bak"
+  if [[ -n "${CI_FAULT:-}" ]]; then
+    # Self-test: expect the wrong encryption header. The run must end with FAIL.
+    sed -i.bak 's/"SSE-S3: the copy is itself encrypted" AES256/"SSE-S3: the copy is itself encrypted" CI-FAULT-INJECTED/' "${rt}" && rm -f "${rt}.bak"
+    grep -q CI-FAULT-INJECTED "${rt}" || { echo "integration: fault injection did not apply" >&2; return 1; }
+  fi
+  step "bring the encrypted stack up"
   "${enc}/stack.sh" up distributed
   echo "encrypted stack up after $(( $(date +%s) - start ))s"
-  "${work}/tree/scripts/pq/s3-roundtrip.sh"
+  step "encrypted multipart, range and copy round trip"
+  "${rt}"
 }
 
 run_backup() {
-  local drill="${work}/drill" step cpus
+  local cpus
   copy_tree scripts/backup
   bk="${work}/tree/scripts/backup"
-  # The drill gives each instance 4 CPUs; Docker refuses a limit above the host's CPU count, and
-  # GitHub runners have 2.
+  drill="${work}/drill"
+  # Own names for the compose project, containers, volumes and network: the drill scripts fix
+  # them to "rustfsha-backup", which would clash with a drill someone runs on the same host.
+  grep -rl 'rustfsha-backup' "${bk}" | while read -r f; do sed -i.bak "s/rustfsha-backup/${P}-backup/g" "${f}" && rm -f "${f}.bak"; done
+  # Docker refuses a CPU limit above the host's CPU count, and GitHub runners have 2.
   cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
-  [[ "${cpus}" -ge 4 ]] || sed -i.bak "s/^  cpus: 4$/  cpus: ${cpus}/" "${bk}/compose.drill.yml"
-  rm -f "${bk}/compose.drill.yml.bak"
-  # The rclone tool containers also default to 4 CPUs.
-  [[ "${cpus}" -ge 4 ]] || export TOOL_CPUS="${cpus}"
+  if [[ "${cpus}" -lt 4 ]]; then
+    sed -i.bak "s/^  cpus: 4$/  cpus: ${cpus}/" "${bk}/compose.drill.yml" && rm -f "${bk}/compose.drill.yml.bak"
+    export TOOL_CPUS="${cpus}"
+  fi
+  if [[ -n "${APPARMOR}" ]]; then
+    sed -i.bak "s|^    - no-new-privileges:true\$|&\n    - apparmor=${APPARMOR}|" "${bk}/compose.drill.yml" && rm -f "${bk}/compose.drill.yml.bak"
+    grep -q "apparmor=${APPARMOR}" "${bk}/compose.drill.yml" || { echo "integration: could not set the AppArmor profile" >&2; return 1; }
+  fi
+  if [[ "${mode}" == backup ]]; then
+    # The seed adds four objects of 100 MiB and more, one of them in a single part. Four of 12 MiB
+    # with 5 MiB parts keep the multipart case (it has no usable MD5, so it takes the SHA-256 path
+    # of the backup) at a fraction of the cost. Checked, so a changed seed fails here instead of
+    # quietly running the big one.
+    sed -i.bak -E 's#(big-[1-4]\.bin", )[0-9]+, [0-9]+\)#\112, 5)#g' "${bk}/s3lite.py" && rm -f "${bk}/s3lite.py.bak"
+    [[ "$(grep -o -E 'big-[1-4]\.bin", 12, 5\)' "${bk}/s3lite.py" | wc -l | tr -d ' ')" == 4 ]] || { echo "integration: could not shrink the seed's large objects" >&2; return 1; }
+  else
+    export OBJECTS="${OBJECTS:-5000}"
+  fi
+  if [[ -n "${NET_PREFIX}" ]]; then
+    { echo "networks:"; echo "  default:"; ipam_block '    ' 44; } >>"${bk}/compose.drill.yml"
+  fi
   mkdir -p "${drill}"
-  export DRILL_DIR="${drill}"
+  export DRILL_DIR="${drill}" BK="${bk}"
+  diag() { docker ps -a --filter "name=${P}-backup" --format '{{.Names}} {{.Status}}'; for c in primary target restore; do docker logs --tail 20 "${P}-backup-${c}" 2>&1 | sed "s/^/${c}: /"; done; }
   down() { "${bk}/drill/99-down.sh"; }
-  # The drill seeds 20000 objects (about 5 GB); a smaller set keeps the run to a few minutes.
-  export OBJECTS="${OBJECTS:-400}"
-  for step in 00-up 01-seed 02-full-backup 03-incremental 07-restore 09-consistency; do
-    echo "=== ${step}"
-    (cd "${drill}" && "${bk}/drill/${step}.sh")
-  done
+  "${here}/backup-ci.sh"
 }
 
 case "${mode}" in
   distributed) run_distributed ;;
   hardened) run_hardened ;;
   encryption) run_encryption ;;
-  backup) run_backup ;;
+  backup | backup-large) run_backup ;;
   *) echo "integration: unknown mode ${mode}" >&2; exit 2 ;;
 esac
-echo "integration ${mode} passed in $(( $(date +%s) - start ))s"

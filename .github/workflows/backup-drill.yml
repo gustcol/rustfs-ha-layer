@@ -1,0 +1,36 @@
+name: Backup drill (large)
+
+# The push checks run a small backup case (Integration (backup) in ci.yml). This one runs the
+# same sequence with thousands of objects and the full-size large objects. It is slow and heavy,
+# so it runs weekly and on request, not on every push.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      objects:
+        description: Number of small objects to seed
+        default: "5000"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  drill:
+    name: Backup drill (${{ inputs.objects || '5000' }} objects)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the large drill
+        timeout-minutes: 55
+        env:
+          OBJECTS: ${{ inputs.objects || '5000' }}
+        run: tools/ci/integration.sh backup-large
