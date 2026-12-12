@@ -20,8 +20,8 @@ How to run it is in `deploy/encryption/README.md`.
   gives, per mode and per hop, what the configuration forces and what each test showed.
 - Object data is encrypted by RustFS with AES-256-GCM before it reaches the disk. The key that
   protects each object's data key is an AES-256 key held in OpenBao Transit, reached over TLS.
-- An HSM can protect OpenBao's own root key (the seal). That was tested with SoftHSM2 only.
-  The YubiHSM 2 procedure is written down and has not been executed.
+- An HSM can protect OpenBao's own root key (the seal). That was tested with SoftHSM2 and, in one
+  run, with a real YubiHSM 2 (see [HSM-YUBIHSM.md](HSM-YUBIHSM.md)).
 - Authentication is classical everywhere: certificates are ECDSA P-256, requests are signed with
   HMAC-SHA256 (SigV4), OpenBao identities are bearer secrets. Nothing here is post-quantum
   authentication.
@@ -290,9 +290,10 @@ plugin has unwrapped the barrier, so a check for "unsealed" has to wait for it r
 first status. SoftHSM2 keeps its keys in files, so this proves the mechanics of the seal and nothing
 about hardware protection.
 
-**Not executed: YubiHSM 2.** The steps below are a plan. Nothing in this section was run against
-the YubiHSM, the production OpenBao, or any service on the host. Several statements come from
-Yubico's and OpenBao's documentation and must be confirmed on the device before use.
+**YubiHSM 2.** A later run on a real device passed 27 of 27 checks; its harness and results are in
+[HSM-YUBIHSM.md](HSM-YUBIHSM.md). The steps below are the plan written before that run. Nothing in
+this section was run against the production OpenBao, or any service on the host, and several
+statements come from Yubico's and OpenBao's documentation.
 
 What the device can do (given): YubiHSM 2, firmware 2.4.1, PKCS#11 3.1 module, no ML-KEM, no
 ML-DSA, no AES-GCM mechanism. So the PKCS#11 seal of OpenBao has to use the RSA mechanism
@@ -362,7 +363,7 @@ second device or a recovery procedure exists.
   the regular image and needs only a second OpenBao that holds one AES-256 Transit key
   (`autounseal`) and a periodic token limited to encrypt and decrypt on that key. So the Transit
   seal was chosen; the PKCS#11 path stays what `hsm-seal.sh` shows (single instance, SoftHSM2) and the
-  YubiHSM procedure in 6.2 still applies only to a single instance. The seal token is read from a file and
+  YubiHSM 2 run (6.2) was a single instance. The seal token is read from a file and
   exported to the one process.
 - **How RustFS finds the active node.** A TCP HAProxy named `openbao` in front, with a health
   check on `/v1/sys/health`, which answers 200 only on the active node (429 on standbys, 503 when
@@ -584,8 +585,8 @@ on three hosts (not tested) and back up raft snapshots.
 
 Single points that remain in the HA profile: the `openbao` load balancer container (restart it, or
 run two behind a virtual address; not tested), the seal instance (needed only when a KMS node
-starts), and the RustFS circuit breaker window above. The real YubiHSM procedure in section 6.2 is
-still documented and was not executed; the HA profile does not use any hardware device.
+starts), and the RustFS circuit breaker window above. The YubiHSM 2 run (see
+[HSM-YUBIHSM.md](HSM-YUBIHSM.md)) was a single instance; the HA profile does not use any hardware device.
 
 ## 9. Performance
 
@@ -597,8 +598,9 @@ TLS mode, SSE) come from a separate load-test run and are reported with that run
 - Replicas are not read-only at the filesystem level on 1.0.7 (section 5.3).
 - The distributed test cluster is four containers on one host with the disk check bypassed.
 - No post-quantum authentication, no post-quantum certificates, TLS 1.2 stays classical.
-- The AWS KMS path was tested with an emulator only; the Helm values were read and not run; the
-  YubiHSM procedure was not executed; secret id rotation, snapshot restore, certificate rotation
+- The AWS KMS path was tested with an emulator only ([EXTERNAL-KMS.md](EXTERNAL-KMS.md)); the Helm
+  values were read and not run; the YubiHSM 2 was tested once, as a single instance, outside this
+  HA profile; secret id rotation, snapshot restore, certificate rotation
   and the admin rekey sweep were not exercised.
 - The group on each hop is shown for connections observed during the test (including health
   checks and a restart-triggered reconnect). Other connections that were not observed are not

@@ -195,15 +195,17 @@ flowchart TB
 ```
 
 The source is read with a read-only user, and the backup repository is a second RustFS or a plain
-directory (a directory keeps bytes only, no content type or user metadata). The archive area is what
+directory (a directory keeps content type and user metadata as extended attributes, so the filesystem
+must support them). The archive area is what
 makes an overwrite or a delete on the source recoverable from the backup. The scripts are in
 [`scripts/backup`](../scripts/backup/backup.sh) and configured through `backup.env.example`. The
-write-up with the drill results is not imported yet, so no doc in this repository covers them.
+procedure and the drill results are in [BACKUP-RESTORE.md](BACKUP-RESTORE.md).
 
 What the numbers so far say, from one drill with rclone (20,004 objects, 5.35 GB): about 100 MB/s for
 the backup, and a full restore into an empty server in 86 s, checked by an independent client against
 a manifest. One known gap: rclone cannot compare a hash for multipart objects, so `--verify hash` falls
-back to size for them. The scripts are being changed to verify against their own SHA-256 manifest.
+back to size for them. The scripts therefore also record a SHA-256 for those objects and verify the copy
+against it.
 That change is in progress and not committed.
 
 ## Hardening and the preflight gate
@@ -219,11 +221,13 @@ are. Containers run as non-root, with a read-only root filesystem, all capabilit
 found no cost outside the noise. The override files, the threat model and the test evidence are in
 [CONTAINER-HARDENING.md](CONTAINER-HARDENING.md).
 
-The preflight gate is not in this repository yet. What exists on its branch is `fsprobe.sh`, which
-measures a data directory (mount and device facts, write, rename, delete and exec as the current user,
-fsync latency, timestamp granularity, name length and case folding, xattr limits) and prints values
-without judging them. The part that applies thresholds and blocks `docker compose up` has not been
-written, which is why the picture marks the gate as in progress.
+The preflight is `scripts/preflight/preflight.sh`, which measures a data directory and judges it
+(filesystem type and mount options, drive write cache, write, rename and delete as the container user,
+fsync latency, free space and inodes, timestamp granularity, xattr limits, whether drive directories
+share a device). `scripts/preflight/gate.sh` reads a compose file, runs the preflight on the data mounts
+of the server services and starts the stack only when nothing fails. Both ran on two Linux hosts. What
+they check, the thresholds and what was not tested (power loss, multi-host layouts, NFS data paths) are
+in [PREFLIGHT.md](PREFLIGHT.md).
 
 ## Monitoring
 
@@ -278,7 +282,7 @@ installed on a cluster. See [helm/README.md](../helm/README.md).
 | `scripts/bench/benchmark.sh` | `deploy/compose` stacks, `hey`, `curl`, `openssl` | old-style comparison runs |
 | `bench/harness` | one RustFS container per run, warp and oha in the tools image | results in `bench/results/<host-label>` once imported |
 | `deploy/systemd` | upstream's unit file | bare-metal installs |
-| Filesystem preflight | not imported yet | |
+| `scripts/preflight`, `docs/PREFLIGHT.md` | Docker Compose, `jq`, the pinned image for the write test | checks before the first start, and a gate that starts a stack only on a pass |
 
 ## Regenerating the pictures
 

@@ -12,9 +12,15 @@
 | [HISTORY.md](HISTORY.md) | Where the project started and what the historical branch holds |
 | [CONTAINER-HARDENING.md](CONTAINER-HARDENING.md) | Container hardening profile: controls, threat model, test results, performance cost, image scans |
 | [TWO-SITE-REPLICATION.md](TWO-SITE-REPLICATION.md) | Asynchronous bucket replication between two sites: lag, failures, failover and failback runbooks |
+| [EXTERNAL-KMS.md](EXTERNAL-KMS.md) | AWS KMS, Azure Key Vault, Google Cloud KMS or an existing OpenBao or Vault as the root of the key hierarchy, with emulator test results |
+| [HSM-YUBIHSM.md](HSM-YUBIHSM.md) | OpenBao sealed by a YubiHSM 2: harness, device run and differences from SoftHSM2 |
+| [BACKUP-RESTORE.md](BACKUP-RESTORE.md) | Backup and restore with rclone: procedure, verification, drill results |
+| [PREFLIGHT.md](PREFLIGHT.md) | Filesystem and host checks before the first start, the gate for compose stacks, and the alert rules |
+| [CONSUMER-PROFILE.md](CONSUMER-PROFILE.md) | Short guide for moving one application from MinIO to RustFS 1.0.7 |
+| [CONSUMER-ACCEPTANCE.md](CONSUMER-ACCEPTANCE.md) | The acceptance record behind the consumer guide |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Running the lint checks locally or on a server. The general rules are in [../CONTRIBUTING.md](../CONTRIBUTING.md) |
 
-Not imported yet: the backup and restore write-up (the scripts are in
-[scripts/backup](../scripts/backup/backup.sh)) and the S3 compatibility report.
+Not imported yet: the S3 compatibility report.
 
 Component READMEs: [deploy/hardening](../deploy/hardening/README.md),
 [deploy/two-site](../deploy/two-site/README.md), [deploy/compose](../deploy/compose/README.md),

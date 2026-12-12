@@ -119,13 +119,14 @@ the piece is not in this repository yet.
 | Read-only replicas | tested with caveats | [docs/REPLICA-CONSISTENCY.md](docs/REPLICA-CONSISTENCY.md) | 1.0.4 replica image only. Bucket configuration on replicas can be stale. |
 | HAProxy response cache | experimental | [deploy/haproxy/cached.cfg](deploy/haproxy/cached.cfg) | Never used for a request with credentials or a query string, so presigned URLs are not cached. Stores only responses marked `public`. RustFS 1.0.7 sends `Vary: Origin`, and with `process-vary off` HAProxy refuses to store such a response, so on 1.0.7 it stores nothing. No invalidation for what it does store, up to 5 minutes. Ran in a benchmark with 1.0.4 replicas. |
 | TLS with hybrid key exchange, SSE-S3 and SSE-C | tested with caveats | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | The runtime scripts in `scripts/pq` run by hand, CI runs static checks. Authentication is classical. Performance not measured. |
-| HSM-sealed OpenBao | experimental | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | Tested with SoftHSM2. See the HSM section of the doc for the hardware run. |
-| AWS KMS backend | experimental | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | RustFS 1.0.7 has a native AWS KMS backend. Emulator tests so far, none against AWS; more in progress. |
+| HSM-sealed OpenBao | tested with caveats | [docs/HSM-YUBIHSM.md](docs/HSM-YUBIHSM.md), [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | One run on a real YubiHSM 2 (firmware 2.4.1, 27 of 27 checks) with the OpenBao 2.6.6 HSM build, and runs on SoftHSM2 (the 2.7.3 plugin path only on SoftHSM2). The device has no AES-GCM, so the seal uses RSA, which is not post-quantum. |
+| External key service: AWS KMS, Azure Key Vault, Google Cloud KMS, an existing OpenBao or Vault | tested with caveats | [docs/EXTERNAL-KMS.md](docs/EXTERNAL-KMS.md) | Every cloud result is from a local emulator (moto, Lowkey Vault, a community Cloud KMS emulator), none from a real cloud account. The OpenBao or Vault case ran against a local OpenBao server. Scripts for real accounts exist and have only had a dry run. |
 | Container hardening | tested with caveats | [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md) | Two hosts. One needs a custom AppArmor profile. Helm values not installed on a cluster. |
-| Backup and restore | tested with caveats | [scripts/backup](scripts/backup/backup.sh) | One drill. The scripts are being changed to verify against their own SHA-256 manifest. No write-up in this repository yet. |
+| Backup and restore | tested with caveats | [docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md), [scripts/backup](scripts/backup/backup.sh) | One drill on single-node instances without TLS or SSE. Not tested on a cluster. Multipart objects are verified against a SHA-256 manifest because rclone cannot hash them. |
 | Two-site replication | tested with caveats | [docs/TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md) | Single-node sites on one LAN. No WAN, SSE objects or Object Lock. |
 | Monitoring: alert rules, dashboard, PrometheusRule | tested with caveats | [docs/MONITORING.md](docs/MONITORING.md) | promtool unit tests in CI. Drive, quorum and heal alerts were not triggered on a live multi-node cluster. |
-| Filesystem preflight | not tested | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#hardening-and-the-preflight-gate) | The probe script exists on a branch. The gate that applies thresholds does not exist yet. |
+| Filesystem preflight and gate | tested with caveats | [docs/PREFLIGHT.md](docs/PREFLIGHT.md), [scripts/preflight](scripts/preflight/gate.sh) | Run on two Linux hosts, with a gate run that stopped a stack and one that let it start. No power loss, no multi-host layout, no NFS data paths. |
+| Single-application consumer profile | tested with caveats | [docs/CONSUMER-PROFILE.md](docs/CONSUMER-PROFILE.md), [docs/CONSUMER-ACCEPTANCE.md](docs/CONSUMER-ACCEPTANCE.md) | One usage pattern on one shared Linux server. Not tested: versioned buckets, power loss, a second real host, the upgrade procedure. |
 | Helm chart `rustfs-ha` | experimental | [helm](helm/README.md) | Lint and render checks only. Not installed on a cluster. |
 | Performance harness | experimental | [bench/harness](bench/harness/README.md) | No results yet. |
 | Proxmox Backup Server as a client | not tested | [docs/PBS-INTEGRATION.md](docs/PBS-INTEGRATION.md) | Verified on an earlier RustFS version, not on 1.0.7. |
@@ -214,6 +215,12 @@ Start at [docs/README.md](docs/README.md). The main pages:
 - [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md): the hardening profile and its tests
 - [docs/MONITORING.md](docs/MONITORING.md): metrics, alerts and dashboard
 - [docs/REPLICA-CONSISTENCY.md](docs/REPLICA-CONSISTENCY.md): read-only replicas on 1.0.7
+- [docs/EXTERNAL-KMS.md](docs/EXTERNAL-KMS.md): AWS KMS, Azure, Google and an existing OpenBao or Vault as the key root
+- [docs/HSM-YUBIHSM.md](docs/HSM-YUBIHSM.md): OpenBao sealed by a YubiHSM 2
+- [docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md): backup and restore with rclone, and the drill
+- [docs/PREFLIGHT.md](docs/PREFLIGHT.md): storage and host checks before the first start, and the gate
+- [docs/CONSUMER-PROFILE.md](docs/CONSUMER-PROFILE.md) and [docs/CONSUMER-ACCEPTANCE.md](docs/CONSUMER-ACCEPTANCE.md):
+  one application on RustFS 1.0.7, and the evidence behind it
 - [docs/SCALING.md](docs/SCALING.md): scaling and tuning
 - [docs/PORTING-1.0.7.md](docs/PORTING-1.0.7.md): what changed when the layer moved to 1.0.7
 - [docs/HISTORY.md](docs/HISTORY.md): where this started
@@ -229,7 +236,8 @@ branch; see [docs/HISTORY.md](docs/HISTORY.md). The layer was then rebuilt on to
 ## Working on this repository
 
 Most files are imported from working branches by `tools/import-layer.sh`; see
-[CONTRIBUTING.md](CONTRIBUTING.md) for how that works and how to run the checks (`make check`).
+[CONTRIBUTING.md](CONTRIBUTING.md) for how that works and how to run the checks (`make check`), and
+[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for the lint gate.
 
 ## License
 
