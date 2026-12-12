@@ -36,8 +36,10 @@ shellcheck: ## shellcheck every shell script
 compose: ## docker compose config on every stack
 	tools/check-compose.sh
 
-haproxy: ## haproxy -c on every config, in the stack's image
+haproxy: ## haproxy -c on every config, in the stack's image, and the cache rule check
 	tools/check-haproxy.sh
+	tools/check-cache-rules.sh
+	tools/check-cache-rules.sh --self-test
 
 helm: ## helm lint and template matrix with assertions
 	tools/check-helm.sh
