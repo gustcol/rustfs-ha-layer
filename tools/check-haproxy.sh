@@ -37,8 +37,10 @@ for entry in "${STACKS[@]}"; do
   IFS='|' read -r id dir files envfn <<<"${entry}"
   # shellcheck disable=SC2086  # files is a space separated list
   if [[ "${envfn}" == env_encryption ]]; then
-    copy="${work}/${id}"
-    cp -R "${root}/${dir}" "${copy}"
+    # Keep the deploy/ layout: overrides refer to sibling directories (../hardening).
+    mkdir -p "${work}/${id}"
+    cp -R "${root}/deploy/encryption" "${root}/deploy/hardening" "${work}/${id}/"
+    copy="${work}/${id}/${dir#deploy/}"
     rm -rf "${copy}/certs" "${copy}/secrets"
     "${copy}/gen-certs.sh" >/dev/null
     # The HAProxy image runs as an unprivileged user; let it read the throwaway certificates.

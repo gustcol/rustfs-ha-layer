@@ -17,6 +17,8 @@ STACKS=(
   "hardening-distributed|deploy/compose|distributed.yaml ../hardening/docker-compose.hardening.distributed.yaml|env_hardening"
   "hardening-distributed-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.hardening.distributed.yaml ../hardening/docker-compose.hardening.apparmor.distributed.yaml|env_hardening_apparmor"
   "baseline-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.baseline.apparmor.yaml|env_hardening_apparmor"
+  "baseline-root|deploy/compose|distributed.yaml ../hardening/docker-compose.baseline.root.yaml|env_base"
+  "hardening-encryption|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml ../hardening/encryption/docker-compose.hardening.distributed.yml|env_encryption"
   "two-site-a|deploy/two-site|compose.site-a.yml|env_twosite"
   "two-site-b|deploy/two-site|compose.site-b.yml|env_twosite"
 )
