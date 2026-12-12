@@ -2,8 +2,14 @@
 # Collector. RustFS 1.0.7 has no native Prometheus endpoint; it pushes OTLP and
 # the Collector exposes the Prometheus side.
 #
-#   cp .env.example .env   # fill in generated values
+#   ./prepare.sh           # generates .env and the Grafana password secret
 #   docker compose -p rustfsha-observ up -d
+#
+# Published by default: HAProxy A and B (S3 edge) and Grafana (behind its login), all on
+# loopback. Prometheus, the Collector exporter and the HAProxy metrics port stay on the
+# compose network; to reach them from the host use the opt-in override:
+#   docker compose -p rustfsha-observ -f docker-compose.yml -f docker-compose.expose.yml up -d
+# See "Exposing Prometheus safely" in ../README.md before exposing anything beyond loopback.
 #
 # Hardening applied to every service: images pinned by tag and digest, non-root
 # user, all capabilities dropped, no-new-privileges, read-only root filesystem
@@ -24,8 +30,8 @@ services:
     image: alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
     user: "0:0"
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
-    command: ["chown", "-R", "10001:10001", "/a", "/b"]
-    volumes: ["rustfs_a:/a", "rustfs_b:/b"]
+    command: ["sh", "-c", "chown -R 10001:10001 /a /b && chown -R 65534:65534 /prom && chown -R 472:0 /graf"]
+    volumes: ["rustfs_a:/a", "rustfs_b:/b", "prometheus_data:/prom", "grafana_data:/graf"]
     mem_limit: 64m
     cpus: 0.25
     restart: "no"
@@ -79,7 +85,6 @@ services:
     <<: *hardened
     image: otel/opentelemetry-collector-contrib:0.140.1@sha256:5901567d6f684547bafee53f02403869b5655e13a4e0af65aa6ae9f6301075d9
     volumes: ["./otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
-    ports: ["127.0.0.1:${COLLECTOR_PORT:-18889}:8889"]
     mem_limit: 256m
     cpus: 0.5
 
@@ -91,7 +96,6 @@ services:
     ports:
       - "127.0.0.1:${HAPROXY_A_PORT:-18080}:8080"
       - "127.0.0.1:${HAPROXY_B_PORT:-18081}:8081"
-      - "127.0.0.1:${HAPROXY_METRICS_PORT:-18405}:8405"
     depends_on: [rustfs-a, rustfs-b]
     mem_limit: 128m
     cpus: 0.5
@@ -100,15 +104,18 @@ services:
     <<: *hardened
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     user: "65534:65534"
+    depends_on:
+      volume-init: {condition: service_completed_successfully}
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=2h
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-6h}
+      # Hard cap on disk; see the sizing section in docs/MONITORING.md.
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-1GB}
     volumes:
+      - prometheus_data:/prometheus
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../rules:/etc/prometheus/rules:ro
-    tmpfs: ["/prometheus:size=512m,uid=65534,gid=65534"]
-    ports: ["127.0.0.1:${PROMETHEUS_PORT:-19090}:9090"]
     mem_limit: 768m
     cpus: 0.5
 
@@ -116,21 +123,34 @@ services:
     <<: *hardened
     image: grafana/grafana-oss:13.0.2@sha256:5dad0df181cb644a14e13617b913b261a54f7d4fd4510721dba420929f35bea2
     user: "472:0"
+    depends_on:
+      volume-init: {condition: service_completed_successfully}
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set in .env}
+      # Password read by Grafana itself from the secret file ($__file{} expansion; $$ keeps
+      # compose from interpolating it). Do not use GF_SECURITY_ADMIN_PASSWORD__FILE: the
+      # image entrypoint turns that into an exported GF_SECURITY_ADMIN_PASSWORD, which then
+      # sits in the environment of the Grafana process.
+      GF_SECURITY_ADMIN_PASSWORD: "$$__file{/run/secrets/grafana_admin_password}"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_METRICS_ENABLED: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    secrets: [grafana_admin_password]
     volumes:
+      - grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ../dashboards:/dashboards:ro
-    tmpfs:
-      - /var/lib/grafana:size=256m,uid=472,gid=0
-      - /tmp:size=64m,uid=472,gid=0
+    tmpfs: ["/tmp:size=64m,uid=472,gid=0"]
     ports: ["127.0.0.1:${GRAFANA_PORT:-13000}:3000"]
     mem_limit: 512m
     cpus: 0.5
 
+secrets:
+  grafana_admin_password:
+    file: ./secrets/grafana_admin_password
+
 volumes:
   rustfs_a:
   rustfs_b:
+  prometheus_data:
+  grafana_data:

@@ -29,7 +29,7 @@ run_promtool() {
   if command -v promtool >/dev/null 2>&1; then
     (cd "$tmp" && promtool "$@")
   else
-    docker run --rm --entrypoint promtool -v "$tmp:/t:ro" -w /t \
+    docker run --rm --user "$(id -u):$(id -g)" --entrypoint promtool -v "$tmp:/t:ro" -w /t \
       "${PROMETHEUS_IMAGE:-prom/prometheus:v3.17.0}" "$@"
   fi
 }

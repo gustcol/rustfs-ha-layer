@@ -15,7 +15,7 @@ runbook.
 
 | Path | What it is |
 |---|---|
-| `rules/rustfs-ha-alerts.yml` | 14 recording rules and 29 alerts, plain Prometheus rule file |
+| `rules/rustfs-ha-alerts.yml` | 14 recording rules and 30 alerts, plain Prometheus rule file |
 | `tests/ha-alerts.test.yml` | `promtool test rules` unit tests, firing and non-firing case for every alert |
 | `tests/fixtures/` | Real scrapes of RustFS 1.0.7 and HAProxy 3.0 used to shape the test series |
 | `dashboards/rustfs-ha.json` | Grafana dashboard (classic JSON, `schemaVersion` 41) |
@@ -215,14 +215,24 @@ expiry.
 
 ```bash
 cd compose
-cp .env.example .env     # then fill every value, for example with: openssl rand -hex 16
+./prepare.sh             # .env with generated credentials, Grafana password in secrets/
 docker compose -p rustfsha-observ up -d
 ../scripts/traffic.sh ok 40
 ```
 
-All ports bind to loopback. Defaults: HAProxy A on 18080, HAProxy B on 18081, HAProxy
-exporter on 18405, Collector on 18889, Prometheus on 19090, Grafana on 13000
-(variables `HAPROXY_A_PORT` and so on in `.env`). The two RustFS containers are
+Published by default, on loopback only: HAProxy A on 18080, HAProxy B on 18081 and
+Grafana on 13000 (behind its login; the admin password is in `secrets/grafana_admin_password`
+and Grafana reads it from the file itself with `$__file{}` (the `__FILE` environment suffix would export the value into the process environment); Grafana's own
+`/metrics` is off). Prometheus, the Collector exporter and the HAProxy metrics port are not
+published. To reach them from the host (the fixture capture script needs this), add the
+opt-in override, which publishes Prometheus on 19090, the exporter on 18889 and HAProxy
+metrics on 18405:
+
+```bash
+docker compose -p rustfsha-observ -f docker-compose.yml -f docker-compose.expose.yml up -d
+```
+
+Port variables (`HAPROXY_A_PORT` and so on) go in `.env`. The two RustFS containers are
 independent single-node servers, not a cluster, so a read of an object that was written
 to the other one returns 404. That is a property of the demo, not of the alerts.
 
@@ -239,6 +249,36 @@ docker compose -p rustfsha-observ start rustfs-a rustfs-b
 Stop the stack with `docker compose -p rustfsha-observ down -v`.
 
 What was exercised live, with timings, is listed at the end of this file.
+
+## Exposing Prometheus safely
+
+Prometheus, the Collector's Prometheus exporter and the HAProxy exporter have no
+authentication. Anyone who can reach them can read every metric, and Prometheus also
+serves its configuration, targets and (if enabled) admin endpoints. The stacks here keep
+all three on the compose network and publish only Grafana, which has a login. If you need
+Prometheus from outside the host, add one of these first:
+
+- **A reverse proxy with authentication and TLS** in front of Prometheus (nginx, Caddy,
+  Traefik, an OIDC proxy). Bind Prometheus itself to loopback or an internal network only.
+- **Prometheus's own web config** with basic auth and TLS. Create `web.yml`:
+
+  ```yaml
+  tls_server_config:
+    cert_file: /etc/prometheus/tls/server.crt
+    key_file: /etc/prometheus/tls/server.key
+  basic_auth_users:
+    ops: <bcrypt hash, for example from: htpasswd -nBC 12 "" | tr -d ':\n'>
+  ```
+
+  Start Prometheus with `--web.config.file=/etc/prometheus/web.yml`, mount the file and the
+  certificate read-only, and give Grafana the credentials in its data source
+  (`basicAuth: true`, with the password from a secret file). Scrape jobs that talk to a
+  protected target need `basic_auth` and `tls_config` as well.
+
+Keep `--web.enable-lifecycle` and `--web.enable-admin-api` off. Do not publish the exporter
+(port 8889) or the HAProxy exporter (port 8405): Prometheus scrapes them over the network.
+Keep Grafana's `/metrics` off (`GF_METRICS_ENABLED=false`) or protect it with
+`GF_METRICS_BASIC_AUTH_USERNAME` and `GF_METRICS_BASIC_AUTH_PASSWORD` set to a `$__file{...}` reference (not the `__FILE` suffix).
 
 ## Alert reference
 
@@ -275,7 +315,8 @@ are starting points chosen without a production baseline. Tune them.
 | `RustFSCapacityFillingFast` | warning | 30m | linear projection over 6h reaches 100% within 24h, and already above 50% |
 | `RustFSDrivesOffline` | warning | 5m | `rustfs_cluster_health_drives_offline_count > 0` |
 | `RustFSErasureSetWriteQuorumLost` | critical | 3m | `rustfs_cluster_erasure_set_health == 0` |
-| `RustFSHealBacklog` | warning | 0m | `rustfs_heal_mrf_queue_depth` above zero for 30 minutes straight |
+| `RustFSHealBacklog` | warning | 0m | repair work (`rustfs_ha:heal_mrf_active`, queue depth minus held responsibilities) above zero for 30 minutes straight |
+| `RustFSHealResponsibilitiesHeld` | warning | 0m | `rustfs_heal_mrf_unverified_legacy` above zero for 30 minutes straight |
 | `RustFSKmsProbeFailing` | critical | 2m | `rustfs_kms_probe_consecutive_failures >= 3` |
 | `RustFSProcessRestarted` | warning | 0m | process start time less than 15 minutes ago |
 | `RustFSRestartLoop` | critical | 0m | start time changed 3 or more times in 30m on one series |
@@ -304,6 +345,7 @@ All are in group `rustfs-ha-recording`, prefixed `rustfs_ha:`.
 | `haproxy_backend_servers_up` | Servers in state UP per backend |
 | `rustfs_s3_requests:rate5m`, `rustfs_s3_5xx_ratio:rate5m` | S3 client request rate and 5xx ratio per cluster |
 | `rustfs_get_slow_ratio:rate5m`, `:rate30m`, `:rate1h`, `:rate6h` | Share of GetObject requests slower than 1 second |
+| `heal_mrf_active` | Heal queue depth minus held (unverified) responsibilities: repair work still waiting |
 | `capacity_used_ratio` | Worst node view of used over usable capacity per cluster |
 | `node_metrics_age_seconds` | Seconds since each node last reported |
 
@@ -472,12 +514,29 @@ erasure set to lose.
 
 ### RustFSHealBacklog
 
-The MRF heal queue never reached zero in 30 minutes. Healing is not keeping up or is
-blocked, often by an offline drive or peer. Check `rustfs_heal_mrf_queue_depth`,
-`rustfs_heal_mrf_queue_bytes`, offline drives, and heal logs. In the live run the queue
-filled while a node was down and did not shrink after the node came back: it stayed at
-the same values for more than 25 minutes, so the alert kept firing. Treat a queue that
-is not draining after all drives are back as a heal problem to investigate, not as noise.
+Objects are waiting for repair and the list has not reached zero in 30 minutes. Healing is
+not keeping up or is blocked, often by an offline drive or peer. Check
+`RustFSDrivesOffline` and the node alerts, `rustfs_heal_mrf_queue_bytes`, and the heal logs. The value is the queue depth minus the held
+responsibilities (see the next section), because the held ones never drain by themselves.
+On the four-node test cluster this alert could not be fired live: writes made while a node
+was away went straight to held responsibilities and the active queue stayed at zero. It is
+unit tested only.
+
+### RustFSHealResponsibilitiesHeld
+
+`rustfs_heal_mrf_queue_depth` is not a work queue. It adds the best-effort repair queue and
+the held responsibilities, which are partial writes (made while a drive or node was missing)
+whose repair RustFS cannot prove without an independent digest. Held responsibilities stay
+until an operator acts, and a node that comes back does not clear them. This explains what
+looked like a heal queue that "does not drain" in the first live run: after a node returned,
+the depth stayed at 65, 98 and 26 on three nodes for more than 20 minutes while the cluster
+summary API (`GET /rustfs/admin/v4/heal/mrf/cluster`) reported `activeResponsibilityCount: 0`,
+`bestEffortQueueDepth: 0` and `heldCount` equal to the depth, and `rustfs_heal_mrf_unverified_legacy`
+equalled `rustfs_heal_mrf_queue_depth` on every node. The metric is not stale and the behavior
+is documented in `docs/operations/mrf-responsibilities.md`, so no upstream defect was found.
+What to do: list them (`GET /rustfs/admin/v4/heal/mrf/responsibilities`, admin credentials),
+then refresh, recheck or accept them with the actions endpoint, or run the bounded integrity
+audit, as that document describes. Expect this alert after any outage that overlapped writes.
 
 ### RustFSKmsProbeFailing
 
@@ -602,20 +661,31 @@ drives for the capacity alerts.
 
 ```bash
 cd compose-cluster
-sudo ./prepare.sh                  # data dirs for uid 10001, .env (0600), two test certificates
-docker compose -p rustfsha-observ up -d
-docker compose -p rustfsha-observ --profile cap up -d cap1 cap2 cap3 cap4   # capacity cluster
+sudo ./prepare.sh                  # data dirs for uid 10001, .env (0600), Grafana secret, two test certificates
+X='-f docker-compose.yml -f docker-compose.expose.yml'   # expose Prometheus etc. on loopback (tests)
+docker compose -p rustfsha-observ $X up -d
+docker compose -p rustfsha-observ $X --profile cap up -d cap1 cap2 cap3 cap4   # capacity cluster
 ```
 
 Notes for running it on a shared host:
 
 - Two drive directories on one device are refused by RustFS; the stack sets
   `RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true`. Never do that in production.
-- `apparmor=unconfined` is set on RustFS and HAProxy because the default Docker AppArmor
-  profile on the test host denied socket creation (the Rust runtime panics at start). Remove
-  it if your host does not need it.
+- AppArmor: containers use `docker-default`. On the test host (kernel 7 with AppArmor 4)
+  that profile denies AF_UNIX socket creation and RustFS panics at start ("failed to create
+  UnixStream"). There, load the profile `rustfs-hardening-default` from the hardening
+  branch (the stock profile plus a `unix,` rule) and set
+  `RUSTFS_APPARMOR_PROFILE=rustfs-hardening-default` in `.env`. All services of the stack
+  ran under it in the tests. Never use `apparmor=unconfined`.
 - Every service runs non-root with all capabilities dropped, a read-only root filesystem,
   CPU and memory limits, and loopback-only ports. Prometheus has no HTTP reload endpoint.
+  Published by default: the two HAProxy edge ports and Grafana. Add
+  `-f docker-compose.expose.yml` to publish Prometheus, the exporter, the HAProxy metrics
+  port and the blackbox exporter on loopback for tests.
+- Grafana's admin password is a Docker secret file read with `$__file{}` (not the `__FILE`
+  suffix, which exports the value into the Grafana process environment); `prepare.sh` generates it; Grafana's `/metrics` is disabled.
+- Prometheus data is on a named volume with `--storage.tsdb.retention.size` (default 2GB)
+  next to the time limit. See the sizing section in `docs/MONITORING.md`.
 - Images are pinned by tag and digest.
 
 Drills used (all with `docker`, no host changes):
@@ -625,7 +695,7 @@ Drills used (all with `docker`, no host changes):
 | Drives offline | stop or pause one node |
 | Write quorum lost | take two nodes away (4 of 8 drives left) |
 | Read quorum lost, node and replica not ready | leave one node running |
-| Heal backlog | write while a node is paused, keep it away over 30 minutes |
+| Held heal responsibilities | write while a node is paused for 12 minutes, then unpause it |
 | Restart loop | `docker restart` one node three times within 30 minutes |
 | Slow responses, queueing, burn rates | `docker update --cpus 0.02` on three nodes and about 80 parallel small GET clients |
 | Server flapping | the same CPU limit with 1 second health check timeouts |
@@ -701,6 +771,7 @@ unfired.
 - The generic HTTP metrics include node to node RPC. The 5xx ratio moved to the S3 counter
   and the latency burn to the GetObject histogram (thresholds changed from "5 seconds" to
   "1 second").
+- `RustFSHealBacklog` looks at repair work only; the new `RustFSHealResponsibilitiesHeld` covers the held responsibilities that make up the whole of `rustfs_heal_mrf_queue_depth` on a recovered cluster.
 - `HAProxyServerDown` now tests "not UP" (stopped containers become MAINT).
 - `RustFSErasureSetWriteQuorumLost`: `for` raised from 1m to 3m (the gauge is 0 for about two
   minutes while a cluster starts).

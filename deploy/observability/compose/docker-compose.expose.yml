@@ -1,0 +1,11 @@
+# Opt-in: publish the internal services on loopback for tests and fixture capture.
+#   docker compose -p rustfsha-observ -f docker-compose.yml -f docker-compose.expose.yml up -d
+# None of these has authentication. Read "Exposing Prometheus safely" in ../README.md first.
+services:
+  otel-collector:
+    ports: ["127.0.0.1:${COLLECTOR_PORT:-18889}:8889"]
+  haproxy:
+    ports:
+      - "127.0.0.1:${HAPROXY_METRICS_PORT:-18405}:8405"
+  prometheus:
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-19090}:9090"]

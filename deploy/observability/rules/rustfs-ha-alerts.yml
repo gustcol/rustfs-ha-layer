@@ -105,6 +105,19 @@ groups:
             / (rustfs_cluster_capacity_usable_total_bytes{collection_scope="cluster"} > 0)
           )
 
+      # rustfs_heal_mrf_queue_depth counts two things: work still waiting for repair, and
+      # "held" responsibilities (rustfs_heal_mrf_unverified_legacy): partial writes whose
+      # repair cannot be proven, which stay parked until an operator resolves them. On the
+      # four-node test cluster all of the depth was held responsibilities and the
+      # cluster summary API reported zero active work. This is the waiting work only.
+      - record: rustfs_ha:heal_mrf_active
+        expr: |
+          clamp_min(
+            rustfs_heal_mrf_queue_depth
+            - (rustfs_heal_mrf_unverified_legacy or rustfs_heal_mrf_queue_depth * 0),
+            0
+          )
+
       # Age of the newest sample per node. An instant selector goes empty five
       # minutes after the last sample, which would resolve a "node is silent"
       # alert too early. timestamp() on a selector returns the sample's own
@@ -505,24 +518,47 @@ groups:
             or nodes back first, and do not restart healthy nodes meanwhile.
           runbook: "deploy/observability/README.md#rustfserasuresetwritequorumlost"
 
-      # The MRF queue holds objects that need healing after a partial write.
-      # It normally drains in seconds to minutes.
+      # Repair work that has been waiting for 30 minutes without ever reaching zero.
       - alert: RustFSHealBacklog
         expr: |
-          min_over_time(rustfs_heal_mrf_queue_depth[30m]) > 0
+          min_over_time(rustfs_ha:heal_mrf_active[30m]) > 0
         for: 0m
         labels:
           severity: warning
           component: rustfs
           topology: both
         annotations:
-          summary: "RustFS node {{ $labels.rustfs_node }} has a heal queue that has not drained in 30 minutes"
+          summary: "RustFS node {{ $labels.rustfs_node }} has repair work that has not drained in 30 minutes"
           description: >-
-            The MRF heal queue stayed above zero for 30 minutes. Healing is not
-            keeping up or is blocked, often because a drive or peer is
-            offline. Check rustfs_heal_mrf_queue_depth and queue_bytes,
-            offline drives, and heal logs.
+            Objects waiting for repair (heal queue depth minus held
+            responsibilities) stayed above zero for 30 minutes. Healing is
+            not keeping up or is blocked, often because a drive or peer is
+            offline. Check the offline drive and node alerts, the queue
+            depth and bytes, and the heal logs.
           runbook: "deploy/observability/README.md#rustfshealbacklog"
+
+      # Held responsibilities do not drain by themselves. They appear after writes made
+      # while a drive or node was missing and clear only when an operator resolves them
+      # or an integrity audit proves the content.
+      - alert: RustFSHealResponsibilitiesHeld
+        expr: |
+          min_over_time(rustfs_heal_mrf_unverified_legacy[30m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          component: rustfs
+          topology: both
+        annotations:
+          summary: "RustFS node {{ $labels.rustfs_node }} holds {{ $value }} unverified heal responsibilities"
+          description: >-
+            This node keeps responsibilities for partial writes whose repair
+            it cannot verify, for at least 30 minutes. They do not clear by
+            themselves after the missing drive or node returns. List them
+            with GET /rustfs/admin/v4/heal/mrf/responsibilities, then
+            refresh, recheck or resolve them as described in
+            docs/operations/mrf-responsibilities.md, or run an integrity
+            audit. The count is also included in rustfs_heal_mrf_queue_depth.
+          runbook: "deploy/observability/README.md#rustfshealresponsibilitiesheld"
 
       # Metric from the KMS probe worker (crates/kms/src/probe.rs). Absent when
       # no KMS backend is configured, so the alert only exists with KMS.

@@ -80,6 +80,13 @@ spec:
               rustfs_cluster_capacity_used_bytes{collection_scope="cluster"}
               / (rustfs_cluster_capacity_usable_total_bytes{collection_scope="cluster"} > 0)
             )
+        - record: rustfs_ha:heal_mrf_active
+          expr: |
+            clamp_min(
+              rustfs_heal_mrf_queue_depth
+              - (rustfs_heal_mrf_unverified_legacy or rustfs_heal_mrf_queue_depth * 0),
+              0
+            )
         - record: rustfs_ha:node_metrics_age_seconds
           expr: |
             time() - max_over_time(timestamp(rustfs_system_process_uptime_seconds)[1h:1m])
@@ -435,20 +442,40 @@ spec:
             runbook: "{{ $runbook }}#rustfserasuresetwritequorumlost"
         - alert: RustFSHealBacklog
           expr: |
-            min_over_time(rustfs_heal_mrf_queue_depth[30m]) > 0
+            min_over_time(rustfs_ha:heal_mrf_active[30m]) > 0
           for: 0m
           labels:
             severity: warning
             component: rustfs
             topology: both
           annotations:
-            summary: "RustFS node {{ "{{" }} $labels.rustfs_node {{ "}}" }} has a heal queue that has not drained in 30 minutes"
+            summary: "RustFS node {{ "{{" }} $labels.rustfs_node {{ "}}" }} has repair work that has not drained in 30 minutes"
             description: >-
-              The MRF heal queue stayed above zero for 30 minutes. Healing is not
-              keeping up or is blocked, often because a drive or peer is
-              offline. Check rustfs_heal_mrf_queue_depth and queue_bytes,
-              offline drives, and heal logs.
+              Objects waiting for repair (heal queue depth minus held
+              responsibilities) stayed above zero for 30 minutes. Healing is
+              not keeping up or is blocked, often because a drive or peer is
+              offline. Check the offline drive and node alerts, the queue
+              depth and bytes, and the heal logs.
             runbook: "{{ $runbook }}#rustfshealbacklog"
+        - alert: RustFSHealResponsibilitiesHeld
+          expr: |
+            min_over_time(rustfs_heal_mrf_unverified_legacy[30m]) > 0
+          for: 0m
+          labels:
+            severity: warning
+            component: rustfs
+            topology: both
+          annotations:
+            summary: "RustFS node {{ "{{" }} $labels.rustfs_node {{ "}}" }} holds {{ "{{" }} $value {{ "}}" }} unverified heal responsibilities"
+            description: >-
+              This node keeps responsibilities for partial writes whose repair
+              it cannot verify, for at least 30 minutes. They do not clear by
+              themselves after the missing drive or node returns. List them
+              with GET /rustfs/admin/v4/heal/mrf/responsibilities, then
+              refresh, recheck or resolve them as described in
+              docs/operations/mrf-responsibilities.md, or run an integrity
+              audit. The count is also included in rustfs_heal_mrf_queue_depth.
+            runbook: "{{ $runbook }}#rustfshealresponsibilitiesheld"
         - alert: RustFSKmsProbeFailing
           expr: rustfs_kms_probe_consecutive_failures >= 3
           for: 2m

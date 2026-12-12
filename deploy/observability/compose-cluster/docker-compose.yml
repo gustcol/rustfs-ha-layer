@@ -2,13 +2,19 @@
 # Collector, Prometheus and a blackbox exporter. Used to trigger the alerts in
 # ../rules/rustfs-ha-alerts.yml against a real cluster.
 #
-#   ./prepare.sh              creates data dirs (owned by uid 10001), .env, a test cert
+#   ./prepare.sh              creates data dirs (owned by uid 10001), .env, secrets, test certs
 #   docker compose -p rustfsha-observ up -d
 #   docker compose -p rustfsha-observ --profile cap up -d   # small tmpfs cluster for capacity alerts
 #
-# Everything binds to loopback. RustFS runs as uid 10001, not root. Every service
-# drops all capabilities and has a read-only root filesystem. Prometheus has no
-# HTTP reload endpoint; reload with: docker compose -p rustfsha-observ kill -s HUP prometheus
+# Published by default: the two HAProxy edge ports and Grafana (behind its login), all on
+# loopback. Prometheus, the Collector exporter, the HAProxy metrics port and the blackbox
+# exporter stay on the compose network. To reach them from the host (tests, fixture capture)
+# add the opt-in override: -f docker-compose.yml -f docker-compose.expose.yml
+# See "Exposing Prometheus safely" in ../README.md before exposing anything beyond loopback.
+#
+# RustFS runs as uid 10001, not root. Every service drops all capabilities and has a
+# read-only root filesystem. Prometheus has no HTTP reload endpoint; reload with:
+#   docker compose -p rustfsha-observ kill -s HUP prometheus
 name: rustfsha-observ
 
 x-rustfs: &rustfs
@@ -18,10 +24,12 @@ x-rustfs: &rustfs
   cpus: 2.0
   pids_limit: 2048
   read_only: true
-  # apparmor=unconfined: the default docker AppArmor profile on some hosts denies
-  # socket creation to the Rust runtime (tokio signal handling panics at start).
-  # Remove it if your host does not need it.
-  security_opt: ["no-new-privileges:true", "apparmor=unconfined"]
+  # AppArmor: the stock docker-default profile works on most hosts. On a host where it
+  # denies AF_UNIX socket creation (the Rust runtime then panics at start with "failed to
+  # create UnixStream"), load the profile rustfs-hardening-default from the hardening
+  # branch and set RUSTFS_APPARMOR_PROFILE=rustfs-hardening-default in .env. Do not use
+  # apparmor=unconfined.
+  security_opt: ["no-new-privileges:true", "apparmor=${RUSTFS_APPARMOR_PROFILE:-docker-default}"]
   cap_drop: [ALL]
   healthcheck:
     test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health >/dev/null || exit 1"]
@@ -29,6 +37,11 @@ x-rustfs: &rustfs
     timeout: 3s
     retries: 12
     start_period: 20s
+
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true", "apparmor=${RUSTFS_APPARMOR_PROFILE:-docker-default}"]
+  read_only: true
 
 x-env: &env
   RUSTFS_ADDRESS: 0.0.0.0:9000
@@ -202,20 +215,27 @@ services:
       - /data:size=${CAP_DRIVE_SIZE:-256m},uid=10001,gid=10001,mode=0755
       - /tmp:size=64m,uid=10001,gid=10001
 
+  # One-shot: named volumes are created root-owned.
+  volume-init:
+    <<: *hardened
+    image: alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+    user: "0:0"
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    command: ["sh", "-c", "chown -R 65534:65534 /prom && chown -R 472:0 /graf"]
+    volumes: ["prometheus_data:/prom", "grafana_data:/graf"]
+    mem_limit: 64m
+    cpus: 0.25
+    restart: "no"
+
   otel-collector:
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true", "apparmor=unconfined"]
-    read_only: true
+    <<: *hardened
     image: otel/opentelemetry-collector-contrib:0.140.1@sha256:5901567d6f684547bafee53f02403869b5655e13a4e0af65aa6ae9f6301075d9
     volumes: ["./otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
-    ports: ["127.0.0.1:${COLLECTOR_PORT:-38889}:8889"]
     mem_limit: 512m
     cpus: 1.0
 
   haproxy:
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true", "apparmor=unconfined"]
-    read_only: true
+    <<: *hardened
     image: haproxy:3.0.30-alpine@sha256:d2b3567d836f3b7d174edb6d6f611ed5308e7966e53a9cd9a597e0415a298efd
     user: "99:99"
     volumes:
@@ -224,36 +244,68 @@ services:
     ports:
       - "127.0.0.1:${HAPROXY_A_PORT:-38080}:8080"
       - "127.0.0.1:${HAPROXY_B_PORT:-38081}:8081"
-      - "127.0.0.1:${HAPROXY_METRICS_PORT:-38405}:8405"
     mem_limit: 256m
     cpus: 1.0
 
   blackbox:
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true", "apparmor=unconfined"]
-    read_only: true
+    <<: *hardened
     image: prom/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc
     user: "65534:65534"
     command: ["--config.file=/etc/blackbox/blackbox.yml"]
     volumes: ["./blackbox.yml:/etc/blackbox/blackbox.yml:ro"]
-    ports: ["127.0.0.1:${BLACKBOX_PORT:-39115}:9115"]
     mem_limit: 128m
     cpus: 0.5
 
   prometheus:
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true", "apparmor=unconfined"]
-    read_only: true
+    <<: *hardened
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     user: "65534:65534"
-    tmpfs: ["/prometheus:size=1g,uid=65534,gid=65534"]
+    depends_on:
+      volume-init: {condition: service_completed_successfully}
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=12h
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-12h}
+      # Hard cap on disk: the oldest blocks are dropped first. Size it with the formula in
+      # docs/MONITORING.md (sizing). The WAL counts towards the limit.
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-2GB}
     volumes:
+      - prometheus_data:/prometheus
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../rules:/etc/prometheus/rules:ro
-    ports: ["127.0.0.1:${PROMETHEUS_PORT:-39090}:9090"]
     mem_limit: 1g
     cpus: 1.0
+
+  grafana:
+    <<: *hardened
+    image: grafana/grafana-oss:13.0.2@sha256:5dad0df181cb644a14e13617b913b261a54f7d4fd4510721dba420929f35bea2
+    user: "472:0"
+    depends_on:
+      volume-init: {condition: service_completed_successfully}
+    environment:
+      # Password read by Grafana itself from the secret file ($__file{} expansion; $$ keeps
+      # compose from interpolating it). Do not use GF_SECURITY_ADMIN_PASSWORD__FILE: the
+      # image entrypoint turns that into an exported GF_SECURITY_ADMIN_PASSWORD, which then
+      # sits in the environment of the Grafana process.
+      GF_SECURITY_ADMIN_PASSWORD: "$$__file{/run/secrets/grafana_admin_password}"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_METRICS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    secrets: [grafana_admin_password]
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ../compose/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../dashboards:/dashboards:ro
+    tmpfs: ["/tmp:size=64m,uid=472,gid=0"]
+    ports: ["127.0.0.1:${GRAFANA_PORT:-33000}:3000"]
+    mem_limit: 512m
+    cpus: 0.5
+
+secrets:
+  grafana_admin_password:
+    file: ./secrets/grafana_admin_password
+
+volumes:
+  prometheus_data:
+  grafana_data:

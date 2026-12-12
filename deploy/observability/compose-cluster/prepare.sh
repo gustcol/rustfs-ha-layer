@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 for n in 1 2 3 4; do mkdir -p "data/n$n/d0" "data/n$n/d1"; done
-mkdir -p data/kms certs
+mkdir -p data/kms certs secrets
 chown -R 10001:10001 data
 if [ ! -f .env ]; then
   umask 077
@@ -15,6 +15,11 @@ if [ ! -f .env ]; then
     echo "KMS_DEFAULT_KEY_ID=ha-observ-default"
   } > .env
   chmod 600 .env
+fi
+if [ ! -f secrets/grafana_admin_password ]; then
+  ( umask 077; openssl rand -hex 16 > secrets/grafana_admin_password )
+  # Grafana runs as uid 472. When this runs as root, hand the file over and keep it 0400.
+  if [ "$(id -u)" = 0 ]; then chown 472:0 secrets/grafana_admin_password; else chmod 0644 secrets/grafana_admin_password; fi
 fi
 grep -q '^KMS_LOCAL_MASTER_KEY=' .env || echo "KMS_LOCAL_MASTER_KEY=$(openssl rand -hex 32)" >> .env
 mkcert() { # name days

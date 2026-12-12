@@ -594,12 +594,31 @@ tests:
   - name: RustFSHealBacklog
     interval: 1m
     input_series:
-      # never reaches zero in 30 minutes
+      # node-1: 3 objects waiting for repair, never reaches zero in 30 minutes
       - series: 'rustfs_heal_mrf_queue_depth{job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-1"}'
         values: '3x60'
-      # drained to zero for the last 35 minutes
+      - series: 'rustfs_heal_mrf_unverified_legacy{job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-1"}'
+        values: '0x60'
+      # node-2: depth 3, but all of it is held responsibilities (the shape seen on the real cluster)
       - series: 'rustfs_heal_mrf_queue_depth{job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-2"}'
+        values: '3x60'
+      - series: 'rustfs_heal_mrf_unverified_legacy{job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-2"}'
+        values: '3x60'
+      # node-3: repair work drained 35 minutes ago
+      - series: 'rustfs_heal_mrf_queue_depth{job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-3"}'
         values: '3x10 0x50'
+      - series: 'rustfs_heal_mrf_unverified_legacy{job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-3"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: rustfs_ha:heal_mrf_active
+        eval_time: 5m
+        exp_samples:
+          - labels: 'rustfs_ha:heal_mrf_active{job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-1"}'
+            value: 3
+          - labels: 'rustfs_ha:heal_mrf_active{job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-2"}'
+            value: 0
+          - labels: 'rustfs_ha:heal_mrf_active{job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-3"}'
+            value: 3
     alert_rule_test:
       - eval_time: 50m
         alertname: RustFSHealBacklog
@@ -607,10 +626,30 @@ tests:
           - exp_labels:
               {alertname: RustFSHealBacklog, job: rustfs, instance: "collector:8889", rustfs_cluster_id: demo, rustfs_node: node-1, severity: warning, component: rustfs, topology: both}
             exp_annotations:
-              summary: "RustFS node node-1 has a heal queue that has not drained in 30 minutes"
-              description: "The MRF heal queue stayed above zero for 30 minutes. Healing is not keeping up or is blocked, often because a drive or peer is offline. Check rustfs_heal_mrf_queue_depth and queue_bytes, offline drives, and heal logs."
+              summary: "RustFS node node-1 has repair work that has not drained in 30 minutes"
+              description: "Objects waiting for repair (heal queue depth minus held responsibilities) stayed above zero for 30 minutes. Healing is not keeping up or is blocked, often because a drive or peer is offline. Check the offline drive and node alerts, the queue depth and bytes, and the heal logs."
               runbook: "deploy/observability/README.md#rustfshealbacklog"
-      # node-2 is the non-firing case: only node-1 appears above
+
+  - name: RustFSHealResponsibilitiesHeld
+    interval: 1m
+    input_series:
+      - series: 'rustfs_heal_mrf_unverified_legacy{job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-1"}'
+        values: '0x5 3x55'
+      - series: 'rustfs_heal_mrf_unverified_legacy{job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-2"}'
+        values: '3x10 0x50'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RustFSHealResponsibilitiesHeld
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: RustFSHealResponsibilitiesHeld
+        exp_alerts:
+          - exp_labels:
+              {alertname: RustFSHealResponsibilitiesHeld, job: rustfs, instance: "collector:8889", rustfs_cluster_id: demo, rustfs_node: node-1, severity: warning, component: rustfs, topology: both}
+            exp_annotations:
+              summary: "RustFS node node-1 holds 3 unverified heal responsibilities"
+              description: "This node keeps responsibilities for partial writes whose repair it cannot verify, for at least 30 minutes. They do not clear by themselves after the missing drive or node returns. List them with GET /rustfs/admin/v4/heal/mrf/responsibilities, then refresh, recheck or resolve them as described in docs/operations/mrf-responsibilities.md, or run an integrity audit. The count is also included in rustfs_heal_mrf_queue_depth."
+              runbook: "deploy/observability/README.md#rustfshealresponsibilitiesheld"
 
   # ---------------------------------------------------------------------------
   # rustfs_kms_probe_consecutive_failures was captured from the four-node cluster with the

@@ -1990,8 +1990,8 @@
     {
       "id": 30,
       "type": "timeseries",
-      "title": "Heal (MRF) queue depth",
-      "description": "Should return to zero within minutes. RustFSHealBacklog fires if it stays above zero for 30 minutes.",
+      "title": "Heal (MRF) repair queue and held responsibilities",
+      "description": "Waiting repair work should return to zero within minutes (RustFSHealBacklog). Held responsibilities do not drain by themselves; an operator has to resolve them (RustFSHealResponsibilitiesHeld). rustfs_heal_mrf_queue_depth is the sum of both.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -2009,8 +2009,20 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "rustfs_heal_mrf_queue_depth{rustfs_cluster_id=~\"$cluster\"}",
-          "legendFormat": "{{rustfs_node}}",
+          "expr": "rustfs_ha:heal_mrf_active{rustfs_cluster_id=~\"$cluster\"}",
+          "legendFormat": "waiting for repair {{rustfs_node}}",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "rustfs_heal_mrf_unverified_legacy{rustfs_cluster_id=~\"$cluster\"}",
+          "legendFormat": "held, unverified {{rustfs_node}}",
           "editorMode": "code",
           "range": true,
           "instant": false

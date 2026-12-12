@@ -8,5 +8,5 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 if command -v promtool >/dev/null 2>&1; then
   cd "$here" && exec promtool "$@"
 fi
-exec docker run --rm --entrypoint promtool -v "$here:/work:ro" -w /work \
+exec docker run --rm --user "$(id -u):$(id -g)" --entrypoint promtool -v "$here:/work:ro" -w /work \
   "${PROMETHEUS_IMAGE:-prom/prometheus:v3.17.0}" "$@"

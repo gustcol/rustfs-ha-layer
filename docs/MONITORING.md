@@ -50,12 +50,98 @@ Three consequences:
 Recording rules (prefix `rustfs_ha:`) hold the ratios and the capacity figure, so the
 alerts and the dashboard read the same numbers.
 
+## Sizing Prometheus
+
+Measured on the four-node cluster of the live tests (RustFS 1.0.7, HAProxy 3.0.30, the
+rules and recording rules of this directory, Prometheus 3.17.0, scrape and evaluation
+interval 5 seconds). The numbers come from `prometheus_tsdb_*` metrics and `du` after 47
+minutes of data, with a second instance using 10 minute blocks so that compacted blocks
+could be measured without waiting two hours.
+
+| Measured | Value |
+|---|---|
+| Active series | about 23,000: RustFS 21,600 (about 5,400 per node), HAProxy 1,100, blackbox 60, recording rules 35 |
+| Biggest families | `rustfs_io_get_object_stage_duration_seconds_bucket` 5,200 series, then `..._by_size_bucket` 750 and four more histograms at 450 to 650 each |
+| Compacted chunk data | 1.7 bytes per sample |
+| Compacted block with index (10 minute blocks) | 3.8 bytes per sample; the index cost is per block, so 2 hour blocks cost less per sample (about 2 bytes per sample) |
+| Write-ahead log, with compression | 4.75 bytes per sample |
+| Disk before the first compaction (WAL, head chunks) | 6.0 bytes per sample |
+| Memory | 196 to 223 MB resident for 23,000 series, about 9 KB per series (heap 5 to 8 KB per series) |
+
+Formula, with `S` active series, `I` scrape interval in seconds, `R` retention in hours:
+
+```
+samples_per_hour = S * 3600 / I
+blocks_bytes     = samples_per_hour * R * 2
+wal_head_bytes   = samples_per_hour * 2.5 * 6       # up to about 2.5 hours of recent data
+disk_peak        = blocks_bytes + wal_head_bytes
+```
+
+Per series and hour at 5 seconds (720 samples): about 1.4 KB in blocks and 4.3 KB while the
+data is still in the WAL and head. For 23,000 series:
+
+| Scrape interval | Samples per hour | Blocks per retained hour | WAL and head (2.5 h) | Disk for 12 h retention |
+|---|---|---|---|---|
+| 5 s | 16.6 M | 33 MB | 250 MB | about 650 MB |
+| 15 s | 5.5 M | 11 MB | 83 MB | about 220 MB |
+| 30 s | 2.8 M | 5.5 MB | 42 MB | about 110 MB |
+| 60 s | 1.4 M | 2.8 MB | 21 MB | about 55 MB |
+
+Notes:
+
+- **Series count is the lever, and it is mostly RustFS.** The 5 second scrape interval is
+  the test setting; the rules need no more than 30 or 60 seconds. If you do not use the
+  per-stage latency histograms, drop them with `metric_relabel_configs` on the RustFS job
+  (`action: drop`, `regex: rustfs_io_get_object_stage_duration_seconds.*|rustfs_internal_stage_duration_ms.*|rustfs_system_network_internode_operation.*_ms.*`);
+  that removes roughly a third of the series. The dashboard and the rules do not use them.
+- **`--storage.tsdb.retention.size` counts the WAL and head chunks but deletes only blocks.**
+  Set it above the WAL and head peak (about 250 MB here, reached every 2 hours), or
+  Prometheus drops every block and still uses the space. The shipped value is 2GB for the
+  cluster stack and 1GB for the demo stack, with time limits of 12h and 6h. While a
+  compaction runs, source and result blocks coexist, so the volume needs headroom above the
+  limit. A Docker named volume has no quota of its own: the limit is what protects the host.
+- **A tmpfs is the wrong place for it.** A 256 MB tmpfs at 5 seconds and 23,000 series is
+  full after about 2 hours (WAL and head alone reach 250 MB), which is what happened in
+  the combined battery. Use a named volume and set the size limit.
+- **Memory** needs about 10 KB per active series plus the query load. The stacks give
+  Prometheus 768 MB to 1 GB.
+- **Docker networks.** Each compose project network takes an address block from Docker's
+  default pools. The combined encrypted and monitoring stack now uses six networks; on a
+  shared host with many projects, check that the pools are not exhausted
+  (`docker network ls | wc -l`) or set `default-address-pools` in the Docker daemon
+  configuration.
+
+## What an integrating stack must provide
+
+The rules and the dashboard select series by these names and labels. Anything not listed
+(server names, node host names, ports, TLS between HAProxy and RustFS) does not matter.
+
+| Needed | Used by | If it is missing |
+|---|---|---|
+| HAProxy 3.0 or newer with the built-in exporter (`prometheus-exporter` service) | all `haproxy_*` rules | HAProxy alerts and panels are empty |
+| HAProxy backend named `rustfs_distributed` (topology A) or `rustfs_readonly` (reads in topology B), label `proxy` | `HAProxyBackendNoHealthyServer`, `HAProxyServerDown`, queue, connection error, response time, flapping alerts; dashboard `backend` variable | those alerts never fire for a differently named backend |
+| HAProxy backend named `rustfs_writer` | `RustFSWriterDown` only | the alert never fires; harmless in a stack that has no writer backend |
+| HAProxy health check with `option httpchk` on `/health/ready` | `RustFSReplicaNotReady` reads check status `L7STS` of the `rustfs_readonly` servers | that alert cannot fire |
+| HAProxy frontend whose name starts with `rustfs_frontend`, label `proxy` | `HAProxy5xxRatioHigh`, `HAProxy5xxRatioCritical`, `HAProxy4xxRatioHigh`, recording rules, dashboard `frontend` variable | the ratio alerts never fire. Rename the frontend or change the regex (Helm value `prometheusRule.haproxy.frontendRegex`) |
+| Scrape jobs whose names start with `haproxy` and `rustfs` (the second is the Collector) | `ScrapeTargetDown` | a target that is down is not reported; adjust `scrapeJobRegex` |
+| Label `rustfs_cluster_id` on RustFS metrics (`OTEL_RESOURCE_ATTRIBUTES=rustfs.cluster.id=<name>` on every node, Collector `resource_to_telemetry_conversion`) | every RustFS rule | aggregation by cluster fails and alerts do not group |
+| Label `rustfs_node` (RustFS sets it itself) | per-node alerts | per-node alerts lose their identity |
+| Collector exporter with `send_timestamps: true` | `RustFSNodeMetricsStale` | a dead node is not noticed for five minutes |
+| RustFS with a KMS backend and the probe enabled | `RustFSKmsProbeFailing` | the alert cannot fire (no series); upstream KMS rules are separate |
+| Blackbox exporter job named `blackbox*` probing a path HAProxy answers itself | certificate alerts | no certificate alerts; adjust `blackboxJobRegex` |
+
+The encrypted stack renames its backends to `rustfs_distributed` and `rustfs_readonly`.
+Nothing else in the rules or the dashboard needs a backend it does not have: the writer
+alert and the writer panels stay quiet when `rustfs_writer` does not exist. The rules were
+written against HAProxy 3.0.30; check the metric names against your HAProxy version
+(`curl .../metrics`) before relying on a newer one, for example 3.2.
+
 ## How each alert was verified
 
 "Fired live" means the alert reached the firing state on a real four-node distributed
 RustFS 1.0.7 cluster (two drive directories per node, local KMS backend) behind HAProxy
 3.0.30, using the drills in the README, on 2026-12-12 (all dates and times below). The label set of the live alert
-matched the rule in every case. Times are UTC from a poller with about 3 seconds of
+matched the rule in every case. `RustFSHealResponsibilitiesHeld` was added and verified on a second, fresh cluster the same day. Times are UTC from a poller with about 3 seconds of
 resolution. Every alert also has a promtool unit test with a firing and a non-firing
 case.
 
@@ -86,7 +172,8 @@ cluster with 256 MB RAM-backed drives.
 | `RustFSCapacityFillingFast` | fired live | 14:55:42 | 15:55:45 | capacity cluster while it was being filled |
 | `RustFSDrivesOffline` | fired live | 14:32:05 | 14:48:43 | one node stopped, two drives |
 | `RustFSErasureSetWriteQuorumLost` | fired live | 14:35:03 | 14:43:05 | two of four nodes stopped (4 of 8 drives); a cluster start also raised it for about 6 seconds with the old 1 minute for |
-| `RustFSHealBacklog` | fired live | 14:56:55 | still firing | fired 30 minutes after a node was stopped. The queue did not drain after the node came back, so it kept firing |
+| `RustFSHealBacklog` | unit test only | - | - | Changed after the live run: it now looks at repair work only (queue depth minus held responsibilities). The first version fired on 2026-12-12 from the held ones, which is not repair work. On a fresh four-node cluster the active queue stayed at zero, so the new version could not be fired live |
+| `RustFSHealResponsibilitiesHeld` | fired live (fresh four-node cluster, 2026-12-12) | 20:56:07 | not cleared (3 nodes held 65, 98 and 26 responsibilities for the 35 minutes observed) | node paused 12 minutes while writes continued; the held ones need an operator and do not clear when the node returns |
 | `RustFSKmsProbeFailing` | fired live | 14:59:59 | 15:00:23 | chmod 000 on the key directory, local KMS backend |
 | `RustFSProcessRestarted` | fired live | 14:47:48 | 14:53:54 | after restarts |
 | `RustFSRestartLoop` | fired live | 15:22:32 | 15:49:40 | node restarted three times in about 3 minutes |
@@ -95,7 +182,7 @@ cluster with 256 MB RAM-backed drives.
 | `CertificateExpiresSoon` | fired live | 16:16:08 | still firing | certificate valid 10 days |
 | `CertificateExpiresVerySoon` | fired live | 14:27:28 | 14:38:10 | certificate valid 2 days |
 
-Alerts that could not be fired live: none. Things the live run could not show:
+Alerts that could not be fired live: `RustFSHealBacklog` (see its row). Things the live run could not show:
 replica lag (no metric), certificate expiry exported by RustFS or HAProxy (no metric),
 and any failure that needs more than one host (network partitions, slow disks).
 
@@ -134,8 +221,8 @@ python3 -I scripts/check_ha_assets.py
 - **KMS backends other than local.** The probe alert was driven against the local
   backend. Vault and AWS were not exercised, and the upstream KMS backend rules were not
   re-tested here.
-- **Heal progress.** In the live run the heal queue did not shrink after the missing node
-  returned, so `RustFSHealBacklog` kept firing. What the queue holds, and how to clear it,
-  was not investigated.
+- **An active heal backlog.** On 1.0.7 the writes made while a node was away became held
+  responsibilities, not queued work, so `RustFSHealBacklog` was never fired live. Held ones
+  are covered by `RustFSHealResponsibilitiesHeld`.
 
 Thresholds are starting points. None of them comes from a production baseline.
