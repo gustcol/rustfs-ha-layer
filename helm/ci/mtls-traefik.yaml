@@ -1,0 +1,8 @@
+# mTLS through Traefik, used to check that backend certificate verification stays on.
+secret:
+  existingSecret: rustfs-credentials
+mtls:
+  enabled: true
+ingress:
+  enabled: true
+  className: traefik

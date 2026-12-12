@@ -1,0 +1,18 @@
+# Derived from the RustFS Helm chart (helm/rustfs in https://github.com/rustfs/rustfs) at tag
+# 1.0.7, commit 03c8a1733d57a6ffc3095f63f765d396f5d04a3a, under the Apache License 2.0.
+# Every other file in this directory is exported by tools/import-layer.sh; see NOTICE for the
+# list of changes from upstream. This file is maintained here.
+apiVersion: v2
+name: rustfs-ha
+description: >-
+  Unofficial chart for RustFS with read-only standalone replicas, an HPA, production values and
+  HA alert rules. Derived from the upstream RustFS chart; not affiliated with the RustFS project.
+type: application
+version: "0.1.0"
+appVersion: "1.0.7"
+home: https://github.com/rustfs/rustfs
+sources:
+  - https://github.com/rustfs/rustfs/tree/1.0.7/helm/rustfs
+annotations:
+  rustfs-ha/upstream-chart: rustfs 1.0.7
+  rustfs-ha/upstream-commit: 03c8a1733d57a6ffc3095f63f765d396f5d04a3a

@@ -1,0 +1,11 @@
+# One standalone writer with its own data claim.
+mode:
+  standalone:
+    enabled: true
+  distributed:
+    enabled: false
+replicaCount: 1
+secret:
+  existingSecret: rustfs-credentials
+storageclass:
+  dataAccessMode: ReadWriteMany

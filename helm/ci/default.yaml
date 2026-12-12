@@ -1,0 +1,3 @@
+# Distributed mode (the chart default) with credentials from an existing Secret.
+secret:
+  existingSecret: rustfs-credentials

@@ -1,0 +1,16 @@
+# Read-only replicas of the writer's claim, scaled by the HPA.
+# RustFS 1.0.7 does not start on a read-only data directory (see docs/REPLICA-CONSISTENCY.md);
+# this file checks that the chart renders the mode, not that the server runs in it.
+mode:
+  standalone:
+    enabled: true
+    readOnly: true
+    existingClaim:
+      dataClaim: rustfs-writer-data
+  distributed:
+    enabled: false
+replicaCount: 3
+secret:
+  existingSecret: rustfs-credentials
+autoscaling:
+  enabled: true
