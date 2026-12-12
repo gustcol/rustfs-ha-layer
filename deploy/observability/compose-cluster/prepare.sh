@@ -6,7 +6,12 @@ set -euo pipefail
 cd "$(dirname "$0")"
 for n in 1 2 3 4; do mkdir -p "data/n$n/d0" "data/n$n/d1"; done
 mkdir -p data/kms certs secrets
-chown -R 10001:10001 data
+# secrets/ is 0700 so other host users cannot reach the files inside. The container does not
+# need the directory: Compose bind-mounts the file itself (outside Swarm the uid, gid and mode
+# of a file secret are ignored), so Grafana (uid 472) only needs to read the file.
+chmod 0700 secrets
+# RustFS runs as uid 10001; only root can hand the data directories over.
+if [ "$(id -u)" = 0 ]; then chown -R 10001:10001 data; else echo "warning: not root, data/ stays owned by $(id -un); RustFS (uid 10001) cannot write to it" >&2; fi
 if [ ! -f .env ]; then
   umask 077
   {
@@ -18,7 +23,8 @@ if [ ! -f .env ]; then
 fi
 if [ ! -f secrets/grafana_admin_password ]; then
   ( umask 077; openssl rand -hex 16 > secrets/grafana_admin_password )
-  # Grafana runs as uid 472. When this runs as root, hand the file over and keep it 0400.
+  # Grafana runs as uid 472. As root, hand the file over and keep it 0400. Otherwise the file
+  # must be world-readable for the container user; that is safe only because secrets/ is 0700.
   if [ "$(id -u)" = 0 ]; then chown 472:0 secrets/grafana_admin_password; else chmod 0644 secrets/grafana_admin_password; fi
 fi
 grep -q '^KMS_LOCAL_MASTER_KEY=' .env || echo "KMS_LOCAL_MASTER_KEY=$(openssl rand -hex 32)" >> .env
