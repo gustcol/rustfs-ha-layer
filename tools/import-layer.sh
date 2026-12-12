@@ -427,7 +427,9 @@ while IFS= read -r f; do
     # Secret-looking variables in example env files must be empty.
     while IFS= read -r hit; do
       printf '%s\t%s\n' "${f}" "example file sets a secret value: ${hit%%=*}" >>"${work}/refused"
-    done < <(grep -E '^[[:space:]]*(export[[:space:]]+)?[A-Za-z0-9_]*(SECRET|PASSWORD|PASSWD|TOKEN|ACCESS_KEY|PRIVATE)[A-Za-z0-9_]*=[^[:space:]#]' "${p}" || true)
+    # A name that ends in _GID, _UID, _FILE, _DIR or _PATH holds an id or a location, not the secret.
+    done < <(grep -E '^[[:space:]]*(export[[:space:]]+)?[A-Za-z0-9_]*(SECRET|PASSWORD|PASSWD|TOKEN|ACCESS_KEY|PRIVATE)[A-Za-z0-9_]*=[^[:space:]#]' "${p}" |
+      grep -v -E '^[[:space:]]*(export[[:space:]]+)?[A-Za-z0-9_]*_(GID|UID|FILE|DIR|PATH)=' || true)
   fi
 done <"${work}/files"
 

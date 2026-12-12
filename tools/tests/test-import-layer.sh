@@ -65,6 +65,12 @@ mk_branch ctrl "$(printf '040000 tree %s\tlayer\0' "${t}" | tree)"
 # dup: same destination from a second source
 mk_branch dup "$(printf '040000 tree %s\tlayer\0' "${t_layer}" | tree)"
 
+# env examples: a group id passes, a secret value is refused
+envok="$(printf 'APP_SECRET_GID=10443\nAPP_SECRET_KEY=\n' | git -C "${src}" hash-object -w --stdin)"
+envbad="$(printf 'APP_SECRET_KEY=hunter2\n' | git -C "${src}" hash-object -w --stdin)"
+mk_branch envok "$(printf '040000 tree %s\tlayer\0' "$(printf '100644 blob %s\tapp.env.example\0' "${envok}" | tree)" | tree)"
+mk_branch envbad "$(printf '040000 tree %s\tlayer\0' "$(printf '100644 blob %s\tapp.env.example\0' "${envbad}" | tree)" | tree)"
+
 # ---------------------------------------------------------------- target repository
 target="${box}/target"
 reset_target() {
@@ -122,6 +128,16 @@ if [[ "${rc}" -eq 0 ]] && grep -q '0 added, 0 changed, 0 removed, 1 unchanged' "
 else
   bad "second run was not a no-op"; sed 's/^/     /' "${box}/out" >&2
 fi
+
+reset_target envok
+run
+if [[ "${rc}" -eq 0 && -f "${target}/out/app.env.example" ]]; then
+  ok "an example env file may set a *_GID value next to an empty secret"
+else
+  bad "example env file with a group id was refused (status ${rc})"; sed 's/^/     /' "${box}/out" >&2
+fi
+reset_target envbad
+expect_refused "example env secret" "example file sets a secret value: APP_SECRET_KEY"
 
 for mode in "--dry-run" ""; do
   reset_target dotdot
