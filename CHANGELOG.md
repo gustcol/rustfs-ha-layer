@@ -109,8 +109,15 @@ Tooling
   explicit compose file.
 - The encrypted stacks run OpenBao 2.7.3 with a hybrid-only listener and per-server curves on the node
   hop, and RustFS services wait for an unsealed KMS.
-- The Helm chart turns backend certificate verification on in the Traefik ServersTransport (upstream
-  turns it off). `mtls.insecureSkipVerify` turns it off explicitly and NOTES.txt warns.
+- Helm chart `rustfs-ha` deviation from upstream: backend certificate verification in the Traefik
+  ServersTransport is on (upstream turns it off). `mtls.insecureSkipVerify` turns it off explicitly
+  and NOTES.txt warns.
+- Helm chart defaults that differ from upstream: no ingress, console off, no service account token,
+  RuntimeDefault seccomp, resource requests, init image pinned by digest, optional NetworkPolicy.
+  Ingress paths without `servicePort` go to the S3 API, and `ingress.tls.certManager.enabled`
+  now renders a cert-manager Certificate.
+- Helm `values-production.yaml` publishes the S3 API (not the console), needs a certificate issuer,
+  and its spread constraint selects the chart's real pod labels.
 
 ### Fixed
 
