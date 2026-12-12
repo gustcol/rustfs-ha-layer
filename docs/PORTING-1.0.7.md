@@ -24,7 +24,7 @@ and most Docker changes were already in upstream or obsolete and were dropped.
 | `deploy/compose/distributed.yaml` | adapted, runs on 1.0.7 | Official 1.0.7 image by digest. Project name and ports from the environment, no `container_name`, nodes run as the image user, `no-new-privileges`, open files limit raised, shared-disk check bypass (single-host test only). |
 | `deploy/compose/readonly.yaml`, `-cached.yaml` | adapted, run with 1.0.4 replicas | Default image is 1.0.4 by digest. `RUSTFS_WRITER_IMAGE` sets the writer alone (tested with 1.0.7). `RUSTFS_ENABLE_SCANNER/HEAL` became `RUSTFS_SCANNER_ENABLED/HEAL_ENABLED`. `RUSTFS_FILE_CACHE_TTL_SECS` is gone. |
 | `deploy/compose/moka-cache.yaml` | adapted, does not start | Needs 1.0.7 for the cache and 1.0.7 cannot be a read-only replica. `RUSTFS_OBJECT_CACHE_*` became `RUSTFS_OBJECT_DATA_CACHE_*`, mode set to `fill_materialize_enabled`. |
-| `.docker/compose/haproxy/haproxy-*.cfg` | adapted | HAProxy 3.2.28. `init-state fully-down` in all three. Distributed: `timeout check 3s`. Cached: only presigned GETs without an Authorization header or cookie are cached. Still benchmark only. |
+| `.docker/compose/haproxy/haproxy-*.cfg` | adapted | HAProxy 3.2.28. `init-state fully-down` in all three. Distributed: `timeout check 3s`. Cached: only anonymous GETs without a query string, cookie or Authorization header are cached, and only responses the server marks `Cache-Control: public` or `max-age`; presigned URLs are never cached. Still benchmark only. |
 | `.docker/compose/benchmark.sh` | adapted | Explicit project names and ports, finds containers through compose, requests/s counts 2xx only, labels results as a single hot key per size. Needs `hey`. |
 | `.docker/compose/.env.example`, `README.md` | adapted | Variables and measured behavior. |
 | `.docker/compose/Dockerfile.local` | removed | It built from the source tree, which the layer does not carry. |
@@ -74,9 +74,17 @@ Health paths `/health` and `/health/ready` exist (`rustfs/src/server/layer.rs:23
 
 The old layer had two different things called cache:
 
-- **Approach C (HAProxy cache):** caches GET 200 responses in HAProxy. It never touched RustFS code. A request with an
-  `Authorization` header is not cached (HAProxy documentation), which is why the benchmark uses presigned URLs.
-  No invalidation. A hit does not ask RustFS to re-check anything.
+- **Approach C (HAProxy cache):** caches GET 200 responses in HAProxy. It never touched RustFS code. The cache key is
+  the Host header plus the URI, a hit does not ask RustFS to re-check anything, and nothing is invalidated. The first
+  version of the layer cached presigned GETs. Tested on 1.0.7 with `process-vary on`, such a hit was served after the
+  presign expired, after the object was overwritten and after the root key was rotated. The config now never uses the
+  cache for a request with an `Authorization` header, a cookie or a query string, and stores only responses with
+  `Cache-Control: public` or `max-age`. Same test after the change: none of those cases is served from cache, a private
+  object is never returned to an anonymous or wrongly signed request, and an anonymous read of a public-policy bucket
+  is cached only when `process-vary` is on. RustFS 1.0.7 sends `Vary: Origin` on every object response, and HAProxy
+  does not store a response with `Vary` while `process-vary` is off (the config's setting). So **on 1.0.7 the cache
+  stores nothing** and approach C benchmarks an uncached proxy. Recommendation: do not count C as a supported
+  topology of this layer; keep the config only as an example for public static assets, with `process-vary on`.
 - **The file cache (`RUSTFS_FILE_CACHE_TTL_SECS`)** only served listing, scanner and RPC metadata reads. Gone in
   1.0.7 with no equivalent setting. The closest thing is the shard file descriptor cache (`FD_CACHE_TTL` 5 s, 512
   entries, `crates/ecstore/src/disk/local.rs:5728-5734`), not configurable by environment, and disabled with a

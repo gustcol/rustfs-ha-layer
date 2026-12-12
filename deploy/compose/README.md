@@ -7,7 +7,7 @@ images pinned by digest and need no build. They are test stacks for one host, no
 |------|----------|---------------|--------|
 | `distributed.yaml` | A: 4 erasure-coded nodes behind HAProxy | `rustfs/rustfs:1.0.7` | Tested on 1.0.7 (smoke, failure behavior, benchmark run). |
 | `readonly.yaml` | B: 1 writer + 4 read-only replicas behind HAProxy | `rustfs/rustfs:1.0.4` | Tested with 1.0.4 replicas, with a 1.0.4 or a 1.0.7 writer. Does not start with a 1.0.7 replica. |
-| `cached.yaml` | C: B + HAProxy HTTP cache (presigned GETs only) | `rustfs/rustfs:1.0.4` | Starts and benchmarks. Benchmark use only: a cache hit outlives a delete, a revoked key and an expired presign for up to 300 s. |
+| `cached.yaml` | C: B + HAProxy HTTP cache (anonymous GETs of public objects only) | `rustfs/rustfs:1.0.4` | Starts and benchmarks. Benchmark use only. Requests with credentials, a cookie or a query string (so presigned URLs too) never use the cache, and only responses with `Cache-Control: public` or `max-age` are stored. A hit is not re-authorized and outlives an overwrite or delete for up to 300 s. RustFS 1.0.7 sends `Vary: Origin`, which HAProxy refuses to store while `process-vary` is off, so on 1.0.7 nothing is cached. |
 | `moka-cache.yaml` | D: B + object data cache | `rustfs/rustfs:1.0.7` | Experimental. Does not start (see below). |
 
 HAProxy configs are in `../haproxy/`. `../../scripts/bench/benchmark.sh` runs one or more approaches and writes results to

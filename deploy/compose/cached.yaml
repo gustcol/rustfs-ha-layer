@@ -1,6 +1,9 @@
 # Approach C: HAProxy Cache + Read-Only Replicas
 # Same as Approach B but with HAProxy's built-in HTTP cache enabled.
-# Caches GET responses in shared RAM (256 MB), avoiding backend hits for hot objects.
+# Caches anonymous GET responses in shared RAM (256 MB), avoiding backend hits for hot objects.
+# Requests with credentials, a cookie or a query string never use the cache, and only responses
+# with Cache-Control public or max-age are stored (see the warning in haproxy/haproxy-cached.cfg).
+# RustFS 1.0.7 sends Vary: Origin, which HAProxy will not store while process-vary is off.
 # The cache has no invalidation: overwrites and deletes on the writer stay invisible for
 # up to 5 minutes. The writer is published on port 8091 for data loading.
 #

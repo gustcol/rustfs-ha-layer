@@ -8,8 +8,10 @@
 # Usage: ./benchmark.sh [distributed|readonly|cached|moka|both|all]
 #   both = distributed + readonly (default), all = all four.
 #
-# Requirements: docker (compose v2), curl >= 7.75 (for --aws-sigv4), hey, openssl, and the AWS CLI
-# for the cached approach (C), which needs presigned URLs so that HAProxy is allowed to cache.
+# Requirements: docker (compose v2), curl >= 7.75 (for --aws-sigv4), hey and openssl.
+# The cached approach (C) reads an anonymous-read bucket whose objects are uploaded with a public
+# Cache-Control, because haproxy-cached.cfg only caches anonymous requests for responses the
+# server marks cacheable (see the warning at the top of that file).
 #
 # Credentials: if RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY or HAPROXY_STATS_PASSWORD are not
 # set, random values are generated for this run. They are never printed or written to disk.
@@ -39,7 +41,8 @@ OBJECT_COUNT="${OBJECT_COUNT:-20}"
 BURST_CONCURRENCY="${BURST_CONCURRENCY:-500}"
 VISIBILITY_TIMEOUT="${VISIBILITY_TIMEOUT:-60}"
 KEEP_STACK="${KEEP_STACK:-0}"
-PRESIGN_GETS=0 # set to 1 by the cached approach
+UPLOAD_HEADERS=() # extra headers for uploads (approach C sets Cache-Control)
+ANON_GETS=0 # set to 1 by the cached approach: GETs are sent without credentials so HAProxy may cache them
 
 # Colors only when writing to a terminal.
 if [ -t 1 ]; then
@@ -186,7 +189,7 @@ upload_test_data() {
         # instead of silently ignored.
         local -a pids=()
         for i in $(seq 1 "$OBJECT_COUNT"); do
-            curl_signed -sf -X PUT -T "$tmpfile" -o /dev/null "$url/$BUCKET/obj-${size}-${i}" &
+            curl_signed -sf -X PUT -T "$tmpfile" ${UPLOAD_HEADERS[@]+"${UPLOAD_HEADERS[@]}"} -o /dev/null "$url/$BUCKET/obj-${size}-${i}" &
             pids+=("$!")
         done
 
@@ -254,21 +257,16 @@ record_run() {
 }
 
 # Authentication for a run. HAProxy never stores a response to a request that carries an
-# Authorization header, so the cached approach (C) must use presigned URLs (credentials in the
-# query string) for GETs, otherwise its numbers would measure an uncached proxy. LIST and HEAD
-# are always sent with signed headers and therefore never hit the HAProxy cache.
-presign_url() {
-    local key="$1"
-    AWS_ACCESS_KEY_ID="$RUSTFS_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$RUSTFS_SECRET_KEY" AWS_DEFAULT_REGION="$REGION" \
-        aws --endpoint-url "$HAPROXY_URL" s3 presign "s3://$BUCKET/$key" --expires-in 3600
-}
-
+# Authorization header, and haproxy-cached.cfg also skips any request with a query string, so
+# presigned URLs are not cached either. The cached approach (C) therefore reads from a bucket
+# with an anonymous-read policy and sends its GETs without credentials. LIST and HEAD are
+# always sent with signed headers and never hit the HAProxy cache.
 run_hey() {
     local label="$1" test_name="$2" size="$3" conc="$4" outfile="$5" csv="$6" method="$7" url="$8"
     local hdr tmp
     local -a hey_headers=()
-    if [ "$PRESIGN_GETS" = "1" ] && [ "$method" = "GET" ] && [ "${url#*\?}" = "$url" ]; then
-        url=$(presign_url "${url##*/"$BUCKET"/}") || die "Could not presign $url"
+    if [ "$ANON_GETS" = "1" ] && [ "$method" = "GET" ] && [ "${url#*\?}" = "$url" ]; then
+        : # anonymous request, no credentials
     else
         while IFS= read -r hdr; do
             [ -n "$hdr" ] && hey_headers+=(-H "$hdr")
@@ -393,6 +391,7 @@ test_replicas() {
     wait_for_healthy "$HAPROXY_URL" "HAProxy ($label)"
 
     create_bucket "$WRITER_URL" "writer node"
+    [ "$ANON_GETS" = "1" ] && make_bucket_public "$WRITER_URL"
     upload_test_data "$WRITER_URL" "writer node"
     wait_for_visibility "$HAPROXY_URL" "HAProxy ($label)"
 
@@ -407,11 +406,26 @@ test_readonly() {
 }
 
 test_cached() {
-    require_cmd aws
-    PRESIGN_GETS=1
+    ANON_GETS=1
+    UPLOAD_HEADERS=(-H "Cache-Control: public, max-age=300")
     test_replicas cached.yaml approach-C-cached \
         "APPROACH C: Read-Only Replicas + HAProxy cache" approach-C-resources.txt
-    PRESIGN_GETS=0
+    UPLOAD_HEADERS=()
+    ANON_GETS=0
+}
+
+# Approach C only: let anonymous callers read the benchmark bucket, because haproxy-cached.cfg
+# never caches a request that carries credentials.
+make_bucket_public() {
+    local url="$1" policy code
+    policy="{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":[\"*\"]},\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::${BUCKET}/*\"]}]}"
+    # A file, not stdin: curl cannot sign a body it reads from a pipe.
+    printf '%s' "$policy" > "$WORK_DIR/policy.json"
+    code=$(curl_signed -s -o /dev/null -w '%{http_code}' -X PUT --data-binary "@$WORK_DIR/policy.json" "$url/$BUCKET?policy") || code="000"
+    case "$code" in
+        200 | 204) log "Anonymous read policy applied to bucket '$BUCKET' (HTTP $code)" ;;
+        *) die "Could not apply the anonymous-read policy to '$BUCKET' (HTTP $code)" ;;
+    esac
 }
 
 test_moka() {
