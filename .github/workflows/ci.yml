@@ -31,6 +31,8 @@ jobs:
           mapfile -t files < <(tools/list-shell-files.sh)
           docker run --rm -v "$PWD:/mnt:ro" -w /mnt "$SHELLCHECK_IMAGE" "${files[@]}"
           echo "shellcheck: ${#files[@]} files"
+      - name: Tool regression tests
+        run: make tests
       - name: actionlint
         run: make actionlint
       - name: hadolint

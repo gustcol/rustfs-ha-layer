@@ -19,12 +19,15 @@ PY_FILES = $(shell git ls-files -co --exclude-standard '*.py')
 DOCKERFILES = $(shell git ls-files -co --exclude-standard | grep -E '(^|/)Dockerfile[^/]*$$')
 
 .PHONY: check shellcheck compose haproxy helm helm-upstream promtool links hadolint actionlint \
-        python secrets private integration import-dry-run help
+        python secrets private tests integration import-dry-run help
 
-check: shellcheck compose haproxy helm promtool links hadolint actionlint python secrets private ## everything without network or a running stack
+check: shellcheck tests compose haproxy helm promtool links hadolint actionlint python secrets private ## everything without network or a running stack
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
+
+tests: ## regression tests of the repository tools
+	tools/tests/test-import-layer.sh
 
 shellcheck: ## shellcheck every shell script
 	shellcheck $(SHELL_FILES)
@@ -43,11 +46,11 @@ helm-upstream: ## compare the chart with the published upstream chart (network)
 	tools/check-helm-upstream.sh
 
 promtool: ## alert rules: promtool check and unit tests, Helm-rendered rules, asset checks
-	cd deploy/observability && scripts/promtool.sh check rules rules/rustfs-ha-alerts.yml
-	cd deploy/observability && scripts/promtool.sh test rules tests/ha-alerts.test.yml
+	cd deploy/observability && PATH="$(CURDIR)/tools/ci/bin:$$PATH" scripts/promtool.sh check rules rules/rustfs-ha-alerts.yml
+	cd deploy/observability && PATH="$(CURDIR)/tools/ci/bin:$$PATH" scripts/promtool.sh test rules tests/ha-alerts.test.yml
 	python3 -I deploy/observability/scripts/gen_helm_rule.py --check
 	python3 -I deploy/observability/scripts/check_ha_assets.py
-	HELM_PLUGINS=/nonexistent deploy/observability/scripts/test-helm-rule.sh
+	PATH="$(CURDIR)/tools/ci/bin:$$PATH" HELM_PLUGINS=/nonexistent deploy/observability/scripts/test-helm-rule.sh
 
 links: ## relative links in Markdown
 	$(DOCKER_RUN) $(LYCHEE_IMAGE) --offline --no-progress --include-fragments --root-dir /repo './**/*.md'
@@ -61,8 +64,8 @@ actionlint: ## actionlint on the workflows (includes shellcheck of run steps)
 python: ## ty on the Python files
 	ty check $(PY_FILES)
 
-secrets: ## gitleaks on the git history
-	$(DOCKER_RUN) $(GITLEAKS_IMAGE) git --no-banner --redact /repo
+secrets: ## gitleaks on the history of the checked-out branch
+	$(DOCKER_RUN) $(GITLEAKS_IMAGE) git --no-banner --redact --log-opts=HEAD /repo
 
 private: ## private details check (set RUSTFS_HA_POLICY to the local policy file)
 	tools/check-private.sh

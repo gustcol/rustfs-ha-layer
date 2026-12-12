@@ -20,6 +20,12 @@
 # from which commit is recorded in tools/import/import.lock. Running it twice in a row on the
 # same commits changes nothing.
 #
+# Paths are untrusted. Source paths, destinations and lock rows that are absolute, contain a ".."
+# or "." segment, an empty segment, a tab, a newline or a carriage return are refused, as are
+# symlinks and submodules; the source commit must pass git fsck; and every write or delete is
+# checked to land inside this repository. A destination that exists but was not written by an
+# earlier import belongs to this repository and is never overwritten.
+#
 # Exit status: 0 imported (or dry run passed), 1 a check failed, 2 usage or setup error.
 set -euo pipefail
 
@@ -99,6 +105,35 @@ denied() {
   return 1
 }
 
+# ---------------------------------------------------------------- path safety
+# safe_rel PATH: a relative path with no "", "." or ".." segment and no control characters.
+safe_rel() {
+  local p="$1" seg
+  [[ -n "${p}" && "${p}" != /* && "${p}" != */ ]] || return 1
+  [[ "${p}" != *$'\t'* && "${p}" != *$'\n'* && "${p}" != *$'\r'* && "${p}" != *\\* ]] || return 1
+  local -a segs
+  IFS=/ read -r -a segs <<<"${p}"
+  for seg in "${segs[@]}"; do
+    [[ -n "${seg}" && "${seg}" != . && "${seg}" != .. ]] || return 1
+  done
+}
+
+repo_phys="$(cd -P "${repo_root}" && pwd)"
+# inside_repo DEST: the physical location of DEST is inside the repository and DEST is not a
+# symlink, so a write or delete cannot be redirected elsewhere.
+inside_repo() {
+  local dest="$1" dir
+  safe_rel "${dest}" || return 1
+  [[ ! -L "${repo_root}/${dest}" ]] || return 1
+  dir="$(dirname "${repo_root}/${dest}")"
+  while [[ ! -d "${dir}" ]]; do
+    [[ ! -L "${dir}" ]] || return 1
+    dir="$(dirname "${dir}")"
+  done
+  dir="$(cd -P "${dir}" && pwd)" || return 1
+  [[ "${dir}" == "${repo_phys}" || "${dir}" == "${repo_phys}/"* ]]
+}
+
 # ---------------------------------------------------------------- mapping lookup
 declare -a map_src=() map_mode=() map_dst=() map_name=()
 while IFS=$'\t' read -r name mode src dst _; do
@@ -137,9 +172,23 @@ declare -A owner=()        # destination -> source name
 declare -A processed=()    # source names whose files were exported in this run
 
 note() { printf '%s\n' "$*" >>"${work}/notes"; }
+refuse() { printf '%s\t%s\n' "$1" "$2" >>"${work}/refused"; }
+
+# Destinations written by the previous import. Anything else that exists is owned by this repository.
+declare -A old_dest=()
 
 place() { # place NAME DEST SRCPATH ORIGIN (file content is on stdin)
   local name="$1" dest="$2" srcpath="$3" origin="$4" why
+  if ! safe_rel "${srcpath}"; then
+    refuse "${name}:$(printf '%q' "${srcpath}")" "unsafe source path"; cat >/dev/null; return 0
+  fi
+  if ! safe_rel "${dest}"; then
+    refuse "${name}:${srcpath}" "unsafe destination $(printf '%q' "${dest}")"; cat >/dev/null; return 0
+  fi
+  if [[ -z "${old_dest[${dest}]:-}" && ( -e "${repo_root}/${dest}" || -L "${repo_root}/${dest}" ) ]]; then
+    refuse "${dest}" "exists and is owned by this repository, not by an import (from ${name}:${srcpath})"
+    cat >/dev/null; return 0
+  fi
   if [[ -n "${owner[${dest}]:-}" ]]; then
     printf '%s\t%s\n' "${dest}" "written by both ${owner[${dest}]} and ${name}" >>"${work}/refused"
     cat >/dev/null; return 0
@@ -157,6 +206,25 @@ place() { # place NAME DEST SRCPATH ORIGIN (file content is on stdin)
 : >"${work}/empty.lock"
 old_lock="${lock}"
 [[ -f "${old_lock}" ]] || old_lock="${work}/empty.lock"
+while IFS=$'\t' read -r kind a _; do
+  [[ "${kind}" == file ]] && old_dest["${a}"]=1
+done < <(rows "${old_lock}")
+
+# export_blob NAME COMMIT MODE PATH DEST: place one blob, refusing anything but regular files.
+export_blob() {
+  local name="$1" commit="$2" mode_bits="$3" path="$4" dest="$5"
+  case "${mode_bits}" in
+    100644|100755) ;;
+    120000) refuse "${name}:${path}" "symlink in the source tree"; return 0 ;;
+    160000) refuse "${name}:${path}" "submodule in the source tree"; return 0 ;;
+    *) refuse "${name}:${path}" "unexpected tree entry mode ${mode_bits}"; return 0 ;;
+  esac
+  # Not a pipeline: place must run in this shell so the owner map keeps its entries.
+  git -C "${src_repo}" cat-file blob "${commit}:${path}" >"${work}/blob"
+  place "${name}" "${dest}" "${path}" "${commit}" <"${work}/blob"
+  [[ "${mode_bits}" == 100755 && -f "${stage}/${dest}" ]] && chmod 0755 "${stage}/${dest}"
+  return 0
+}
 
 import_git() {
   local name="$1" ref="$2" base="$3" commit mb path status dest mode_bits n=0
@@ -172,16 +240,20 @@ import_git() {
     return 0
   fi
   printf 'source\t%s\t%s\t%s\n' "${name}" "${commit}" "${mb}" >>"${work}/new.lock"
+  if ! git -C "${src_repo}" fsck --no-progress --no-dangling --strict "${commit}" >"${work}/fsck" 2>&1; then
+    refuse "${name}" "git fsck failed on ${commit:0:12}: $(head -n 3 "${work}/fsck" | tr '\n' ' ')"
+    return 0
+  fi
 
   # Files added or changed by the layer (deletions are upstream removals and are ignored).
   while IFS= read -r -d '' status && IFS= read -r -d '' path; do
     case "${status}" in A|M|T) ;; *) continue ;; esac
+    if ! safe_rel "${path}"; then refuse "${name}:$(printf '%q' "${path}")" "unsafe source path"; continue; fi
     dest="$(lookup "${name}" changed "${path}")"
     if [[ -z "${dest}" ]]; then note "UNMAPPED ${name}: ${path}"; continue; fi
     [[ "${dest}" == "-" ]] && continue
-    mode_bits="$(git -C "${src_repo}" ls-tree "${commit}" -- "${path}" | cut -d' ' -f1)"
-    git -C "${src_repo}" cat-file blob "${commit}:${path}" | place "${name}" "${dest}" "${path}" "${commit}"
-    [[ "${mode_bits}" == 100755 && -f "${stage}/${dest}" ]] && chmod 0755 "${stage}/${dest}"
+    mode_bits="$(git -C "${src_repo}" ls-tree --full-tree "${commit}" -- "${path}" | cut -d' ' -f1)"
+    export_blob "${name}" "${commit}" "${mode_bits}" "${path}" "${dest}"
     n=$((n + 1))
   done < <(git -C "${src_repo}" diff --name-status --no-renames -z "${mb}" "${commit}")
 
@@ -190,14 +262,15 @@ import_git() {
   for i in "${!map_src[@]}"; do
     [[ "${map_name[$i]}" == "${name}" && "${map_mode[$i]}" == tree && "${map_src[$i]}" == */ ]] || continue
     prefix="${map_src[$i]}"
-    while IFS= read -r -d '' path; do
+    while IFS= read -r -d '' entry; do
+      mode_bits="${entry%% *}"
+      path="${entry#*$'\t'}"
+      if ! safe_rel "${path}"; then refuse "${name}:$(printf '%q' "${path}")" "unsafe source path"; continue; fi
       dest="$(lookup "${name}" tree "${path}")"
       [[ -z "${dest}" || "${dest}" == "-" ]] && continue
-      mode_bits="$(git -C "${src_repo}" ls-tree "${commit}" -- "${path}" | cut -d' ' -f1)"
-      git -C "${src_repo}" cat-file blob "${commit}:${path}" | place "${name}" "${dest}" "${path}" "${commit}"
-      [[ "${mode_bits}" == 100755 && -f "${stage}/${dest}" ]] && chmod 0755 "${stage}/${dest}"
+      export_blob "${name}" "${commit}" "${mode_bits}" "${path}" "${dest}"
       n=$((n + 1))
-    done < <(git -C "${src_repo}" ls-tree -r -z --name-only "${commit}" -- "${prefix}")
+    done < <(git -C "${src_repo}" ls-tree -r -z --full-tree "${commit}" -- "${prefix}")
   done
   note "OK ${name}: ${ref} at ${commit:0:12} (base ${mb:0:12}), ${n} file(s) exported"
 }
@@ -212,6 +285,10 @@ import_dir() {
   fi
   sums="${work}/${name}.sums"
   : >"${sums}"
+  if [[ -L "${root}" ]] || { [[ -d "${root}" ]] && [[ -n "$(find "${root%/}" -type l -print -quit)" ]]; }; then
+    refuse "${name}:${ref}" "contains a symlink"
+    return 0
+  fi
   if [[ -f "${root}" ]]; then
     dest="$(lookup "${name}" dir "${ref}")"
     if [[ -n "${dest}" && "${dest}" != "-" ]]; then
@@ -222,6 +299,7 @@ import_dir() {
   else
     while IFS= read -r -d '' path; do
       rel="${ref%/}/${path#"${root%/}/"}"
+      if ! safe_rel "${rel}"; then refuse "${name}:$(printf '%q' "${rel}")" "unsafe source path"; continue; fi
       dest="$(lookup "${name}" dir "${rel}")"
       if [[ -z "${dest}" ]]; then note "UNMAPPED ${name}: ${rel}"; continue; fi
       [[ "${dest}" == "-" ]] && continue
@@ -254,7 +332,9 @@ while IFS=$'\t' read -r kind a b c d; do
   case "${kind}" in
     source) [[ -n "${processed[${a}]:-}" ]] || printf 'source\t%s\t%s\t%s\n' "${a}" "${b}" "${c}" >>"${work}/new.lock" ;;
     file)
+      if ! safe_rel "${a}"; then refuse "import.lock" "unsafe destination in a lock row: $(printf '%q' "${a}")"; continue; fi
       [[ -n "${processed[${b}]:-}" ]] && continue
+      if ! inside_repo "${a}"; then refuse "${a}" "lock row resolves outside the repository or to a symlink"; continue; fi
       if [[ -f "${repo_root}/${a}" ]]; then
         owner["${a}"]="${b}"
         mkdir -p "$(dirname "${stage}/${a}")"
@@ -378,7 +458,7 @@ if grep -q '^UNMAPPED' "${work}/notes"; then
 fi
 
 echo "== Rewrites"
-grep -c '^REWRITTEN' "${work}/rewrite-log" | sed 's/^/  files rewritten: /'
+echo "  files rewritten: $(grep -c '^REWRITTEN' "${work}/rewrite-log" || true)"
 grep '^UNUSED' "${work}/rewrite-log" | sed 's/^/  /' || true
 
 echo "== Changes since the last import"
@@ -387,6 +467,12 @@ awk -F'\t' '$1=="source"{print $2"\t"$3}' "${work}/import.lock" | LC_ALL=C sort 
 LC_ALL=C join -t $'\t' -a 1 -a 2 -e '(none)' -o 0,1.2,2.2 "${work}/old.src" "${work}/new.src" |
   awk -F'\t' '$2!=$3{printf "  source %s: %s -> %s\n", $1, substr($2,1,20), substr($3,1,20)}'
 awk -F'\t' '$1=="file"{print $2"\t"$6}' "${old_lock}" | LC_ALL=C sort >"${work}/old.files"
+while IFS=$'\t' read -r dest _; do
+  inside_repo "${dest}" || refuse "${dest}" "lock row resolves outside the repository or to a symlink"
+done <"${work}/old.files"
+while IFS= read -r f; do
+  inside_repo "${f}" || refuse "${f}" "destination resolves outside the repository or to a symlink"
+done <"${work}/files"
 awk -F'\t' '$1=="file"{print $2"\t"$6}' "${work}/import.lock" | LC_ALL=C sort >"${work}/new.files"
 LC_ALL=C join -t $'\t' -a 1 -a 2 -e '-' -o 0,1.2,2.2 "${work}/old.files" "${work}/new.files" |
   awk -F'\t' '
@@ -419,11 +505,14 @@ fi
 
 # ---------------------------------------------------------------- write
 # Remove files of the previous import that are not part of this one.
+# Every path was checked above; check again right before acting on it.
 while IFS=$'\t' read -r dest _; do
   [[ -f "${stage}/${dest}" ]] && continue
+  inside_repo "${dest}" || die "refusing to delete ${dest}"
   rm -f "${repo_root:?}/${dest}"
 done <"${work}/old.files"
 while IFS= read -r f; do
+  inside_repo "${f}" || die "refusing to write ${f}"
   mkdir -p "$(dirname "${repo_root}/${f}")"
   cp -p "${stage}/${f}" "${repo_root}/${f}"
 done <"${work}/files"
