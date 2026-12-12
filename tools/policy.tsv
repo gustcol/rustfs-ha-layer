@@ -51,3 +51,8 @@ allow	deploy/two-site/scripts/lib.sh	172.30.200.
 # The private address ranges as a class (RFC 1918), used to limit the stats page to internal clients.
 allow	deploy/observability/compose/haproxy.cfg	{ src 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 }
 allow	deploy/observability/compose-cluster/haproxy.cfg	{ src 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 }
+# The private address ranges as a class, used to limit the stats page to internal clients.
+allow	deploy/encryption/haproxy/haproxy-distributed.cfg	{ src 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 }
+allow	deploy/encryption/haproxy/haproxy-readonly.cfg	{ src 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 }
+# A placeholder subnet in an error message.
+allow	deploy/encryption/stack.sh	for example ENC_SUBNET_${up_suffix}=10.231.0.0/24

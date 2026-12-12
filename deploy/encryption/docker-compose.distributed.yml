@@ -15,11 +15,20 @@ x-rustfs-env: &rustfs-env
   RUSTFS_TLS_PATH: "${ENC_TLS_PATH:-}"
   # Server-side encryption through OpenBao Transit. All of these are no-ops when
   # RUSTFS_KMS_ENABLE is false (ENC_SSE is off or sse-c).
+  # Only the HAProxy container (fixed address) may set the client address through forwarding
+  # headers. The default trusts loopback only, so source-IP policies and the audit log would see
+  # the proxy address instead of the client.
+  # 1.0.7 default ("simple") trusts forwarding headers from ANY private address and ignores the
+  # list below. "legacy" honors RUSTFS_TRUSTED_PROXY_NETWORKS. Tested by scripts/pq/proxy-ip.sh.
+  RUSTFS_TRUSTED_PROXY_IMPLEMENTATION: "legacy"
+  RUSTFS_TRUSTED_PROXY_NETWORKS: "127.0.0.1,::1,${ENC_LB_IP:-127.0.0.1}/32"
   RUSTFS_KMS_ENABLE: "${ENC_KMS_ENABLE:-false}"
   RUSTFS_KMS_BACKEND: "vault-transit"
   RUSTFS_KMS_VAULT_ADDRESS: "${ENC_KMS_ADDRESS:-https://openbao:8200}"
   RUSTFS_KMS_VAULT_CA_CERT: "/tls/ca.crt"
   RUSTFS_KMS_DEFAULT_KEY_ID: "${ENC_KMS_KEY:-rustfs-sse}"
+  # Seconds between the synthetic KMS probes (minimum 5, default 60). See docs/ENCRYPTION.md.
+  RUSTFS_KMS_PROBE_INTERVAL_SECS: "${ENC_KMS_PROBE_SECS:-60}"
 
   # Test stack only: each node serves four directories on one volume and 1.0.7 refuses local
   # erasure endpoints that share a physical device. Give every drive its own disk and remove
@@ -33,8 +42,8 @@ x-rustfs-base: &rustfs-base
   image: "${RUSTFS_IMAGE:?run ./stack.sh init}"
   restart: unless-stopped
   group_add:
-    - "${CERT_GID:-0}"
-  networks: [default]
+    - "${ENC_SECRET_GID:-10443}"
+  networks: [edge, kms]
   healthcheck:
     # /health is liveness only; /health/ready also checks storage and IAM.
     test: ["CMD", "curl", "-fsS", "--cacert", "/tls/ca.crt", "${ENC_SCHEME:-https}://localhost:9000/health/ready"]
@@ -50,18 +59,25 @@ services:
     security_opt:
       - no-new-privileges:true
     group_add:
-      - "${CERT_GID:-0}"
+      - "${ENC_SECRET_GID:-10443}"
+    networks:
+      edge:
+        ipv4_address: "${ENC_LB_IP:?run ./stack.sh up}"
     ports:
       - "${ENC_BIND_ADDR:-127.0.0.1}:${ENC_EDGE_PORT:?}:${ENC_EDGE_CPORT:?}"
-      - "${ENC_BIND_ADDR:-127.0.0.1}:${ENC_STATS_PORT:?}:8404"
     environment:
       ENC_SCHEME: "${ENC_SCHEME:-https}"
       ENC_TLS_MODE: "${ENC_TLS_MODE:-hybrid}"
       ENC_MIN_TLS: "${ENC_MIN_TLS:-TLSv1.2}"
-      HAPROXY_STATS_PASSWORD: "${HAPROXY_STATS_PASSWORD:?run ./stack.sh init}"
+      ENC_SERVER_CURVES: "${ENC_SERVER_CURVES:-X25519MLKEM768}"
+      ENC_SERVER_MIN_TLS: "${ENC_SERVER_MIN_TLS:-TLSv1.3}"
+    # The stats user comes from a second config file (a userlist with a password hash), so no
+    # password is in the environment of the container or in docker inspect.
+    command: ["-f", "/usr/local/etc/haproxy/haproxy.cfg", "-f", "/run/stats/userlist.cfg"]
     volumes:
       - ./haproxy/haproxy-distributed.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
       - ./certs/haproxy:/certs:ro
+      - ./secrets/stats:/run/stats:ro
     depends_on:
       node0:
         condition: service_healthy
@@ -156,5 +172,12 @@ volumes:
   dist-node3-data:
 
 networks:
-  default:
-    name: "${COMPOSE_PROJECT_NAME}_default"
+  # Three separate networks. HAProxy is only on "edge", so it cannot reach OpenBao. "kms" holds
+  # the RustFS nodes and OpenBao. A "mon" network is added by docker-compose.obs.yml.
+  edge:
+    name: "${COMPOSE_PROJECT_NAME}_edge"
+    ipam:
+      config:
+        - subnet: "${ENC_SUBNET:?run ./stack.sh up}"
+  kms:
+    name: "${COMPOSE_PROJECT_NAME}_kms"

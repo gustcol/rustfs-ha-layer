@@ -84,3 +84,4 @@ fs-preflight	changed	docs/images/	-	maintained in this repository
 perf-harness	dir	perf-harness/	bench/harness/
 perf-results	dir	perf-results/	bench/results/	one directory per host label
 s3-compat	dir	s3-compat-20261212.md	docs/S3-COMPATIBILITY.md
+encryption-layer	changed	scripts/pq/riter-policy.sh	-	empty file in the source, reported to its owner

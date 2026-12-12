@@ -55,7 +55,9 @@ only what changed. `./stack.sh mode <topology> <classical|hybrid|strict>` recrea
 | `ENC_TLS_MODE` | `classical`, `hybrid` (default), `strict` | `classical`: HAProxy offers only X25519 and P-256. `hybrid`: X25519MLKEM768 first, classical fallback. `strict`: X25519MLKEM768 only and TLS 1.3 only, on the frontend and towards the backends. Ignored when the scheme is `http`. |
 | `ENC_SSE` | `off`, `sse-s3` (default), `sse-c` | `off`: no KMS, no default encryption. `sse-s3`: OpenBao is started, RustFS runs the `vault-transit` backend, `./stack.sh bucket NAME` sets default encryption AES256 on the bucket. `sse-c`: no KMS; the client sends a customer key per request (`aws s3api ... --sse-customer-algorithm AES256 --sse-customer-key fileb://key`). |
 
-Also: `ENC_MIN_TLS=TLSv1.3` rejects TLS 1.2 in `classical` and `hybrid` mode. Limits are
+Also: `ENC_MIN_TLS=TLSv1.3` rejects TLS 1.2 in `classical` and `hybrid` mode.
+`ENC_BACKEND_STRICT=1` (default) makes the HAProxy to node hop hybrid-only and TLS 1.3 in
+`hybrid` mode, while the client edge stays open to classical clients; `0` allows classical there. Limits are
 `ENC_NODE_CPUS/MEM`, `ENC_REPLICA_CPUS/MEM`, `ENC_LB_CPUS`.
 
 For a load-test harness: `./stack.sh env` prints `ENDPOINT` (the proxy), `WRITER_ENDPOINT`
@@ -83,8 +85,8 @@ HAProxy directives (HAProxy configuration manual): `ssl-default-bind-curves`,
 `ssl-default-server-curves` (3.0 and later; the keyword does not exist in 2.6 and 2.8), `init-state fully-down` and `timeout check 3s` (as in the base configs; `init-state` needs 3.2),
 `ssl-default-bind-options ssl-min-ver`, `ssl-default-server-options ssl-min-ver`, server keywords
 `ssl verify required ca-file verifyhost sni`, and `.if streq(...)` / `.alert` conditional blocks.
-OpenBao: listener `tls_key_exchange_preferences`, raft storage, `seal "pkcs11"` (OpenBao
-configuration docs). Compose: `profiles`, `group_add`, `deploy.resources.limits`.
+OpenBao: listener `tls_key_exchange_preferences`, raft storage, `seal "pkcs11"` with the `kms-pkcs11` plugin stanza (OpenBao
+configuration docs and the 2.7.0 release notes). Compose: `profiles`, `group_add`, `deploy.resources.limits`.
 
 ## Things that differ from the plain HA stacks
 
@@ -103,9 +105,20 @@ configuration docs). Compose: `profiles`, `group_add`, `deploy.resources.limits`
    The Debian image (`haproxy:3.0-bookworm`, OpenSSL 3.0.17) refuses the configuration. See
    `scripts/pq/haproxy-image-matrix.sh`; the config also stops with an `.alert` if the TLS
    library is older than OpenSSL 3.5.
-3. **Keys are readable by a group, not only by the owner.** Containers run as uid 10001; the
-   private keys are mode 0640 and the containers get your primary group through `group_add`
-   (`CERT_GID` in `.env`). For anything beyond a test, use your own PKI and secret delivery.
+3. **Secret files belong to a dedicated group.** Containers run as unprivileged users (RustFS uid
+   10001, OpenBao uid 100, HAProxy uid 99). Private keys, credentials and secret ids are mode 0640 in
+   group `ENC_SECRET_GID` (default 10443, joined by the containers with `group_add`), nothing for "other".
+   See "Token and secret handling".
+
+## High availability KMS profile
+
+`ENC_KMS_HA=1 ./stack.sh up distributed` starts three OpenBao nodes (raft storage), a separate
+seal instance for Transit auto-unseal, and a TCP load balancer named `openbao` that follows the
+active node. `ENC_APPARMOR_PROFILE=rustfs-hardening-default` runs every container under the
+confined profile in `apparmor/` (load it once with `apparmor_parser -r -W apparmor/rustfs-hardening-default`;
+on kernel 7 hosts the stock `docker-default` blocks the RustFS runtime, see the profile header).
+`scripts/pq/kms-ha.sh` runs the failure scenarios. Use the same `ENC_KMS_HA` value for `stop`,
+`down` and `destroy` as for `up`. Details and measurements: `docs/ENCRYPTION.md` section 6.3.
 
 ## Verification scripts
 
@@ -122,8 +135,61 @@ exits non-zero on failure. Set `ENC_TOPOLOGY=readonly` or `distributed` (default
 | `replica-read.sh` | replicas read what the writer encrypted; reader identity cannot encrypt |
 | `s3-roundtrip.sh` | multipart, range GET and CopyObject on encrypted objects |
 | `kms-outage.sh` | behavior with OpenBao stopped, recovery time (takes about 7 minutes) |
-| `hsm-seal.sh` | OpenBao sealed by a PKCS#11 token (SoftHSM2): no unseal without the token |
+| `kms-ha.sh` | three-node KMS: failover, quorum loss, restart of all, rolling restart, rotation, seal instance down |
+| `node-kill.sh` | one RustFS node killed under load, TLS to the backends |
+| `perms-check.sh` | no secret or key readable by other users, on the host and in containers |
+| `net-check.sh` | published ports and which container reaches which |
+| `proxy-ip.sh` | client address through the proxy, spoofed headers ignored |
+| `writer-policy.sh` | the writer OpenBao policy is the documented minimum and works |
+| `obs-check.sh` | metrics from nodes and HAProxy reach Prometheus, the server-down alert fires |
+| `client-matrix.sh` | which common clients work in hybrid and strict mode, and what they offer |
+| `hsm-seal.sh` | OpenBao sealed by a PKCS#11 token (SoftHSM2): no unseal without the token. `ENC_HSM_SEAL=plugin` (default) uses OpenBao 2.7.3 with the `kms-pkcs11` plugin, `builtin` the discontinued 2.6.6 HSM build |
 | `haproxy-image-matrix.sh` | which HAProxy images negotiate the hybrid group on both sides |
+
+## Other switches and hooks
+
+| Variable | Meaning |
+| --- | --- |
+| `ENC_EXTRA_COMPOSE_FILES` | Space-separated compose files appended last, each as `-f`. This is the supported hook for site overrides (hardening, resource changes, extra services). It is applied by every `stack.sh` command (`up`, `stop`, `down`, `ps`, `mode`), so an override never needs a patched `stack.sh`. The variable and its behavior are kept stable. |
+| `ENC_OBS=1` | Adds an OpenTelemetry Collector and a Prometheus (`docker-compose.obs.yml` and `docker-compose.obs.<topology>.yml`). The nodes get `RUSTFS_OBS_ENDPOINT`, `RUSTFS_OBS_METER_INTERVAL`, `RUSTFS_OBS_TRACES_EXPORT_ENABLED=false`, `RUSTFS_OBS_LOGS_EXPORT_ENABLED=false` and `OTEL_RESOURCE_ATTRIBUTES=rustfs.cluster.id=<project>`. HAProxy's built-in exporter listens on 8405, internal only, not published. `ENC_OBS_RULES_DIR` points at the HA alert rules (`rustfs-ha-alerts.yml` of the observability layer); the backends are named `rustfs_distributed` and `rustfs_readonly` and the frontend `rustfs_frontend`, which is what those rules match. Prometheus and the collector are not published; query them from the `mon` network. |
+| `ENC_DEBUG_PUBLISH=1` | Publishes the OpenBao API (`ENC_BAO_PORT`) and the HAProxy stats page (`ENC_STATS_PORT`) on `ENC_BIND_ADDR`. Off by default: only the HAProxy edge (and the writer in the read-only topology, for uploads) is published. With `ENC_SCHEME=http` the switch is refused unless `ENC_BIND_ADDR` is loopback, because the stats page uses HTTP Basic authentication. |
+| `ENC_PORT_BASE` | First of 24 consecutive host ports. `init` picks the first free block from 19600 if you do not set it; set it in the environment or in `.env` to choose one. If `up` fails because a port was taken in the meantime, the message names the port and says to pick another block (edit `ENC_PORT_BASE` in `.env`, or run `ENC_PORT_BASE=<n> ./stack.sh up ...`). |
+| `ENC_APPARMOR_PROFILE` | Runs every container under the named AppArmor profile (`docker-compose.apparmor.<topology>.yml`, `...kms.yml` or `...kmsha.yml`, and `...obs.yml`). `apparmor/rustfs-hardening-default` is the stock Docker profile plus one `unix,` rule. Hosts whose stock `docker-default` profile blocks unix sockets (observed: kernel 7.0 with AppArmor 4.1, where RustFS exits with "failed to create UnixStream: Permission denied") need it: load it once as root with `apparmor_parser -r -W apparmor/rustfs-hardening-default` and set `ENC_APPARMOR_PROFILE=rustfs-hardening-default`. On other hosts the stock profile works and the variable can stay unset. Do not use `apparmor=unconfined` instead. |
+| `ENC_HSM_SEAL` | `hsm-seal.sh` only. `plugin` (default): `OPENBAO_IMAGE` plus the `kms-pkcs11` plugin pulled from ghcr.io on first start (`hsm/openbao-hsm-plugin.hcl`, `hsm/docker-compose.hsm-plugin.yml`); from OpenBao 2.7 the pkcs11 seal is not built in. `builtin`: `OPENBAO_HSM_IMAGE` (2.6.6), where it still is. The HSM test container also gets `ENC_APPARMOR_PROFILE` when set, because the plugin needs a unix socket. |
+| `ENC_SECRET_GID` | Dedicated numeric group (default 10443) that owns certificates and secrets and that the containers join through `group_add`. It does not have to exist on the host. See "Token and secret handling". |
+
+## Networks
+
+Three separate networks per project (names `<project>_edge`, `_kms`, `_otlp`, `_mon`):
+
+| Network | Members | Purpose |
+| --- | --- | --- |
+| `edge` | HAProxy, the RustFS nodes | client traffic and node-to-node traffic. HAProxy has a fixed address (`ENC_SUBNET_RO` or `ENC_SUBNET_DIST` in `.env`, host `.250`). |
+| `kms` | the RustFS nodes, OpenBao (and the seal instance and load balancer in the HA profile) | the KMS hop. HAProxy is not on it, so a compromised proxy cannot reach OpenBao. |
+| `otlp` | the RustFS nodes, the collector | metrics push (ENC_OBS only) |
+| `mon` | the collector, Prometheus, HAProxy | scrape (ENC_OBS only). Prometheus is not on any network with the S3 ports or OpenBao. |
+
+`scripts/pq/net-check.sh` probes this from inside the containers.
+
+## Forwarded client addresses
+
+HAProxy removes any client-supplied `X-Forwarded-For` and `Forwarded` header, adds the real
+client address (`option forwardfor`) and sets `X-Forwarded-Proto` itself (`https` or `http`).
+RustFS 1.0.7 has two implementations of its trusted-proxy handling. The default, `simple`, trusts
+forwarding headers from any private or loopback peer and ignores `RUSTFS_TRUSTED_PROXY_NETWORKS`.
+The stacks set `RUSTFS_TRUSTED_PROXY_IMPLEMENTATION=legacy` and
+`RUSTFS_TRUSTED_PROXY_NETWORKS=127.0.0.1,::1,<HAProxy address>/32`, so only HAProxy is believed.
+`scripts/pq/proxy-ip.sh` shows that source-IP policies see the client behind the proxy and that a
+spoofed `X-Forwarded-For`, through the proxy or sent straight to a node, is ignored. Without the
+setting the audit log and source-IP policy conditions would see the proxy's address.
+
+## Clients and strict mode
+
+`strict` mode (client edge) refuses any client that does not offer the hybrid group
+X25519MLKEM768 with TLS 1.3. The result for common clients, with the TLS library of each, is in
+`docs/ENCRYPTION.md` section 3.2 and is reproduced by `scripts/pq/client-matrix.sh`. A client that
+cannot connect in strict mode shows `SSLV3_ALERT_HANDSHAKE_FAILURE` or a similar alert; use
+`hybrid` mode for such clients.
 
 ## Token and secret handling
 
@@ -134,8 +200,21 @@ exits non-zero on failure. Set `ENC_TOPOLOGY=readonly` or `distributed` (default
   (decrypt only). Neither can create, rotate, export or delete keys. Rotation is an operator
   action on OpenBao.
 - The test bootstrap keeps the single Shamir unseal key and the root token in
-  `secrets/openbao-init-*.json`. That is acceptable for a throwaway test only. Production: use
-  auto-unseal (see the HSM section of `docs/ENCRYPTION.md`) and revoke the root token.
-- No token, secret id or password appears in a compose file, an image layer or script output.
-  The HAProxy stats password is in `.env` (mode 600) and reaches the container as an environment
-  variable.
+  `secrets/openbao-init-*.json` (mode 600). That is acceptable for a throwaway test only.
+  Production: use auto-unseal (see `docs/ENCRYPTION.md`) and revoke the root token.
+- No secret is placed on a command line or in the environment of a container by this layer:
+  root credentials are read by RustFS from files (`RUSTFS_ACCESS_KEY_FILE`); the HAProxy stats
+  user is a password hash in a second config file, with the plaintext only in
+  `secrets/stats-password` (mode 600) on the host; the OpenBao seal token is read from a file into a
+  mode-600 config file inside the container; the scripts hand the OpenBao token to `docker exec` through
+  the environment of the client process (`-e BAO_TOKEN` without a value), the OpenBao unseal key and
+  AppRole secret ids through stdin, and curl credentials through a curl config written by the shell
+  builtin `printf`. One exception, in `hsm-seal.sh`: `softhsm2-util` and `pkcs11-tool` only take the
+  PIN as an argument, so the throwaway SoftHSM2 PIN of that test appears in the argument list of those
+  two short-lived processes inside a throwaway container.
+- Files: certificates, keys and secrets are group `ENC_SECRET_GID` (default 10443), mode 0640 for
+  files and 0750 for directories, nothing for "other"; the CA key, the OpenBao init files, the stats
+  password and `.env` are 0600. `stack.sh init` and `up` apply this (`fix_perms`); on a Linux host
+  without root the group is set from a throwaway container. On macOS Docker Desktop a bind mount does not
+  carry these owners, so do not rely on the group there. `scripts/pq/perms-check.sh` fails on any other
+  mode, on the host and inside the containers.

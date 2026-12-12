@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # (f) Key exchange between RustFS and OpenBao.
-#  1. Listener check: openssl s_client with a hybrid-capable offer and with a classical-only
-#     offer against openbao:8200.
+#  1. Listener check: openssl s_client with a hybrid-capable offer (served) and with a classical-only
+#     offer (refused: the listener offers only X25519MLKEM768 and TLS 1.3) against openbao:8200.
 #  2. Capture: tcpdump in the OpenBao network namespace on port 8200 while a RustFS node is
 #     restarted (it opens new TLS connections to OpenBao for AppRole login, the health check and
 #     the first key operations). The ServerHello key_share group of every connection that comes
@@ -14,10 +14,12 @@ load_env || exit 2
 P="${ENC_PROJECT}"
 NODE="${ENC_WRITE_HOST}"
 
+ENC_TOOLS_NET="${ENC_NET_KMS}"
 h="$(negotiated_group openbao 8200 X25519MLKEM768:X25519)"
 check_eq "OpenBao listener, hybrid-capable client" X25519MLKEM768 "${h}"
 c="$(negotiated_group openbao 8200 X25519)"
-check_eq "OpenBao listener, classical-only client (fallback allowed by tls_key_exchange_preferences)" X25519 "${c}"
+ENC_TOOLS_NET=""
+check_eq "OpenBao listener is hybrid-only: a classical-only client is refused (tls_key_exchange_preferences)" NONE "${c}"
 
 capture_start "${P}-cap-kms" "${P}-openbao" 8200 40
 docker restart "${P}-${NODE}" >/dev/null

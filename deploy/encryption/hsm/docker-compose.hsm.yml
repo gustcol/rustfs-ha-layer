@@ -10,7 +10,7 @@ services:
     container_name: "${COMPOSE_PROJECT_NAME}-openbao"
     hostname: openbao
     group_add:
-      - "${CERT_GID:-0}"
+      - "${ENC_SECRET_GID:-10443}"
     entrypoint: ["/bin/sh", "-c"]
     # The PIN is read from a file mounted read-only, exported for this one process only.
     command:

@@ -61,7 +61,7 @@ login() { # login <role> -> token
   local role="$1" rid sid
   rid="$(grep "^ENC_KMS_$(echo "${role}" | tr '[:lower:]' '[:upper:]')_ROLE_ID_RO=" "${ENC_DIR}/.env" | cut -d= -f2)"
   sid="$(cat "${ENC_DIR}/secrets/ro/kms-${role}/secret-id")"
-  docker exec -i "${ENC_PROJECT}-openbao" sh -c 'bao write -field=token auth/approle/login role_id="$0" secret_id="$(cat)"' "${rid}" <<<"${sid}"
+  docker exec -i "${BAO_EXEC_CONTAINER:-${ENC_PROJECT}-openbao}" bao write -field=token auth/approle/login role_id="${rid}" secret_id=- <<<"${sid}"
 }
 WT="$(login writer)"
 RT="$(login reader)"

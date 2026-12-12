@@ -19,8 +19,12 @@ path "transit/keys/@KEY@" {
   capabilities = ["read"]
 }
 
+# "create" is used once: on first use of a key RustFS writes a create-only (check-and-set 0)
+# metadata record when none exists (get_key_metadata in vault_transit.rs). "read" is every later
+# use. "update" is not granted: it is only needed to change key state through the RustFS admin
+# API (enable, disable, schedule deletion), which this layer leaves to the operator in OpenBao.
 path "secret/data/rustfs/kms/transit-metadata/@KEY@" {
-  capabilities = ["create", "read", "update"]
+  capabilities = ["create", "read"]
 }
 
 path "secret/metadata/rustfs/kms/transit-metadata/@KEY@" {

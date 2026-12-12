@@ -47,7 +47,8 @@ echo "== mode ${MODE}, topology ${ENC_TOPOLOGY}"
 if [ "${ENC_TOPOLOGY}" = readonly ]; then
   capture_start "${P}-cap-hop" "${P}-haproxy" 9000 25
   drive
-  out="$(capture_result "${P}-cap-hop" | hello_summary)"
+  raw="$(capture_result "${P}-cap-hop")"
+  out="$(hello_summary <<<"${raw}")"
   report "HAProxy -> replicas" "${out}" "haproxy|${P}-haproxy" ".*replica[0-3].*"
 else
   # Node-to-node connections are long lived, so a quiet capture sees no handshake. Capture in
@@ -63,9 +64,14 @@ else
     sleep 1
   done
   drive
-  out="$(capture_result "${P}-cap-hop" | hello_summary)"
+  raw="$(capture_result "${P}-cap-hop")"
+  out="$(hello_summary <<<"${raw}")"
   report "HAProxy -> node1" "${out}" ".*haproxy.*" ".*node1.*"
   report "node-to-node (node1 -> node2)" "${out}" ".*node1.*" ".*node2.*"
   report "node-to-node (node2 -> node1)" "${out}" ".*node2.*" ".*node1.*"
+fi
+if [ "${MODE}" != classical ] && [ "${ENC_BACKEND_STRICT:-1}" = 1 ]; then
+  offered="$(awk -F'\t' '$3 == 1 && $1 ~ /haproxy/ { print $4 }' <<<"${raw}" | sort -u | tr '\n' ' ')"
+  check_eq "HAProxy offers only X25519MLKEM768 to the nodes (backend hop is hybrid-only)" "0x11ec " "${offered}"
 fi
 summary

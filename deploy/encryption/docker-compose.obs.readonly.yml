@@ -1,0 +1,44 @@
+# Monitoring switch (nodes join the "otlp" network to reach the collector; Prometheus is not on it), read-only topology: nodes push OTLP metrics, HAProxy joins the mon network.
+services:
+  haproxy:
+    networks: [edge, mon]
+  writer:
+    environment:
+      RUSTFS_OBS_ENDPOINT: "http://otel-collector:4318"
+      RUSTFS_OBS_METER_INTERVAL: "5"
+      RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
+      OTEL_RESOURCE_ATTRIBUTES: "rustfs.cluster.id=${COMPOSE_PROJECT_NAME}"
+    networks: [edge, kms, otlp]
+  replica0:
+    environment:
+      RUSTFS_OBS_ENDPOINT: "http://otel-collector:4318"
+      RUSTFS_OBS_METER_INTERVAL: "5"
+      RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
+      OTEL_RESOURCE_ATTRIBUTES: "rustfs.cluster.id=${COMPOSE_PROJECT_NAME}"
+    networks: [edge, kms, otlp]
+  replica1:
+    environment:
+      RUSTFS_OBS_ENDPOINT: "http://otel-collector:4318"
+      RUSTFS_OBS_METER_INTERVAL: "5"
+      RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
+      OTEL_RESOURCE_ATTRIBUTES: "rustfs.cluster.id=${COMPOSE_PROJECT_NAME}"
+    networks: [edge, kms, otlp]
+  replica2:
+    environment:
+      RUSTFS_OBS_ENDPOINT: "http://otel-collector:4318"
+      RUSTFS_OBS_METER_INTERVAL: "5"
+      RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
+      OTEL_RESOURCE_ATTRIBUTES: "rustfs.cluster.id=${COMPOSE_PROJECT_NAME}"
+    networks: [edge, kms, otlp]
+  replica3:
+    environment:
+      RUSTFS_OBS_ENDPOINT: "http://otel-collector:4318"
+      RUSTFS_OBS_METER_INTERVAL: "5"
+      RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
+      OTEL_RESOURCE_ATTRIBUTES: "rustfs.cluster.id=${COMPOSE_PROJECT_NAME}"
+    networks: [edge, kms, otlp]

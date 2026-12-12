@@ -14,9 +14,10 @@ How to run it is in `deploy/encryption/README.md`.
 ## 1. Short version
 
 - TLS is on every hop: client to HAProxy, HAProxy to RustFS, RustFS node to RustFS node, and
-  RustFS to the key server. All four use the hybrid key exchange X25519MLKEM768 when both ends
-  offer it, and fall back to classical key exchange when they do not (default mode), or refuse
-  (strict mode, edge and backends).
+  RustFS to the key server. What is negotiated differs by hop and by mode, and "accepted" is not
+  "negotiated": in the default `hybrid` mode the client edge also accepts TLS 1.2 and classical
+  groups, so only `strict` mode guarantees a hybrid key exchange at the edge. The table in section 3.1
+  gives, per mode and per hop, what the configuration forces and what each test showed.
 - Object data is encrypted by RustFS with AES-256-GCM before it reaches the disk. The key that
   protects each object's data key is an AES-256 key held in OpenBao Transit, reached over TLS.
 - An HSM can protect OpenBao's own root key (the seal). That was tested with SoftHSM2 only.
@@ -78,6 +79,49 @@ Out of scope, and not addressed:
 
 Hybrid on the wire is a property of the TLS handshake only. It does not change the certificate
 signatures or anything stored at rest.
+
+### 3.1 Per mode and per hop: forced, accepted, observed
+
+"Forced" is what the configuration makes the server side insist on. "Accepted" is what it also
+lets through. "Observed" is what the capture or handshake test showed.
+
+| Hop | `classical` | `hybrid` (default) | `strict` |
+| --- | --- | --- | --- |
+| Client to HAProxy | Offers X25519 and P-256 only; TLS 1.2 accepted. A client offering only the hybrid group is refused. Observed: no hybrid group is ever selected (`edge-groups.sh`). | Prefers X25519MLKEM768. Accepts classical groups and TLS 1.2 as fallback (TLS 1.2 refused with `ENC_MIN_TLS=TLSv1.3`). Observed: hybrid for a hybrid-capable client, X25519 or P-256 for others, TLS 1.2 works. | Forced: X25519MLKEM768 only, TLS 1.3 only. Classical clients and TLS 1.2 are refused. Observed in `edge-groups.sh` and `client-matrix.sh`. |
+| HAProxy to RustFS node | Offers classical groups. | Forced (default `ENC_BACKEND_STRICT=1`): HAProxy offers only X25519MLKEM768, TLS 1.3. With `ENC_BACKEND_STRICT=0` it also offers classical groups. Observed: every handshake X25519MLKEM768, and HAProxy's ClientHello lists only that group (`hop-groups.sh`). | Same as `hybrid` with the default. |
+| RustFS node to node | Not configurable in 1.0.7. Observed hybrid (`hop-groups.sh`). A classical-only peer would be accepted: the node listener accepts both. | Same. | Same. Enforcing it needs a server change. |
+| RustFS to OpenBao | Forced in all modes: the OpenBao listener offers only X25519MLKEM768 and requires TLS 1.3 (`tls_key_exchange_preferences`, `tls_min_version`). A classical-only client is refused. Observed in `kms-hop-group.sh`. | Same. | Same. |
+
+Because the node-to-node hop cannot be forced from this layer, "hybrid on every hop" is a statement
+about what was observed, and the client edge is hybrid-only only in `strict` mode. The choice made for the
+proxy to node hop (hybrid-only by default) follows from both ends supporting it and nothing
+in the stack needing the classical fallback there. The client edge stays `hybrid` by default so that ordinary
+clients keep working (section 3.2).
+
+### 3.2 Which clients work against a strict edge
+
+Strict mode refuses every client that does not offer X25519MLKEM768 with TLS 1.3. It cannot tell a
+client with a missing library feature from an attacker, so the client sees a TLS handshake failure and
+nothing else. `client-matrix.sh` ran each client from its official image against the edge in `hybrid`
+and in `strict` mode, with a packet capture of each ClientHello (OpenBao 2.7.3 stack, Linux host,
+`ENC_TOPOLOGY=distributed`). "Offers" is read from the captured `supported_groups` extension.
+
+| Client (image) | Version and TLS library, as the tool or image reported | `hybrid` edge | `strict` edge | Offers X25519MLKEM768 |
+| --- | --- | --- | --- | --- |
+| AWS CLI v2, `amazon/aws-cli:2.34.0` | aws-cli 2.34.0, Python 3.13.11 (the bundled TLS library was not reported) | works | refused | no |
+| AWS CLI v2, `amazon/aws-cli:2.43.7` (the pin used by the scripts) | aws-cli 2.43.7, Python 3.14.10 (bundled TLS library not reported) | works | works | yes |
+| rclone, `rclone/rclone:latest` | rclone v1.76.1 on Alpine 3.25 (Go TLS) | works | works | yes |
+| AWS SDK for JavaScript v3, `node:lts-alpine` with `@aws-sdk/client-s3` | Node v26.15.0, OpenSSL 3.5.10 | works | works | yes |
+| Python boto3, `python:3-slim` | Python 3.15.3, OpenSSL 3.5.10 | works | works | yes |
+| curl, `nicolaka/netshoot` | curl 8.23.0, OpenSSL 3.5.9 | works | works | yes |
+| curl, `curlimages/curl:latest` | curl 8.24.0, OpenSSL 3.5.10 | works | works | yes |
+
+Only what is in the table was tested. Clients built on OpenSSL older than 3.5, Go older than 1.24,
+Java, browsers, `mc`, `s3cmd` and Windows clients were not tested; whether they offer the hybrid
+group depends on their TLS library. For such clients use the `hybrid` edge. The scripts need a client
+that offers the group: `s3-roundtrip.sh` uses the pinned AWS CLI 2.43.7 and passes in `strict` mode
+(20 of 20); with the earlier pin 2.34.0 every request to a strict edge is refused (first row), so the script cannot
+pass there.
 
 ## 4. What is not post-quantum
 
@@ -149,7 +193,9 @@ These are the places where reality differed from what the work was planned on.
 5. **The OpenBao Transit policy is not just encrypt and decrypt.** RustFS lists the Transit mount
    at startup (`LIST transit/keys`), reads the key and a KV v2 metadata record for the key. Without
    the list permission the server exits with a 403. The reader policy ended up as decrypt plus
-   list only, and replicas start and read with it (`replica-read.sh`).
+   list only, and replicas start and read with it (`replica-read.sh`). On the first use of a key
+   without a metadata record RustFS writes one with a create-only write, so the writer needs `create`
+   on that record once and `read` afterwards, never `update` or `delete` (`writer-policy.sh`).
 6. **RustFS generates the data key itself** and has Transit encrypt it (`generate_data_key`
    in `crates/kms/src/backends/vault_transit.rs`). So the policy needs `encrypt`, not `datakey`,
    and the plaintext data key travels to OpenBao on every write. That is why the RustFS to OpenBao
@@ -157,11 +203,36 @@ These are the places where reality differed from what the work was planned on.
 7. **RustFS refuses a plain-http Vault address** outside its development switch, so the KMS hop
    stays TLS even in the `http` scheme switch.
 8. **`openbao-hsm:2.6.6` does not understand `tls_key_exchange_preferences` or `disable_mlock`**
-   in its listener and top-level config (it logs "unknown or unsupported field"). The HSM test
-   works regardless. The regular image `openbao/openbao:2.6.6` accepts the listener setting, and
-   the hybrid group was negotiated with it. The HSM image is documented by upstream as
-   discontinued after this minor version, with PKCS#11 available elsewhere; check which build
-   you use before relying on it.
+   (it logs "unknown or unsupported field"). The HSM build is discontinued: the OpenBao 2.7.0 release
+   notes say the `pkcs11`, `awskms`, `azurekeyvault`, `gcpckms`, `alicloudkms` and `ocikms` seals are no
+   longer built in and must be installed as external KMS plugins, and the HSM distribution is gone. Only
+   `static`, `kmip` and `transit` stay built in. `hsm-seal.sh` therefore runs by default on the standard
+   2.7.3 image with the `kms-pkcs11` plugin (`ENC_HSM_SEAL=plugin`, `hsm/openbao-hsm-plugin.hcl`), and the
+   2.6.6 HSM build is kept only as `ENC_HSM_SEAL=builtin`. Both pass 11/11 (section 6.2).
+
+9. **RustFS 1.0.7 trusts forwarding headers from every private address by default.** The default
+   trusted-proxy implementation (`simple`, `crates/trusted-proxies/src/simple.rs`, `is_internal_ip`) believes
+   `X-Forwarded-For` from any private or loopback peer and ignores `RUSTFS_TRUSTED_PROXY_NETWORKS`. A node
+   reached directly from another container could be told any client address, which defeats source-IP
+   policies and the audit log. Setting `RUSTFS_TRUSTED_PROXY_IMPLEMENTATION=legacy` makes the list count.
+   The stacks set it, with only the HAProxy address listed. `proxy-ip.sh` shows both that the real client
+   address reaches the policy engine and that a spoofed header is ignored, through the proxy and
+   directly at a node.
+10. **`tls_key_exchange_preferences` does not exist in OpenBao 2.6.6.** The OpenBao 2.6.6 images log it as an unknown field
+    and ignore it, so the OpenBao listener of the first version of this layer only looked hybrid-only: the
+    hybrid group came from the Go default and classical clients were still served. OpenBao 2.7.3 accepts it.
+    The stacks now use 2.7.3, and so does the default HSM test (finding 8). With the
+    option set, the listener offers only X25519MLKEM768 with TLS 1.3, and a classical-only client is refused
+    (`kms-hop-group.sh`).
+11. **The AWS CLI pinned earlier (2.34.0) cannot connect to a strict edge**, because its bundled TLS library
+    does not offer the hybrid group. The pin is now 2.43.7, which does, and `s3-roundtrip.sh` passes in strict
+    mode with it (section 3.2).
+12. **A KMS plugin needs a unix socket.** OpenBao talks to the `kms-pkcs11` plugin process over a unix
+    socket. On the test host, whose stock `docker-default` AppArmor profile blocks unix sockets (the same
+    limit that stops RustFS itself, README section on `ENC_APPARMOR_PROFILE`), the seal fails with
+    `listen unix /tmp/plugin...: socket: permission denied` and OpenBao does not start. Under the confined
+    `rustfs-hardening-default` profile it works. `hsm-seal.sh` and `aws-kms-emulator.sh` apply that profile
+    when `ENC_APPARMOR_PROFILE` is set.
 
 ## 6. Key custody
 
@@ -171,13 +242,15 @@ These are the places where reality differed from what the work was planned on.
 | `static` backend | One key from an environment variable or file | Development only | |
 | Transit on OpenBao, Shamir seal (this test setup) | Inside OpenBao; never leaves it. OpenBao's storage is encrypted with a barrier key that is split into unseal shares. | A stolen data directory (objects are unreadable without OpenBao). A stolen RustFS volume snapshot. | A stolen OpenBao storage plus the unseal shares. A compromised RustFS node while OpenBao is reachable. In the test the single unseal key sits in a local file, which is only acceptable for a throwaway test. |
 | Transit on OpenBao, PKCS#11 seal | Same, but the barrier key is wrapped by a key held in an HSM. OpenBao cannot unseal without the token. | Adds: OpenBao storage and its host are not enough to unseal; the HSM must be present. | A compromised running OpenBao (the barrier key is in its memory while unsealed). The Transit keys themselves are not stored in the HSM, only the wrapping key of the barrier. |
-| AWS KMS | Inside AWS KMS (HSMs operated by AWS). RustFS calls GenerateDataKey and Decrypt. | Same threats, with AWS as the trust anchor. | Not tested against AWS (see 6.3). |
+| AWS KMS | Inside AWS KMS (HSMs operated by AWS). RustFS calls GenerateDataKey and Decrypt. | Same threats, with AWS as the trust anchor. | Not tested against AWS (see 6.4). |
 
 ### 6.1 Transit on OpenBao (tested)
 
 - Key: `transit/keys/rustfs-sse`, type `aes256-gcm96`, not exportable, deletion not allowed.
 - Writers and every cluster node use the policy `rustfs-writer`: update on `transit/encrypt/<key>` and
-  `transit/decrypt/<key>`, read on `transit/keys/<key>` and the KV metadata record, list on
+  `transit/decrypt/<key>`, read on `transit/keys/<key>`, create and read on the KV v2 data path of the
+  key's metadata record and read on its metadata path (`create` is used once, when RustFS writes the
+  record on the first use of a key; nothing grants `update` or `delete` on it), list on
   `transit/keys`. Replicas use `rustfs-reader`: update on `transit/decrypt/<key>` and list on
   `transit/keys`. `replica-read.sh` shows with real AppRole logins that the reader role
   decrypts what the writer role encrypted, is denied encrypt and key reads, and that neither role
@@ -194,17 +267,28 @@ These are the places where reality differed from what the work was planned on.
   and the data keys come from OpenBao, `at-rest.sh`).
 - OpenBao runs in server mode with raft storage (OpenBao has no file storage, upstream
   `docs/operations/kms-openbao-compatibility.md`). Upstream measured OpenBao 2.7.2 without TLS; this
-  layer ran OpenBao 2.6.6 with TLS.
+  layer runs OpenBao 2.7.3 with TLS.
 
 ### 6.2 HSM as the root of trust
 
-**Tested (SoftHSM2, `hsm-seal.sh`).** A throwaway OpenBao 2.6.6 (HSM build) sealed with
-`seal "pkcs11"`, mechanism `AES_GCM`, backed by a SoftHSM2 token with a non-extractable AES-256
-key. Results: it initializes with recovery keys and no unseal key; it unseals itself on restart
-with the token present; data written earlier is readable; with the token directory missing it
-exits ("failed to find token"); with a wrong PIN it exits ("CKR_PIN_INCORRECT"); with the token
-back it unseals and the data is intact. SoftHSM2 keeps its keys in files, so this proves the
-mechanics of the seal and nothing about hardware protection.
+**Tested (SoftHSM2, `hsm-seal.sh`).** A throwaway OpenBao sealed with `seal "pkcs11"`, mechanism
+`AES_GCM`, backed by a SoftHSM2 token with a non-extractable AES-256 key, in two builds:
+
+- `ENC_HSM_SEAL=plugin` (default): standard `openbao/openbao:2.7.3` with the external `kms-pkcs11`
+  plugin v0.2.1, declared with a `plugin "kms" "pkcs11"` stanza pinned by digest and downloaded once
+  into `plugin_directory` (`plugin_auto_download = true`). The container needs egress to ghcr.io on
+  first start, a plugin directory the OpenBao user owns, and an AppArmor profile that allows unix
+  sockets (finding 12).
+- `ENC_HSM_SEAL=builtin`: the discontinued `openbao-hsm:2.6.6` build with the seal built in.
+
+Results, both 11/11: it initializes with recovery keys and no unseal key; it unseals itself on restart
+with the token present; data written earlier is readable; with the token directory missing it exits
+("no matching token" on 2.7.3, "failed to find token" on 2.6.6); with the token back it unseals and the
+data is intact. One difference: with a wrong PIN, 2.6.6 exits ("CKR_PIN_INCORRECT") while 2.7.3 keeps
+running and stays sealed. Both fail closed. On 2.7.3 the API also answers a few seconds before the
+plugin has unwrapped the barrier, so a check for "unsealed" has to wait for it rather than read the
+first status. SoftHSM2 keeps its keys in files, so this proves the mechanics of the seal and nothing
+about hardware protection.
 
 **Not executed: YubiHSM 2.** The steps below are a plan. Nothing in this section was run against
 the YubiHSM, the production OpenBao, or any service on the host. Several statements come from
@@ -232,7 +316,10 @@ Procedure:
 4. In the PKCS#11 module the user PIN is the authentication key id followed by its password
    (confirm the exact format in Yubico's PKCS#11 documentation). Deliver it to OpenBao in
    `BAO_HSM_PIN` from a file, as `hsm-seal.sh` does with SoftHSM2.
-5. OpenBao config (parameter names from the OpenBao pkcs11 seal docs):
+5. OpenBao config (parameter names from the OpenBao pkcs11 seal docs). On 2.7 or later the seal
+   also needs the plugin stanza and plugin directory of `hsm/openbao-hsm-plugin.hcl`. Not verified:
+   the standard image is Alpine (musl), and whether the plugin can load Yubico's `yubihsm_pkcs11.so`
+   there depends on how that module is built; a glibc-only module needs a glibc-based image.
    ```
    seal "pkcs11" {
      lib       = "/path/to/yubihsm_pkcs11.so"
@@ -261,7 +348,64 @@ the Transit key is unreachable, and every encrypted read and write fails (sectio
 point of the design, and also the operational risk: the HSM is a single point of failure unless a
 second device or a recovery procedure exists.
 
-### 6.3 AWS KMS (documented, partly tested with an emulator)
+### 6.3 Highly available KMS profile (three OpenBao nodes)
+
+`ENC_KMS_HA=1 ./stack.sh up distributed` replaces the single OpenBao by a cluster. Files:
+`docker-compose.openbao-ha.yml`, `openbao/openbao-ha-node.hcl.tpl`, `openbao/openbao-seal.hcl`,
+`haproxy/haproxy-kms.cfg`, phases in `openbao-bootstrap.sh`, tests in `scripts/pq/kms-ha.sh`.
+
+- **Storage and quorum.** Three nodes with integrated raft storage (`storage "raft"`, `retry_join`
+  to the three names, TLS with the private CA). Any two nodes make a quorum.
+- **Auto-unseal: Transit from a separate instance.** OpenBao's documentation (configuration/seal)
+  lists `transit` and `pkcs11` among the seals. From 2.7 `pkcs11` is an external plugin (finding 8)
+  and it needs a PKCS#11 device per node. The `transit` seal works in
+  the regular image and needs only a second OpenBao that holds one AES-256 Transit key
+  (`autounseal`) and a periodic token limited to encrypt and decrypt on that key. So the Transit
+  seal was chosen; the PKCS#11 path stays what `hsm-seal.sh` shows (single instance, SoftHSM2) and the
+  YubiHSM procedure in 6.2 still applies only to a single instance. The seal token is read from a file and
+  exported to the one process.
+- **How RustFS finds the active node.** A TCP HAProxy named `openbao` in front, with a health
+  check on `/v1/sys/health`, which answers 200 only on the active node (429 on standbys, 503 when
+  sealed). TLS is not terminated there, so the connection from RustFS to OpenBao is still one
+  TLS session end to end, verified by RustFS against the private CA (the load balancer's own health
+  check is not verified, it only reads a status code). This is the arrangement upstream recommends
+  (`docs/operations/kms-openbao-compatibility.md`: route only to the active node). Alternatives
+  considered: a client-side list (RustFS 1.0.7 takes a single `RUSTFS_KMS_VAULT_ADDRESS`, so it is not
+  possible) and DNS (failover would be bounded by the TTL and by client caching). The load balancer
+  needed no change on the RustFS side.
+- **What the seal instance is.** It is a single node and Shamir-sealed. It is only needed when a KMS
+  node starts. Nodes that are running stay unsealed without it. If it is down when a KMS node
+  restarts, that node stays sealed until the seal instance is back and unsealed by hand
+  (tested in the `seal` scenario). So the seal instance is a single point of failure for restarts, not for
+  service; protect and back it up accordingly, or back it with an HSM.
+- **Test results** (`kms-ha.sh`, Linux host, distributed stack, load of one encrypted PUT and one
+  encrypted GET about every 0.3 s through HAProxy; "gap" is the longest run of failed requests):
+
+  | Scenario | What happened | Client-visible result |
+  | --- | --- | --- |
+  | Baseline, no fault | 65 iterations | 0 failed requests |
+  | Kill the raft leader (`docker kill`) | New leader after 9 to 10 s; the killed node unsealed itself and was healthy 4 s after `docker start`, and rejoined as voter with no operator action | Longest failure run 31 to 32 s for PUT and GET (two runs, 130 failed requests each), service back at the end |
+  | Kill two of three | No quorum; the survivor reported no leader; no encrypted PUT succeeded while quorum was lost (81 failed, 0 succeeded). After the start of the two nodes both unsealed themselves and joined within 4 s | Longest run 32 s; first fully successful iteration 3 s after the nodes were healthy |
+  | Stop all three, start all three | All three unsealed themselves and elected a leader 21 s after the start (17 s in a second run); no operator | Longest run 62 to 63 s; first success 18 s (29 s in the second run) after the cluster was healthy |
+  | Rolling restart, one node at a time, each waited to be a healthy voter | All restarts completed with the leader moving | Longest failure run 1 s for PUT and for GET (51 failed PUTs and 1 failed GET in 452 iterations) |
+  | One node down during a key rotation | With two nodes up, the encrypted PUT worked while the key moved from version 1 to 2. The node came back, knew version 2, and after step-downs became leader | Objects written before and after the rotation read back |
+  | Seal instance stopped, one KMS node restarted | The node stayed sealed (expected); the service continued on the two other nodes; after the seal instance was unsealed by hand the node unsealed itself | No outage of the service |
+
+
+- **Why an unplanned leader loss costs about 30 seconds although a new leader exists after about 10.**
+  RustFS has a circuit breaker for KMS calls: after five consecutive failed attempts it rejects calls
+  for a fixed 30 seconds (`DEFAULT_CIRCUIT_FAILURE_THRESHOLD = 5` and
+  `DEFAULT_CIRCUIT_OPEN_DURATION = 30 s` in `crates/kms/src/policy.rs`). They are constants. Neither an
+  environment variable nor the admin configuration sets them (the admin API and `RUSTFS_KMS_TIMEOUT_SECS`
+  only set the per-operation timeout and retry count). `RUSTFS_KMS_PROBE_INTERVAL_SECS` (minimum 5) was
+  tested at 5 and at the default of 60: it made no difference to the gap or to the recovery time
+  (31 s and 29 s against 32 s and 18 s). Shortening the breaker needs a server change, which was not made. A
+  planned restart does not trigger it, because a stopping leader hands over leadership: the rolling
+  restart had a longest failure run of one second.
+- **The 30 to 35 seconds seen with a single OpenBao** after a full outage were mostly the OpenBao restart and
+  unseal step, as measured by the script, plus the breaker window when the outage was short.
+
+### 6.4 AWS KMS (documented, partly tested with an emulator)
 
 Backend code: `crates/kms/src/backends/aws.rs`. Upstream guide: `docs/operations/kms-aws-backend-guide.md`.
 
@@ -323,6 +467,32 @@ separate trust bundle; whether it produces the same `RUSTFS_TLS_PATH` layout as 
 was not checked. The `ha-layer` read-only mode is subject to the same 1.0.7 startup problem as
 section 5.3.
 
+### 7.1 Monitoring, networks, published ports, logs
+
+- **Monitoring switch (`ENC_OBS=1`).** Adds an OpenTelemetry Collector and a Prometheus. The nodes get the
+  OTLP settings (`RUSTFS_OBS_ENDPOINT`, `RUSTFS_OBS_METER_INTERVAL`, trace and log export off, and
+  `OTEL_RESOURCE_ATTRIBUTES=rustfs.cluster.id=<project>`). HAProxy has a Prometheus exporter frontend on
+  an internal port (8405, not published, private source addresses only). The HAProxy backends are named
+  `rustfs_distributed` and `rustfs_readonly` and the frontend `rustfs_frontend`, as the HA alert rules match
+  them. OTLP between the nodes and the collector is plain HTTP on its own network; it carries metrics only.
+  `obs-check.sh` showed that rustfs_* series and `haproxy_backend_status` arrive in Prometheus and
+  that `HAProxyServerDown` reaches state `firing` when a node is stopped (42 rules loaded from the observability layer).
+- **Networks.** `edge` (HAProxy, nodes), `kms` (nodes and OpenBao), `otlp` (nodes and the collector), `mon`
+  (collector, Prometheus, HAProxy). HAProxy cannot reach OpenBao; Prometheus cannot reach a node's S3 port or
+  OpenBao. Members of the same network can reach each other (the nodes and OpenBao on `kms`).
+  Checked by `net-check.sh`.
+- **Published ports.** Only the HAProxy edge, and in the read-only topology the writer (for uploads). OpenBao
+  and the stats page are published only with `ENC_DEBUG_PUBLISH=1`.
+- **Logs.** The HAProxy request log carries `"%HM %HPO %HV"` (method, path without query string, version),
+  so a presigned URL signature is not written to the log. The TLS version and cipher are in each line.
+- **HAProxy stats.** `stats hide-version`; the stats user comes from a hashed userlist, not from an environment
+  variable; the page is not published unless `ENC_DEBUG_PUBLISH=1`, which is refused with the plain `http`
+  scheme unless the bind address is loopback.
+- **Site overrides.** `ENC_EXTRA_COMPOSE_FILES` (names relative to the encryption directory) adds compose files after the
+  stack's own files and before the AppArmor overlays, for every `stack.sh` command.
+- **Files and secrets.** Secrets are read from files; the dedicated group `ENC_SECRET_GID`; see the encryption
+  README. `perms-check.sh` fails on any file readable by other users on the host or in a container.
+
 ## 8. Operations
 
 **KMS availability gates encrypted reads and writes.** Measured with `kms-outage.sh` (OpenBao
@@ -373,19 +543,35 @@ rotation was not tested here. HAProxy needs a reload for a new certificate.
 of the test OpenBao are in `secrets/openbao-init-*.json`: remove that pattern before using this for
 anything but a throwaway.
 
+
+### 8.1 Availability: what each KMS profile gives
+
+Encrypted data is unavailable whenever the KMS is. Every encrypted read and write calls OpenBao
+(measured: no cache window, section 8). This holds for the object store as a whole: HA of the
+RustFS nodes does not help while the KMS is down, and HA of the KMS does not help while RustFS is
+down.
+
+| Profile | Survives | Does not survive | Measured |
+| --- | --- | --- | --- |
+| Single OpenBao (default) | Nothing: it is a single point of failure | Any restart, crash, unseal wait or upgrade of OpenBao stops all encrypted reads and writes. After a restart a Shamir seal needs an operator. | `kms-outage.sh` |
+| Three nodes, raft, Transit auto-unseal, load balancer (`ENC_KMS_HA=1`) | One node down at any time, planned or not; restart of any node without an operator; rolling restart; a node returning after a key rotation | Loss of two nodes (no quorum, writes and reads fail closed until two are back); loss of all three; a failure of the load balancer or of the seal instance at the wrong moment (see below) | `kms-ha.sh` |
+
+Unplanned loss of the leader is not invisible: about 30 seconds of failed requests (election about
+10 s, then the fixed 30 s RustFS circuit breaker, section 6.3). A planned restart of a node was
+seen as a failure run of one second. The profile is meant for a failure domain of one host or
+one rack in this test; the three nodes ran on one Docker host, so it shows protection against
+process and container failure, not against host or disk loss. For host loss, place the three nodes
+on three hosts (not tested) and back up raft snapshots.
+
+Single points that remain in the HA profile: the `openbao` load balancer container (restart it, or
+run two behind a virtual address; not tested), the seal instance (needed only when a KMS node
+starts), and the RustFS circuit breaker window above. The real YubiHSM procedure in section 6.2 is
+still documented and was not executed; the HA profile does not use any hardware device.
+
 ## 9. Performance
 
-Not measured here. A separate load-test run fills this table. The columns are the three stack
-switches; do not copy numbers from other documents into it.
-
-| Scheme | TLS mode | SSE | Topology | Object size | PUT MB/s | GET MB/s | p99 latency | Notes |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| http | n/a | off | | | _todo_ | _todo_ | _todo_ | |
-| https | classical | off | | | _todo_ | _todo_ | _todo_ | |
-| https | hybrid | off | | | _todo_ | _todo_ | _todo_ | |
-| https | strict | off | | | _todo_ | _todo_ | _todo_ | |
-| https | hybrid | sse-s3 | | | _todo_ | _todo_ | _todo_ | |
-| https | hybrid | sse-c | | | _todo_ | _todo_ | _todo_ | |
+This document makes no performance claim. Measurements for the matrix of the three switches (scheme,
+TLS mode, SSE) come from a separate load-test run and are reported with that run.
 
 ## 10. Limitations
 
@@ -404,6 +590,12 @@ switches; do not copy numbers from other documents into it.
   is absent. It is not a cryptanalysis of the output.
 - The macOS and Docker Desktop runs used amd64 images under emulation for the tools image; the
   confirmation run on the Linux host used native images.
+
+## 10.1 Open defects that need a server change
+
+- RustFS refuses a read-only data directory (section 5.3).
+- The KMS circuit breaker open time and threshold are constants (section 6.3); an unplanned KMS
+  failover therefore costs about 30 seconds of failed requests whatever the load balancer does.
 
 ## 11. Claims and the test behind each
 
@@ -425,6 +617,14 @@ switches; do not copy numbers from other documents into it.
 | Killing one node of the TLS cluster does not interrupt reads through HAProxy | `node-kill.sh` |
 | A replica has no credential of the writer, clients use a read-only user that cannot write | `replica-read.sh` |
 | Reads and writes resume after OpenBao is back and unsealed | `kms-outage.sh` |
+| Three-node KMS: leader kill, two of three down (fail closed), all restarted, rolling restart, rotation with a node down, rejoin without an operator | `kms-ha.sh` |
+| The writer OpenBao policy is the documented minimum (create and read on the key's KV record, no update or delete) and works | `writer-policy.sh` |
+| Source-IP policies see the client through HAProxy; spoofed `X-Forwarded-For` is ignored | `proxy-ip.sh` |
+| Only the edge is published; HAProxy cannot reach OpenBao; Prometheus cannot reach the nodes or OpenBao | `net-check.sh` |
+| No secret file is readable by other users | `perms-check.sh` |
+| Metrics from nodes and HAProxy reach Prometheus; the server-down alert fires | `obs-check.sh` |
+| Strict edge refuses clients that do not offer the hybrid group; the listed clients work or not as stated | `client-matrix.sh`, `s3-roundtrip.sh` in strict mode |
+| The KMS circuit breaker window (5 failures, 30 s) is not changed by `RUSTFS_KMS_PROBE_INTERVAL_SECS` | `kms-ha.sh` with `ENC_KMS_PROBE_SECS=5` against the default |
 | Old objects stay readable after Transit key rotation | `rotation.sh` |
 | OpenBao with a PKCS#11 seal does not unseal without the token or with a wrong PIN (SoftHSM2) | `hsm-seal.sh` |
 | The AWS backend configuration works against an emulator | `aws-kms-emulator.sh` |

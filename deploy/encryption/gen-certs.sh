@@ -11,8 +11,8 @@
 #   haproxy/haproxy.pem (cert + key, for "bind ... crt"), haproxy/ca.crt
 #   openbao/tls.crt tls.key ca.crt
 #
-# Key files are mode 0640 and the directories 0750, so the containers read them
-# through a supplementary group (see CERT_GID in .env). This is test material:
+# Key files are mode 0640 and the directories 0750; stack.sh init/up gives them to the
+# dedicated group ENC_SECRET_GID (default 10443), which the containers join (group_add). This is test material:
 # for a real deployment issue certificates from your own PKI and mount them
 # through your secret store with the right ownership.
 set -euo pipefail

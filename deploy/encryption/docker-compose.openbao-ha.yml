@@ -6,14 +6,16 @@ x-bao-node: &bao-node
   image: "${OPENBAO_IMAGE:?run ./stack.sh init}"
   profiles: ["kmsha"]
   group_add:
-    - "${CERT_GID:-0}"
+    - "${ENC_SECRET_GID:-10443}"
   security_opt:
     - no-new-privileges:true
   restart: unless-stopped
-  # The seal token is read from a file and exported for this one process only.
+  networks: [kms]
+  # The seal token is read from a file into a mode-600 config file inside the container; it is
+  # not in the environment or on a command line.
   entrypoint: ["/bin/sh", "-c"]
   command:
-    - 'sed "s/@NODE@/$$NODE/g" /openbao/tpl.hcl >/tmp/bao.hcl; BAO_TOKEN="$$(cat /run/seal/token)" exec bao server -config=/tmp/bao.hcl'
+    - 'umask 077; sed "s/@NODE@/$$NODE/g" /openbao/tpl.hcl >/tmp/bao.hcl; { printf "seal \"transit\" {\n  address = \"https://openbao-seal:8200\"\n  key_name = \"autounseal\"\n  mount_path = \"transit/\"\n  tls_ca_cert = \"/certs/ca.crt\"\n  token = \""; cat /run/seal/token; printf "\"\n}\n"; } >/tmp/seal.hcl; exec bao server -config=/tmp/bao.hcl -config=/tmp/seal.hcl'
   healthcheck:
     # Exit 0 when initialized and unsealed (active or standby).
     test: ["CMD", "bao", "status"]
@@ -32,11 +34,12 @@ services:
     profiles: ["kmsha"]
     container_name: "${COMPOSE_PROJECT_NAME}-openbao-seal"
     hostname: openbao-seal
+    networks: [kms]
     security_opt:
       - no-new-privileges:true
     command: ["server", "-config=/openbao/config/openbao.hcl"]
     group_add:
-      - "${CERT_GID:-0}"
+      - "${ENC_SECRET_GID:-10443}"
     environment:
       BAO_ADDR: "https://127.0.0.1:8200"
       BAO_CACERT: /certs/ca.crt
@@ -106,12 +109,10 @@ services:
     security_opt:
       - no-new-privileges:true
     group_add:
-      - "${CERT_GID:-0}"
-    ports:
-      - "${ENC_BIND_ADDR:-127.0.0.1}:${ENC_BAO_PORT:?}:8200"
+      - "${ENC_SECRET_GID:-10443}"
+    networks: [kms]
     volumes:
       - ./haproxy/haproxy-kms.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
-      - ./certs/openbao:/certs:ro
     restart: unless-stopped
     deploy:
       resources:

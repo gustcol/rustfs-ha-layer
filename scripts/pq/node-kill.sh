@@ -27,9 +27,10 @@ DUR=70
 docker rm -f "${P}-killload" >/dev/null 2>&1
 docker run -d --name "${P}-killload" --network "${ENC_NET}" -v "${ENC_DIR}/secrets/reader:/run/secrets:ro" -v "${ENC_DIR}/certs/ca:/ca:ro" "${TOOLS_IMAGE}" sh -c '
   end=$(( $(date +%s) + '"${DUR}"' ))
+  umask 077; printf "user = \"%s:%s\"\n" "$(cat /run/secrets/access-key)" "$(cat /run/secrets/secret-key)" >/tmp/c.cfg
   while [ "$(date +%s)" -lt "$end" ]; do
     code=$(curl -s -m 5 -o /dev/null -w "%{http_code}" --cacert /ca/ca.crt --aws-sigv4 "aws:amz:us-east-1:s3" \
-      --user "$(cat /run/secrets/access-key):$(cat /run/secrets/secret-key)" "https://haproxy:8443/'"${B}"'/o")
+      -K /tmp/c.cfg "https://haproxy:8443/'"${B}"'/o")
     echo "$(date +%s) $code"
     sleep 0.2
   done' >/dev/null

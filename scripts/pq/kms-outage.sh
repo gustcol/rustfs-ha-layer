@@ -36,15 +36,17 @@ want_cold="$(sha256_of "${WORK}/cold.bin")"
 # http_get <host> <key>: prints "<http code> <sha256 of body, 12 chars>"
 http_get() {
   docker run --rm --network "${ENC_NET}" -v "${ENC_DIR}/secrets/reader:/run/secrets:ro" -v "${ENC_DIR}/certs/ca:/ca:ro" "${TOOLS_IMAGE}" sh -c '
+    umask 077; printf "user = \"%s:%s\"\n" "$(cat /run/secrets/access-key)" "$(cat /run/secrets/secret-key)" >/tmp/c.cfg
     code=$(curl -s -m 20 -o /tmp/o -w "%{http_code}" --cacert /ca/ca.crt --aws-sigv4 "aws:amz:us-east-1:s3" \
-      --user "$(cat /run/secrets/access-key):$(cat /run/secrets/secret-key)" "$0://$1:9000/$2/$3")
+      -K /tmp/c.cfg "$0://$1:9000/$2/$3")
     echo "$code $(sha256sum /tmp/o | cut -c1-12)"' "${ENC_SCHEME}" "$1" "${B}" "$2"
 }
 http_put() { # http_put <host> <key> <file>: prints the http code
   docker run --rm --network "${ENC_NET}" -v "${ENC_DIR}/secrets/root:/run/secrets:ro" -v "${ENC_DIR}/certs/ca:/ca:ro" \
     -v "$3:/body:ro" "${TOOLS_IMAGE}" sh -c '
+    umask 077; printf "user = \"%s:%s\"\n" "$(cat /run/secrets/root-access-key)" "$(cat /run/secrets/root-secret-key)" >/tmp/c.cfg
     curl -s -m 40 -o /dev/null -w "%{http_code}" -X PUT --data-binary @/body --cacert /ca/ca.crt --aws-sigv4 "aws:amz:us-east-1:s3" \
-      --user "$(cat /run/secrets/root-access-key):$(cat /run/secrets/root-secret-key)" "$0://$1:9000/$2/$3"' "${ENC_SCHEME}" "$1" "${B}" "$2"
+      -K /tmp/c.cfg "$0://$1:9000/$2/$3"' "${ENC_SCHEME}" "$1" "${B}" "$2"
 }
 
 s3 "${W}" s3api create-bucket --bucket "${B}" >/dev/null

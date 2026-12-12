@@ -1,0 +1,8 @@
+# Confined AppArmor profile for the monitoring services (ENC_APPARMOR_PROFILE).
+services:
+  otel-collector:
+    security_opt:
+      - apparmor=${ENC_APPARMOR_PROFILE}
+  prometheus:
+    security_opt:
+      - apparmor=${ENC_APPARMOR_PROFILE}

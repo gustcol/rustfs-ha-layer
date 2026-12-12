@@ -1,0 +1,52 @@
+# Monitoring switch (ENC_OBS=1): an OpenTelemetry Collector and a Prometheus on their own
+# "mon" network. The RustFS nodes push OTLP metrics to the collector, Prometheus scrapes the
+# collector and the HAProxy built-in exporter (port 8405, internal only, not published).
+# Alert rules come from ENC_OBS_RULES_DIR. Per-topology node settings are in
+# docker-compose.obs.readonly.yml and docker-compose.obs.distributed.yml.
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.140.1@sha256:5901567d6f684547bafee53f02403869b5655e13a4e0af65aa6ae9f6301075d9
+    container_name: "${COMPOSE_PROJECT_NAME}-otel-collector"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    networks: [otlp, mon]
+    volumes:
+      - ./observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    container_name: "${COMPOSE_PROJECT_NAME}-prometheus"
+    user: "65534:65534"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    networks: [mon]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2h
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - "${ENC_OBS_RULES_DIR:-./observability/rules}:/etc/prometheus/rules:ro"
+    tmpfs: ["/prometheus:size=512m,uid=65534,gid=65534"]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 768M
+
+# otlp: RustFS nodes and the collector only (metrics push). mon: collector, Prometheus and the
+# HAProxy exporter (scrape). Prometheus is therefore not on any network with the S3 ports or OpenBao.
+networks:
+  otlp:
+    name: "${COMPOSE_PROJECT_NAME}_otlp"
+  mon:
+    name: "${COMPOSE_PROJECT_NAME}_mon"

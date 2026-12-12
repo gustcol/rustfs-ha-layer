@@ -1,0 +1,2 @@
+Alert and recording rules for the monitoring switch (ENC_OBS=1) are not stored here.
+Point ENC_OBS_RULES_DIR at a directory with the HA rules (for example the observability layer rules directory).

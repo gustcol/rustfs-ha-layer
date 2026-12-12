@@ -1,0 +1,29 @@
+# Metrics-only OpenTelemetry Collector for the encrypted stacks. RustFS 1.0.7 has no native
+# Prometheus endpoint: it pushes OTLP and this collector exposes the Prometheus side. Same
+# exporter settings as the observability layer (send_timestamps, resource_to_telemetry_conversion).
+# OTLP is plain HTTP on the internal "mon" network, which carries telemetry only (no object data,
+# no keys); nothing here is published on the host.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 1s
+
+exporters:
+  prometheus:
+    endpoint: "0.0.0.0:8889"
+    send_timestamps: true
+    metric_expiration: 5m
+    resource_to_telemetry_conversion:
+      enabled: true
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [prometheus]

@@ -1,0 +1,7 @@
+# Runs the HSM test container under the confined profile (set ENC_APPARMOR_PROFILE). Needed on
+# hosts whose docker-default profile blocks unix sockets: the kms-pkcs11 plugin talks to OpenBao
+# over one and fails with "listen unix ...: socket: permission denied" otherwise.
+services:
+  openbao-hsm:
+    security_opt:
+      - apparmor=${ENC_APPARMOR_PROFILE}

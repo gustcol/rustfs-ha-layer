@@ -53,7 +53,7 @@ range_check() {
   local label="$1" bucket="$2" key="$3" first="$4" last="$5"
   shift 5
   s3r haproxy:8443 s3api get-object --bucket "${bucket}" --key "${key}" --range "bytes=${first}-${last}" "$@" /work/range.out >/dev/null 2>&1
-  tail -c +$((first + 1)) "${WORK}/full" | head -c $((last - first + 1)) >"${WORK}/range.want"
+  head -c $((last + 1)) "${WORK}/full" | tail -c $((last - first + 1)) >"${WORK}/range.want"
   check_eq "${label}" "$(sha256_of "${WORK}/range.want")" "$(sha256_of "${WORK}/range.out" 2>/dev/null)"
   rm -f "${WORK}/range.out"
 }

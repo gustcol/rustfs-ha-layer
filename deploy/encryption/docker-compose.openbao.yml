@@ -12,12 +12,11 @@ services:
     hostname: openbao
     command: ["server", "-config=/openbao/config/openbao.hcl"]
     group_add:
-      - "${CERT_GID:-0}"
+      - "${ENC_SECRET_GID:-10443}"
     environment:
       BAO_ADDR: "https://127.0.0.1:8200"
       BAO_CACERT: /certs/ca.crt
-    ports:
-      - "${ENC_BIND_ADDR:-127.0.0.1}:${ENC_BAO_PORT:?}:8200"
+    networks: [kms]
     volumes:
       - openbao-data:/openbao/file
       - ./openbao/openbao.hcl:/openbao/config/openbao.hcl:ro

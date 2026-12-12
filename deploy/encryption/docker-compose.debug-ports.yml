@@ -1,0 +1,12 @@
+# Debug only (ENC_DEBUG_PUBLISH=1): publishes the OpenBao API and the HAProxy stats page on the
+# loopback address. Not part of any default run: by default only the HAProxy edge (and, in the
+# read-only topology, the writer for uploads) is published. The stats page uses HTTP Basic
+# authentication, so stack.sh refuses this switch with ENC_SCHEME=http unless the bind address
+# is loopback.
+services:
+  openbao:
+    ports:
+      - "${ENC_BIND_ADDR:-127.0.0.1}:${ENC_BAO_PORT:?}:8200"
+  haproxy:
+    ports:
+      - "${ENC_BIND_ADDR:-127.0.0.1}:${ENC_STATS_PORT:?}:8404"

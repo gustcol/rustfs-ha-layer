@@ -8,7 +8,7 @@ ENC_DIR="$(cd "${PQ_LIB_DIR}/../../deploy/encryption" && pwd)"
 # Tools image: OpenSSL 3.5 (ML-KEM capable client and s_server), curl built on
 # OpenSSL 3.5, tcpdump and tshark. Pinned by digest.
 TOOLS_IMAGE="${TOOLS_IMAGE:-nicolaka/netshoot@sha256:7c6d613e96cbd29bc74f2d1d35035eeb2ec5e7b1cfbbc3277bd697bc3db7b40a}"
-AWSCLI_IMAGE="${AWSCLI_IMAGE:-amazon/aws-cli:2.34.0@sha256:97cc5f847898f54432492c128408c62e0df2153d9ad36573be8e5a03826123b0}"
+AWSCLI_IMAGE="${AWSCLI_IMAGE:-amazon/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd}"
 
 PQ_PASS=0
 PQ_FAIL=0
@@ -44,7 +44,8 @@ load_env() {
     distributed) ENC_PROJECT="${ENC_PROJECT_BASE:-rustfsha-enc}-dist" ;;
     *) echo "set ENC_TOPOLOGY=readonly|distributed (or run stack.sh up first)" >&2; return 1 ;;
   esac
-  ENC_NET="${ENC_PROJECT}_default"
+  ENC_NET="${ENC_PROJECT}_edge"
+  ENC_NET_KMS="${ENC_PROJECT}_kms"
   ENC_WRITE_HOST=writer
   [ "${ENC_TOPOLOGY}" = readonly ] || ENC_WRITE_HOST=node0
   ENC_SCHEME="${ENC_SCHEME:-https}"
@@ -52,7 +53,7 @@ load_env() {
 
 # tool <docker run args...> -- <command...>: run in the tools image on the stack network.
 tools() {
-  docker run --rm --network "${ENC_NET}" -v "${ENC_DIR}/certs:/certs:ro" "${TOOLS_IMAGE}" "$@"
+  docker run --rm --network "${ENC_TOOLS_NET:-${ENC_NET}}" -v "${ENC_DIR}/certs:/certs:ro" "${TOOLS_IMAGE}" "$@"
 }
 
 # s_client_probe <host> <port> <extra s_client args...>: run one handshake and print the raw
@@ -101,7 +102,7 @@ tls_version() {
 
 # ip_map: "ip=name" pairs for the containers on the stack network, for awk.
 ip_map() {
-  docker network inspect "${ENC_NET}" --format '{{range .Containers}}{{.IPv4Address}} {{.Name}}{{"\n"}}{{end}}' \
+  docker network inspect "${ENC_NET}" "${ENC_NET_KMS:-${ENC_NET}}" --format '{{range .Containers}}{{.IPv4Address}} {{.Name}}{{"\n"}}{{end}}' \
     | awk 'NF==2 {split($1,a,"/"); printf "%s=%s ", a[1], $2}'
 }
 
@@ -180,9 +181,12 @@ adminapi() {
   local host="$1" method="$2" path="$3"
   shift 3
   case "${host}" in *:*) ;; *) host="${host}:9000" ;; esac
+  # The request body (if any) is passed by the caller as --data-binary @- on stdin; the
+  # credentials are written to a curl config file inside the container with the shell builtin
+  # printf, so they are in no process argument list.
   docker run --rm -i --network "${ENC_NET}" -v "${ENC_DIR}/secrets/root:/run/secrets:ro" -v "${ENC_DIR}/certs/ca:/ca:ro" \
     "${TOOLS_IMAGE}" sh -c \
-    'm=$1; u=$2; shift 2; curl -sS -w "\nHTTP %{http_code}\n" --cacert /ca/ca.crt --aws-sigv4 "aws:amz:us-east-1:s3" --user "$(cat /run/secrets/root-access-key):$(cat /run/secrets/root-secret-key)" -X "$m" "$u" "$@"' \
+    'm=$1; u=$2; shift 2; umask 077; printf "user = \"%s:%s\"\n" "$(cat /run/secrets/root-access-key)" "$(cat /run/secrets/root-secret-key)" >/tmp/c.cfg; curl -sS -w "\nHTTP %{http_code}\n" --cacert /ca/ca.crt --aws-sigv4 "aws:amz:us-east-1:s3" -K /tmp/c.cfg -X "$m" "$u" "$@"' \
     sh "${method}" "${ENC_SCHEME:-https}://${host}${path}" "$@"
 }
 

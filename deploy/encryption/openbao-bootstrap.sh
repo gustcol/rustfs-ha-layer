@@ -10,8 +10,10 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${HERE}"
+ha_override="${ENC_KMS_HA:-}"
 # shellcheck disable=SC1091
 . ./.env
+[ -z "${ha_override}" ] || ENC_KMS_HA="${ha_override}"
 case "${1:?topology}" in readonly) SUF=ro ;; distributed) SUF=dist ;; *) echo "bad topology" >&2; exit 2 ;; esac
 PHASE="${2:-single}"
 CNAME="${ENC_PROJECT_BASE}-${SUF}-openbao"
@@ -32,13 +34,39 @@ wait_api() {
   return 1
 }
 root_token() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["root_token"])' "$1"; }
+# Initialize once. The decision comes from the reported state: only an explicit "False" starts
+# an init, "True" never does, and anything else (an answer that is not parsable yet) is retried.
+# If init still reports "already initialized" (a race with another run), that counts as done as
+# long as the init file from the first run exists.
+ensure_init() { # ensure_init <init args...>
+  local state=""
+  for _ in $(seq 1 30); do
+    state="$(status_json | jget initialized)"
+    [ -n "${state}" ] && break
+    sleep 1
+  done
+  if [ "${state}" = "False" ]; then
+    local tmp
+    tmp="$(mktemp)"
+    if ( umask 077; docker exec "${CNAME}" bao operator init "$@" -format=json >"${tmp}" 2>"${tmp}.err" ); then
+      ( umask 077; cat "${tmp}" >"${INIT}" )
+      echo "OpenBao initialized (secrets/$(basename "${INIT}"))"
+    elif grep -qi "already initialized" "${tmp}.err" && [ -s "${INIT}" ]; then
+      echo "OpenBao was initialized by an earlier run; keeping ${INIT}"
+    else
+      cat "${tmp}.err" >&2; rm -f "${tmp}" "${tmp}.err"; return 1
+    fi
+    rm -f "${tmp}" "${tmp}.err"
+  elif [ "${state}" = "True" ] && [ ! -s "${INIT}" ]; then
+    echo "OpenBao is initialized but ${INIT} is missing: nothing to unseal or log in with" >&2
+    return 1
+  fi
+}
+
 phase_single() {
   wait_api
-  if [ "$(echo "${out}" | jget initialized)" != "True" ]; then
-    ( umask 077; docker exec "${CNAME}" bao operator init -key-shares=1 -key-threshold=1 -format=json >"${INIT}" )
-    echo "OpenBao initialized (secrets/$(basename "${INIT}"))"
-    out="$(status_json)"
-  fi
+  ensure_init -key-shares=1 -key-threshold=1 || return 1
+  out="$(status_json)"
   if [ "$(echo "${out}" | jget sealed)" = "True" ]; then
     # Shamir seal. With an auto-unseal seal OpenBao unseals itself and never gets here.
     unseal_key="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["unseal_keys_b64"][0])' "${INIT}")"
@@ -73,10 +101,7 @@ phase_seal() {
 phase_node1() {
   CNAME="${ENC_PROJECT_BASE}-${SUF}-openbao1"
   wait_api
-  if [ "$(echo "${out}" | jget initialized)" != "True" ]; then
-    ( umask 077; docker exec "${CNAME}" bao operator init -recovery-shares=1 -recovery-threshold=1 -format=json >"${INIT}" )
-    echo "KMS node 1 initialized"
-  fi
+  ensure_init -recovery-shares=1 -recovery-threshold=1 || return 1
   for _ in $(seq 1 60); do
     [ "$(status_json | jget sealed)" = "False" ] && return 0
     sleep 1
@@ -99,11 +124,29 @@ phase_join() {
   return 1
 }
 
+# HA profile: the container of the node that currently is the raft leader (waits for an election).
+find_active() {
+  local n
+  for _ in $(seq 1 90); do
+    for n in 1 2 3; do
+      if docker exec "${ENC_PROJECT_BASE}-${SUF}-openbao${n}" bao read -format=json sys/leader 2>/dev/null \
+        | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["data"].get("is_self") else 1)' 2>/dev/null; then
+        echo "${ENC_PROJECT_BASE}-${SUF}-openbao${n}"
+        return 0
+      fi
+    done
+    sleep 1
+  done
+  return 1
+}
+
 phase_configure() {
-  if [ "${ENC_KMS_HA:-0}" = 1 ]; then CNAME="${ENC_PROJECT_BASE}-${SUF}-openbao1"; fi
-  wait_api
   export BAO_TOKEN
   BAO_TOKEN="$(root_token "${INIT}")"
+  if [ "${ENC_KMS_HA:-0}" = 1 ]; then
+    CNAME="$(find_active)" || { echo "no active KMS node" >&2; return 1; }
+  fi
+  wait_api
 
   have_mount() { bao secrets list -format=json | python3 -c 'import json,sys; sys.exit(0 if sys.argv[1] in json.load(sys.stdin) else 1)' "$1"; }
   have_auth() { bao auth list -format=json | python3 -c 'import json,sys; sys.exit(0 if sys.argv[1] in json.load(sys.stdin) else 1)' "$1"; }

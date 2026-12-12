@@ -1,0 +1,11 @@
+# OpenBao 2.7+ variant of the HSM test: the pkcs11 seal as the kms-pkcs11 plugin. Added by
+# scripts/pq/hsm-seal.sh when ENC_HSM_SEAL=plugin (the default). The plugin binary is written
+# to the plugins volume on first start, so the container needs egress to ghcr.io once.
+services:
+  openbao-hsm:
+    volumes:
+      - ./openbao-hsm-plugin.hcl:/openbao/config/openbao.hcl:ro
+      - plugins:/openbao/plugins
+
+volumes:
+  plugins:

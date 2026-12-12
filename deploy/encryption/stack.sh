@@ -13,6 +13,11 @@
 #   ENC_SCHEME    https | http
 #   ENC_TLS_MODE  classical | hybrid | strict
 #   ENC_SSE       off | sse-s3 | sse-c
+#   ENC_OBS=1     add an OTLP Collector and a Prometheus on a separate "mon" network, nodes push metrics
+#                 (rules directory: ENC_OBS_RULES_DIR)
+#   ENC_DEBUG_PUBLISH=1  publish the OpenBao API and the HAProxy stats page on the bind address (off by default)
+#   ENC_EXTRA_COMPOSE_FILES="a.yml b.yml"  extra compose files appended last, as -f (supported hook for overrides)
+#   ENC_PORT_BASE=N  first of 24 consecutive host ports (default: first free block found by init)
 #   ENC_KMS_HA=1  three-node OpenBao (raft, Transit auto-unseal, TCP load balancer) instead of one node
 #   ENC_APPARMOR_PROFILE=<name>  run every container under that loaded AppArmor profile
 # "down" keeps volumes. "destroy" removes them as well (this project's volumes only).
@@ -21,6 +26,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${HERE}"
 STATE="${HERE}/.stack-state"
+# shellcheck source=/dev/null
+. "${HERE}/../../scripts/pq/lib.sh"
 
 die() { echo "error: $*" >&2; exit 1; }
 
@@ -28,26 +35,74 @@ port_free() { ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 rand_hex() { openssl rand -hex "$1"; }
 
+# Free /24 subnets for the two edge networks (fixed so that the load balancer address can be
+# listed as the only trusted proxy). Existing docker networks are avoided. Adds only what is missing.
+ensure_subnets() {
+  local used n key
+  used="$(docker network ls -q | xargs docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null || true)"
+  n=230
+  for key in RO DIST; do
+    grep -q "^ENC_SUBNET_${key}=" .env && continue
+    while [ "${n}" -le 250 ]; do
+      case " ${used} " in *" 10.${n}."*) n=$((n + 1)); continue ;; esac
+      break
+    done
+    printf 'ENC_SUBNET_%s=10.%s.0.0/24\n' "${key}" "${n}" >>.env
+    n=$((n + 1))
+  done
+}
+
+# Group ownership and modes of everything secret. The group is a dedicated numeric gid
+# (ENC_SECRET_GID, default 10443) that the containers get through group_add; it does not need to
+# exist on the host. Nothing is readable by "other". On a Linux host without root, the chgrp runs
+# in a throwaway container (root inside the container).
+fix_perms() {
+  local gid="${ENC_SECRET_GID:-10443}" d
+  for d in certs secrets; do
+    [ -d "${d}" ] || continue
+    if [ "$(id -u)" = 0 ]; then
+      chgrp -R "${gid}" "${d}"
+    else
+      docker run --rm --user 0:0 -v "${HERE}/${d}:/d" "${TOOLS_IMAGE}" chown -R "$(id -u):${gid}" /d >/dev/null 2>&1 \
+        || echo "warning: could not set group ${gid} on ${d} (not a Linux bind mount?); containers will not read it" >&2
+    fi
+    find "${d}" -type d -exec chmod 0750 {} +
+    find "${d}" -type f -exec chmod 0640 {} +
+  done
+  # Owner-only: the CA key and the OpenBao init files (root token, unseal key).
+  [ ! -f certs/ca/ca.key ] || chmod 0600 certs/ca/ca.key
+  [ ! -f secrets/stats-password ] || chmod 0600 secrets/stats-password
+  find secrets -maxdepth 1 -name 'openbao-*init-*.json' -exec chmod 0600 {} + 2>/dev/null || true
+  [ ! -f .env ] || chmod 0600 .env
+}
+
 cmd_init() {
   umask 027
   "${HERE}/gen-certs.sh"
   if [ ! -f .env ]; then
     ( umask 077
       cp .env.example .env
-      local base=19600
-      while :; do
-        local ok=1 p
-        for p in $(seq "${base}" $((base + 23))); do port_free "${p}" || { ok=0; break; }; done
-        [ "${ok}" -eq 1 ] && break
-        base=$((base + 24))
-      done
-      sed -i.bak "s/^ENC_PORT_BASE=.*/ENC_PORT_BASE=${base}/; s/^CERT_GID=.*/CERT_GID=$(id -g)/" .env
+      local base="${ENC_PORT_BASE:-}" p ok
+      if [ -z "${base}" ]; then
+        base=19600
+        while :; do
+          ok=1
+          for p in $(seq "${base}" $((base + 23))); do port_free "${p}" || { ok=0; break; }; done
+          [ "${ok}" -eq 1 ] && break
+          base=$((base + 24))
+        done
+      else
+        for p in $(seq "${base}" $((base + 23))); do
+          port_free "${p}" || echo "warning: port ${p} is already in use; pick another ENC_PORT_BASE" >&2
+        done
+      fi
+      sed -i.bak "s/^ENC_PORT_BASE=.*/ENC_PORT_BASE=${base}/" .env
       rm -f .env.bak
-      printf 'HAPROXY_STATS_PASSWORD=%s\n' "$(rand_hex 16)" >>.env
     )
     chmod 600 .env
   fi
-  mkdir -p secrets/root secrets/root-replica secrets/ro secrets/dist
+  ensure_subnets
+  mkdir -p secrets/root secrets/root-replica secrets/ro secrets/dist secrets/stats
   if [ ! -f secrets/root/root-access-key ]; then
     printf 'rfs%s' "$(rand_hex 8)" >secrets/root/root-access-key
     rand_hex 24 | tr -d '\n' >secrets/root/root-secret-key
@@ -58,9 +113,15 @@ cmd_init() {
     printf 'rep%s' "$(rand_hex 8)" >secrets/root-replica/root-access-key
     rand_hex 24 | tr -d '\n' >secrets/root-replica/root-secret-key
   fi
+  # HAProxy stats: the plaintext password stays on the host (mode 600); the container only gets a
+  # userlist with a password hash.
+  if [ ! -f secrets/stats/userlist.cfg ]; then
+    ( umask 077
+      rand_hex 16 | tr -d '\n' >secrets/stats-password
+      printf 'userlist stats_users\n  user admin password %s\n' "$(openssl passwd -6 -stdin <secrets/stats-password)" >secrets/stats/userlist.cfg )
+  fi
   chmod 700 secrets
-  chmod 750 secrets/root secrets/root-replica secrets/ro secrets/dist
-  chmod 640 secrets/root/* secrets/root-replica/*
+  fix_perms
   echo "init done (.env and secrets/ are gitignored; nothing printed)"
 }
 
@@ -68,6 +129,7 @@ load() {
   [ -f .env ] || die "run ./stack.sh init first"
   # Command-line environment wins over .env for the three switches.
   local sch="${ENC_SCHEME:-}" mode="${ENC_TLS_MODE:-}" sse="${ENC_SSE:-}" mint="${ENC_MIN_TLS:-}" ha="${ENC_KMS_HA:-}"
+  local obs="${ENC_OBS:-}" dbg="${ENC_DEBUG_PUBLISH:-}" extra="${ENC_EXTRA_COMPOSE_FILES:-}" aa="${ENC_APPARMOR_PROFILE:-}" pb="${ENC_PORT_BASE:-}"
   set -a
   # shellcheck disable=SC1091
   . ./.env
@@ -77,6 +139,13 @@ load() {
   [ -z "${sse}" ] || ENC_SSE="${sse}"
   [ -z "${mint}" ] || ENC_MIN_TLS="${mint}"
   [ -z "${ha}" ] || ENC_KMS_HA="${ha}"
+  [ -z "${obs}" ] || ENC_OBS="${obs}"
+  [ -z "${dbg}" ] || ENC_DEBUG_PUBLISH="${dbg}"
+  [ -z "${extra}" ] || ENC_EXTRA_COMPOSE_FILES="${extra}"
+  [ -z "${aa}" ] || ENC_APPARMOR_PROFILE="${aa}"
+  [ -z "${pb}" ] || ENC_PORT_BASE="${pb}"
+  ENC_OBS="${ENC_OBS:-0}"; ENC_DEBUG_PUBLISH="${ENC_DEBUG_PUBLISH:-0}"
+  export ENC_SECRET_GID="${ENC_SECRET_GID:-10443}"
   ENC_KMS_HA="${ENC_KMS_HA:-0}"
   export ENC_KMS_HA
   case "${ENC_SCHEME}" in https|http) ;; *) die "ENC_SCHEME must be https or http" ;; esac
@@ -96,6 +165,13 @@ load() {
   eval "ENC_KMS_WRITER_ROLE_ID=\${ENC_KMS_WRITER_ROLE_ID_${up_suffix}:-}"
   eval "ENC_KMS_READER_ROLE_ID=\${ENC_KMS_READER_ROLE_ID_${up_suffix}:-}"
   export ENC_KMS_WRITER_ROLE_ID ENC_KMS_READER_ROLE_ID
+  eval "ENC_SUBNET=\${ENC_SUBNET_${up_suffix}:-}"
+  [ -n "${ENC_SUBNET}" ] || die "no subnet for ${TOPOLOGY} in .env (ENC_SUBNET_${up_suffix}); run ./stack.sh init on a fresh .env or add it, for example ENC_SUBNET_${up_suffix}=10.231.0.0/24"
+  export ENC_SUBNET ENC_LB_IP="${ENC_SUBNET%.0/24}.250"
+  # Basic auth over plain HTTP is only acceptable on loopback.
+  if [ "${ENC_SCHEME}" = http ] && [ "${ENC_DEBUG_PUBLISH}" = 1 ]; then
+    case "${ENC_BIND_ADDR:-127.0.0.1}" in 127.*|::1) ;; *) die "ENC_DEBUG_PUBLISH with ENC_SCHEME=http needs a loopback ENC_BIND_ADDR (stats uses Basic auth)" ;; esac
+  fi
   export ENC_EDGE_PORT=$((ENC_PORT_BASE + OFF))
   export ENC_STATS_PORT=$((ENC_PORT_BASE + OFF + 1))
   export ENC_WRITER_PORT=$((ENC_PORT_BASE + OFF + 2))
@@ -107,16 +183,45 @@ load() {
   fi
   if [ "${ENC_SSE}" = sse-s3 ]; then export ENC_KMS_ENABLE=true; else export ENC_KMS_ENABLE=false; fi
   export ENC_KMS_ADDRESS=https://openbao:8200
+  # Groups and minimum TLS version of the HAProxy to node hop (see haproxy/*.cfg).
+  case "${ENC_TLS_MODE}" in
+    classical) export ENC_SERVER_CURVES="X25519:P-256" ENC_SERVER_MIN_TLS="${ENC_MIN_TLS:-TLSv1.2}" ;;
+    strict) export ENC_SERVER_CURVES="X25519MLKEM768" ENC_SERVER_MIN_TLS="TLSv1.3" ;;
+    *)
+      if [ "${ENC_BACKEND_STRICT:-1}" = 1 ]; then
+        export ENC_SERVER_CURVES="X25519MLKEM768" ENC_SERVER_MIN_TLS="TLSv1.3"
+      else
+        export ENC_SERVER_CURVES="X25519MLKEM768:X25519:P-256" ENC_SERVER_MIN_TLS="${ENC_MIN_TLS:-TLSv1.2}"
+      fi
+      ;;
+  esac
   if [ "${ENC_KMS_HA}" = 1 ]; then
     KMS_FILE=docker-compose.openbao-ha.yml; KMS_PROFILE=kmsha; KMS_AA=docker-compose.apparmor.kmsha.yml
   else
     KMS_FILE=docker-compose.openbao.yml; KMS_PROFILE=kms; KMS_AA=docker-compose.apparmor.kms.yml
   fi
   COMPOSE_FILES=(-f "docker-compose.${TOPOLOGY}.yml" -f "${KMS_FILE}")
+  if [ "${ENC_OBS}" = 1 ]; then
+    COMPOSE_FILES+=(-f docker-compose.obs.yml -f "docker-compose.obs.${TOPOLOGY}.yml")
+    if [ -z "${ENC_OBS_RULES_DIR:-}" ]; then
+      echo "note: ENC_OBS=1 without ENC_OBS_RULES_DIR: Prometheus starts with no alert rules" >&2
+    else
+      export ENC_OBS_RULES_DIR
+    fi
+  fi
+  if [ "${ENC_DEBUG_PUBLISH}" = 1 ]; then COMPOSE_FILES+=(-f docker-compose.debug-ports.yml); fi
+  # Supported hook for site overrides (names relative to this directory): appended after the
+  # stack's own files and before the AppArmor overlays. Unset or empty changes nothing.
+  if [ -n "${ENC_EXTRA_COMPOSE_FILES:-}" ]; then
+    local f
+    for f in ${ENC_EXTRA_COMPOSE_FILES}; do COMPOSE_FILES+=(-f "${f}"); done
+  fi
+  # AppArmor overlays come last, after the stack's own files and the extra files.
   # Optional confined AppArmor profile for every container (ENC_APPARMOR_PROFILE=<loaded profile>).
   if [ -n "${ENC_APPARMOR_PROFILE:-}" ]; then
     export ENC_APPARMOR_PROFILE
     COMPOSE_FILES+=(-f "docker-compose.apparmor.${TOPOLOGY}.yml" -f "${KMS_AA}")
+    [ "${ENC_OBS}" != 1 ] || COMPOSE_FILES+=(-f docker-compose.apparmor.obs.yml)
   fi
   # The OpenBao services sit in the "kms" (single node) or "kmsha" (three nodes) profile: they
   # only start for ENC_SSE=sse-s3, but stop/down/ps always see them.
@@ -125,28 +230,48 @@ load() {
 
 dc() { docker compose "${COMPOSE_FILES[@]}" "$@"; }
 
+# Bootstrap phase, then tighten the group and modes of whatever it wrote.
+boot() { "${HERE}/openbao-bootstrap.sh" "$@"; fix_perms; }
+
+# Start the stack. A host port that another project took between "init" and now is the usual
+# reason for a failure here: say which port and how to pick another block.
+run_up() {
+  local log rc=0
+  log="$(mktemp)"
+  dc up -d --wait >"${log}" 2>&1 || rc=$?
+  cat "${log}"
+  if [ "${rc}" -ne 0 ] && grep -Eqi 'address already in use|port is already allocated|failed to bind' "${log}"; then
+    local port
+    port="$(grep -Eo '(0\.0\.0\.0|127\.0\.0\.1|\[::\]|[0-9.]+):[0-9]{4,5}' "${log}" | head -1 | sed 's/.*://')"
+    echo "error: host port ${port:-unknown} is already in use by another project. This stack uses ENC_PORT_BASE (${ENC_PORT_BASE}) to +23." >&2
+    echo "       Pick another block: edit ENC_PORT_BASE in .env (or run ENC_PORT_BASE=<n> ./stack.sh up ...) and run up again." >&2
+  fi
+  rm -f "${log}"
+  return "${rc}"
+}
+
 cmd_up() {
   load "${1:-}"
   echo "${TOPOLOGY}" >"${STATE}"
   if [ "${ENC_SSE}" = sse-s3 ] && [ "${ENC_KMS_HA}" = 1 ]; then
     dc up -d openbao-seal
-    "${HERE}/openbao-bootstrap.sh" "${TOPOLOGY}" seal
+    boot "${TOPOLOGY}" seal
     dc up -d openbao1
-    "${HERE}/openbao-bootstrap.sh" "${TOPOLOGY}" node1
+    boot "${TOPOLOGY}" node1
     dc up -d openbao2 openbao3
-    "${HERE}/openbao-bootstrap.sh" "${TOPOLOGY}" join
-    "${HERE}/openbao-bootstrap.sh" "${TOPOLOGY}" configure
+    boot "${TOPOLOGY}" join
+    boot "${TOPOLOGY}" configure
     load "${TOPOLOGY}"
   elif [ "${ENC_SSE}" = sse-s3 ]; then
     dc up -d openbao
-    "${HERE}/openbao-bootstrap.sh" "${TOPOLOGY}"
+    boot "${TOPOLOGY}"
     # Role ids were written to .env by the bootstrap; reload them.
     load "${TOPOLOGY}"
   fi
   if [ "${ENC_SSE}" = sse-s3 ]; then
-    dc up -d --wait
+    run_up
   else
-    COMPOSE_PROFILES="" dc up -d --wait
+    COMPOSE_PROFILES="" run_up
   fi
   cmd_reader_user >/dev/null
   echo "stack ${COMPOSE_PROJECT_NAME} is up: scheme=${ENC_SCHEME} tls_mode=${ENC_TLS_MODE} sse=${ENC_SSE}"
@@ -187,7 +312,7 @@ cmd_bucket() {
   # shellcheck source=/dev/null
   . "${HERE}/../../scripts/pq/lib.sh"
   load_env
-  ENC_NET="${COMPOSE_PROJECT_NAME}_default"
+  ENC_NET="${COMPOSE_PROJECT_NAME}_edge"
   local target="writer"
   [ "${TOPOLOGY}" = readonly ] || target="node0"
   s3 "${target}" s3api create-bucket --bucket "${name}" >/dev/null
@@ -208,7 +333,7 @@ cmd_reader_user() {
   # shellcheck source=/dev/null
   . "${HERE}/../../scripts/pq/lib.sh"
   load_env
-  ENC_NET="${COMPOSE_PROJECT_NAME}_default"
+  ENC_NET="${COMPOSE_PROJECT_NAME}_edge"
   mkdir -p secrets/reader
   if [ ! -f secrets/reader/access-key ]; then
     printf 'rdr%s' "$(rand_hex 8)" >secrets/reader/access-key
