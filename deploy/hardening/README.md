@@ -15,7 +15,7 @@ The full description, the threat model and the test evidence are in
 | `docker-compose.hardening.apparmor.*.yaml` | Select that profile. `compose.sh` adds them when `RUSTFS_APPARMOR_PROFILE` is set. |
 | `docker-compose.baseline.root.yaml` | Test aid: forces the base nodes to root so the migration to the override can be tested. |
 | `encryption/docker-compose.hardening.monitoring.yml` | Override for the Collector, Prometheus and Grafana joined to the encrypted stack (used together with the file below, after the monitoring services' own file). |
-| `encryption/docker-compose.hardening.distributed.yml` | Override for the encrypted distributed stack of the `encryption-layer` branch (run it with `scripts/hardening/encryption-test.sh` or as described under "Encrypted stack and monitoring"). |
+| `encryption/docker-compose.hardening.distributed.yml` | Override for the encrypted distributed stack in `deploy/encryption` (run it with `scripts/hardening/encryption-test.sh` or as described under "Encrypted stack and monitoring"). |
 | `docker-compose.baseline.apparmor.yaml` | Test aid for comparing against the unhardened base file on such hosts. |
 | `helm/values-hardening.yaml`, `helm/networkpolicy-example.yaml` | The same controls for the Helm chart. |
 | `scan/` | Ignore files for the vulnerability scans. Empty on purpose, see its README. |
@@ -77,14 +77,14 @@ a copy of important data before you try it on a real deployment.
 | `config-check.sh` | The same rules applied to the rendered compose model, without starting anything. |
 | `smoke.sh`, `resilience.sh`, `negative.sh`, `bench.sh` | S3 smoke test, restart and node-kill test, negative tests of each control, short performance workload. |
 | `run-host-test.sh` | Runs all of the above on one Docker host and cleans up. |
-| `encryption-test.sh` | Starts the encrypted stack from a copy of the other branch's directory through its `ENC_EXTRA_COMPOSE_FILES` hook, audits it, runs the negative tests, the smoke test over TLS and an environment scan. |
+| `encryption-test.sh` | Starts the encrypted stack from a copy of the `deploy/encryption` directory through its `ENC_EXTRA_COMPOSE_FILES` hook, audits it, runs the negative tests, the smoke test over TLS and an environment scan. |
 | `ownership-experiment.sh` | Shows when the image can and cannot write its data directory as uid 10001. |
 | `apparmor-profile.sh` | Load, unload or check the AppArmor profile. |
 | `scan-images.sh`, `sbom.sh`, `verify-signatures.sh`, `lint.sh` | Trivy and Grype scan, Syft SBOM, signature and attestation check, hadolint and Trivy config. |
 
 ## Encrypted stack and monitoring
 
-Files in `encryption/` are extra compose files for the `encryption-layer` branch. The stack's `stack.sh` takes
+Files in `encryption/` are extra compose files for the stack in `deploy/encryption`. The stack's `stack.sh` takes
 them through `ENC_EXTRA_COMPOSE_FILES` (a space separated list of files in the encryption directory, added after the
 stack's own files and before its AppArmor files). There is no preparation step:
 

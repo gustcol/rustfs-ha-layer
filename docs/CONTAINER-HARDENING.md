@@ -18,7 +18,7 @@ Contents: [Findings](#findings-that-shaped-the-profile), [Threat model](#threat-
 ## Findings that shaped the profile
 
 1. **The nodes did not need root.** The distributed stack as first tested set `user: root` and started the node with
-   `mkdir -p /data/rustfs0 ... && exec /entrypoint.sh rustfs` (the `ha-layer` branch has since dropped both; the
+   `mkdir -p /data/rustfs0 ... && exec /entrypoint.sh rustfs` (the base stacks in `deploy/compose` have since dropped both; the
    reasoning below is why that works and what remains). The official image runs as
    `rustfs` (uid 10001) and owns `/data` (mode 0750). `scripts/hardening/ownership-experiment.sh`
    shows what decides whether uid 10001 can write:
@@ -202,8 +202,8 @@ What the differences changed in the profile:
 
 ## Test results
 
-The audit, smoke, restart and negative results below were run (again) on 2026-12-12 on the branch rebased onto `ha-layer` at
-`87e82b095`, with HAProxy 3.2.28 and the base files as they are there. The performance table and the notes on Host B's single-node
+The audit, smoke, restart and negative results below were run (again) on 2026-12-12 on the hardening profile rebased onto the base stacks
+of this repository, with HAProxy 3.2.28 and the base files as they are there. The performance table and the notes on Host B's single-node
 run come from the earlier run on the older base (HAProxy 3.0.30, nodes still forced to root in the baseline) and were not repeated.
 All of this was run on 2026-12-12 with RustFS 1.0.7 (`sha256:69bd3c4d...`) and HAProxy 3.2.28
 (`sha256:d2b3567d...`). `scripts/hardening/run-host-test.sh` ran the sequence on each host and created only
@@ -225,7 +225,7 @@ networks with the prefix: 0, 0 and 0 on both hosts.
 | Base distributed stack without the override on new volumes (starts as uid 10001 with no init container, S3 put and get work), and the single-node patch (patched helper starts and serves) | PASS, 6 of 6 | not run: the unmodified base files cannot start under the stock AppArmor profile there |
 | Cleanup: containers, volumes, networks with the prefix | 0, 0, 0 | 0, 0, 0 |
 
-On the rebased branch the full sequence ran in one go on both hosts with no start retries. The migration step now forces the nodes of
+On the rebased profile the full sequence ran in one go on both hosts with no start retries. The migration step now forces the nodes of
 the base stack to root with `docker-compose.baseline.root.yaml`, because the base no longer runs as root: 12 root-owned entries were
 present before the hardened start on each host, the init container changed them to 10001, and the object written earlier read back with
 a matching checksum on both hosts. One thing changed in the test driver: HAProxy 3.2 starts its servers `fully-down`, so right after
@@ -415,14 +415,14 @@ and none was invented. The only integrity protection is the pin by digest, which
     deployment gives each its own disk and removes it.
 12. **Compose 2.24 or later** is required by the overrides (`!override`, `!reset`).
 
-## Encrypted stacks (branch `encryption-layer`)
+## Encrypted stacks (`deploy/encryption`)
 
 Two override files in `deploy/hardening/encryption/` apply the same pattern to the encrypted distributed stack (HAProxy with
 TLS, four nodes with TLS on every hop, OpenBao Transit for server-side encryption) and to the monitoring services that can be joined to
 it (OpenTelemetry Collector, Prometheus, Grafana). They are passed to the stack through `ENC_EXTRA_COMPOSE_FILES`; `stack.sh` is not
 patched. Sequence: `./stack.sh init`, then `ENC_EXTRA_COMPOSE_FILES="docker-compose.hardening.distributed.yml" ./stack.sh up distributed`, with the
 file copied into the encryption directory first. No preparation step. `scripts/hardening/encryption-test.sh` stops with an error when a
-`stack.sh` lacks the variable. Files from the other branch are only read.
+`stack.sh` lacks the variable. Files in `deploy/encryption` are only read.
 
 - **OpenBao** runs unprivileged: no `IPC_LOCK` is needed (`disable_mlock = true`), it runs as its image user 100:1000, read-only root,
   `cap_drop: ALL`, `init: true`, no published port (the bootstrap uses `docker exec`).
@@ -519,15 +519,14 @@ invocation itself was not re-checked against its current documentation in this w
 
 ## Proposed changes to existing files
 
-The patches in `deploy/hardening/proposed/` are made against the files as they are on
-`ha-layer` and were applied to a scratch copy and tested (`scripts/hardening/test-proposed-patches.sh`).
+The patches in `deploy/hardening/proposed/` are made against the base files in `deploy/compose` and were applied to a scratch copy and tested (`scripts/hardening/test-proposed-patches.sh`).
 
 1. `docker-compose-simple.yml`: pin the image by digest instead of `latest`, bind the published
    ports to loopback, and give the permission helper the pinned RustFS image, `entrypoint: []`, `cap_drop: [ALL]`,
    `cap_add: [CHOWN, DAC_READ_SEARCH]`, no network and a read-only root, instead of an unpinned
    alpine with all capabilities.
 
-There is no patch for `deploy/compose/distributed.yaml` any more: the `ha-layer` tip already runs as
+There is no patch for `deploy/compose/distributed.yaml` any more: the base stack already runs as
 uid 10001 without a custom entrypoint and has `no-new-privileges` and `nofile` limits (an earlier version of this work proposed
 exactly that change). What the base still lacks for the distributed layout is covered by the override.
 

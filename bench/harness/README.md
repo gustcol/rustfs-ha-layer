@@ -121,7 +121,7 @@ docker access):
 
 ```sh
 # 1. Copy the harness and build or load the images
-rsync -a perf-harness/ HOST:rustfsha-perf-20261212/harness/
+rsync -a bench/harness/ HOST:rustfsha-perf-20261212/harness/
 docker build -t rustfsha-perf-tools:warp1.8.2-oha1.17.0 harness/tools
 # server image: build your own, or use an official one
 docker pull rustfs/rustfs:1.0.7

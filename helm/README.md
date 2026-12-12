@@ -16,8 +16,8 @@ turned off, a per-pod log volume) and in the PVC (access mode). Helm 4 post-rend
 need a plugin, and a Kustomize patch of the rendered Deployment would have to track upstream's
 template output instead of its source.
 
-Keeping it in sync costs one step per upstream release: rebase the `ha-layer` branch onto the
-new tag, rerun `tools/import-layer.sh`, and run `make helm-upstream`, which fails until
+Keeping it in sync costs one step per upstream release: update the working branch the chart is imported from to
+the new tag, rerun `tools/import-layer.sh`, and run `make helm-upstream`, which fails until
 `helm/upstream-deviations.txt` and `NOTICE` describe the new differences.
 
 ## Files
@@ -25,7 +25,7 @@ new tag, rerun `tools/import-layer.sh`, and run `make helm-upstream`, which fail
 | Path | Owner |
 |------|-------|
 | `rustfs-ha/Chart.yaml` | this repository |
-| everything else in `rustfs-ha/` | imported, do not edit here; change the source branch or `tools/import/rewrites.tsv` |
+| everything else in `rustfs-ha/` | imported, do not edit here; change the source or `tools/import/rewrites.tsv` |
 | `ci/*.yaml` | values used by `make helm` and CI |
 | `upstream-deviations.txt` | files that differ from the published upstream chart |
 

@@ -465,7 +465,7 @@ outbound trust bundle. `tls.enabled` and `mtls.enabled` cannot both be on. KMS v
 chart's KMS block takes a static token; AppRole needs `extraEnv` with the variables listed in
 6.1 and a mounted secret id file. The chart's TLS block mounts a certificate and key and a
 separate trust bundle; whether it produces the same `RUSTFS_TLS_PATH` layout as the compose files
-was not checked. The `ha-layer` read-only mode is subject to the same 1.0.7 startup problem as
+was not checked. The read-only replica topology in `deploy/compose` is subject to the same 1.0.7 startup problem as
 section 5.3.
 
 ### 7.1 Monitoring, networks, published ports, logs
