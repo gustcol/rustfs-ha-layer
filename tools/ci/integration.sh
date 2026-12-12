@@ -119,19 +119,31 @@ run_encryption() {
   # Own project names, so a stack someone runs from the source branch on the same Docker host
   # is not reused or torn down.
   sed -i.bak 's/^ENC_PROJECT_BASE=.*/ENC_PROJECT_BASE=rustfsha-enc-ci/' "${enc}/.env" && rm -f "${enc}/.env.bak"
+  # Same HAProxy file limit as the base stack needs on Linux runners (see compose-haproxy-nofile.yaml).
+  cp "${here}/compose-haproxy-nofile.yaml" "${enc}/ci-haproxy-nofile.yml"
+  # shellcheck disable=SC2016  # ${KMS_FILE} is text in stack.sh, not a variable here
+  sed -i.bak 's|-f "${KMS_FILE}")|-f "${KMS_FILE}" -f ci-haproxy-nofile.yml)|' "${enc}/stack.sh" && rm -f "${enc}/stack.sh.bak"
+  grep -q ci-haproxy-nofile.yml "${enc}/stack.sh" || { echo "integration: could not add the HAProxy file limit" >&2; return 1; }
   "${enc}/stack.sh" up distributed
   echo "encrypted stack up after $(( $(date +%s) - start ))s"
   "${work}/tree/scripts/pq/s3-roundtrip.sh"
 }
 
 run_backup() {
-  local drill="${work}/drill" step
+  local drill="${work}/drill" step cpus
+  copy_tree scripts/backup
+  local bk="${work}/tree/scripts/backup"
+  # The drill gives each instance 4 CPUs; Docker refuses a limit above the host's CPU count, and
+  # GitHub runners have 2.
+  cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
+  [[ "${cpus}" -ge 4 ]] || sed -i.bak "s/^  cpus: 4$/  cpus: ${cpus}/" "${bk}/compose.drill.yml"
+  rm -f "${bk}/compose.drill.yml.bak"
   mkdir -p "${drill}"
   export DRILL_DIR="${drill}"
-  down() { "${root}/scripts/backup/drill/99-down.sh"; }
+  down() { "${bk}/drill/99-down.sh"; }
   for step in 00-up 01-seed 02-full-backup 07-restore 09-consistency; do
     echo "=== ${step}"
-    (cd "${drill}" && "${root}/scripts/backup/drill/${step}.sh")
+    (cd "${drill}" && "${bk}/drill/${step}.sh")
   done
 }
 
