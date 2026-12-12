@@ -29,7 +29,7 @@ s3 "${ENC_WRITE_HOST}" s3api create-bucket --bucket "${BUCKET}" >/dev/null 2>&1 
 drive() { # PUT via the writer (or the cluster) and GET through the edge, several times
   for i in 1 2 3 4 5 6; do
     s3 "${ENC_WRITE_HOST}" s3api put-object --bucket "${BUCKET}" --key "k$i" --body /work/obj.bin >/dev/null 2>&1
-    s3 haproxy:8443 s3api get-object --bucket "${BUCKET}" --key "k$i" /work/out.bin >/dev/null 2>&1
+    s3r haproxy:8443 s3api get-object --bucket "${BUCKET}" --key "k$i" /work/out.bin >/dev/null 2>&1
   done
 }
 

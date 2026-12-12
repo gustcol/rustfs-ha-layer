@@ -38,8 +38,21 @@ In scope:
    answer to this threat.
 2. **Storage theft.** Someone gets the disks, a volume snapshot or a backup of the data
    directory. Server-side encryption with keys held outside the data directory is the answer.
-3. **Compromised read-only replica.** A replica identity can open data keys but cannot create
-   them (separate OpenBao policy).
+3. **Compromised replica.** What was tested (`replica-read.sh`, and the isolation checks in it):
+   - The replica has no credential that works anywhere else. It has its own random root
+     credential, different from the writer's; the writer's root credential is not on it and
+     does not authenticate against a replica (InvalidAccessKeyId). Clients of the replicas use a
+     read-only IAM user (`./stack.sh reader-user`), which can read and list but gets AccessDenied
+     on PUT.
+   - Its OpenBao identity (`rustfs-reader`) can decrypt and list key names. It cannot encrypt,
+     read key metadata or rotate (denied in the test). It can still decrypt any data key it can
+     see, so a compromised replica can read every object it can reach.
+   - **What is not prevented in 1.0.7:** 1.0.7 refuses to start on a read-only data directory, so
+     the replicas mount the shared volume read-write. A compromised replica process can therefore
+     delete or overwrite object files on that volume at filesystem level, and it can serve any
+     request signed with its own root credential. The credential and KMS isolation above limit
+     what it learns and what other components it can impersonate; they do not protect the data
+     volume. The read-only replica topology is marked experimental for this reason.
 
 Out of scope, and not addressed:
 
@@ -105,8 +118,8 @@ These are the places where reality differed from what the work was planned on.
    client with `X25519`, and a TLS 1.2 client with `ECDHE-ECDSA-AES256-GCM-SHA384` (TLS 1.2 is
    accepted by the server). So no server change is needed, and the edge is not the only hybrid
    point.
-2. **The pinned HAProxy image negotiates the hybrid group on both sides.** `haproxy:3.0.30-alpine`
-   is built with OpenSSL 3.5.9, so `ssl-default-bind-curves` and `ssl-default-server-curves`
+2. **The pinned HAProxy image negotiates the hybrid group on both sides.** `haproxy:3.2.28-alpine`
+   (the pin of the base HA configs) is built with OpenSSL 3.5.10, so `ssl-default-bind-curves` and `ssl-default-server-curves`
    accept `X25519MLKEM768` (`haproxy-image-matrix.sh`). HAProxy's documentation names 3.3 and
    AWS-LC, but with the alpine image the library is what matters. Results from the matrix:
 
@@ -119,8 +132,10 @@ These are the places where reality differed from what the work was planned on.
    | `haproxy:3.2-alpine` | 3.2.28 | OpenSSL 3.5.10 | hybrid | hybrid |
    | `haproxy:3.3-alpine` | 3.3.19 | OpenSSL 3.5.10 | hybrid | hybrid |
 
-   The oldest LTS line that works on both sides is 3.0, which is also what the project already
-   pins. The config contains an `.alert` that stops HAProxy if the TLS library is older than
+   The oldest LTS line that works on both sides is 3.0. The stacks use 3.2 because the base HA
+   configs use `init-state fully-down` (a 3.2 keyword) and the same health-check timeout of 3 s; with
+   3.0 those two lines would have to go. The 3.2 image was exercised by the matrix and by the
+   stack runs. The config contains an `.alert` that stops HAProxy if the TLS library is older than
    OpenSSL 3.5, so a Debian image cannot silently run without hybrid. The tags move; the stacks
    pin the digest.
 3. **Read-only replicas do not start on a read-only mount.** 1.0.7 writes a probe file into its
@@ -313,7 +328,20 @@ section 5.3.
 **KMS availability gates encrypted reads and writes.** Measured with `kms-outage.sh` (OpenBao
 stopped, then restarted):
 
-@@OUTAGE@@
+Result on the Linux host (details in the run log kept with the test stack):
+
+- **No cache window.** An object that had been read successfully from two nodes a moment before
+  OpenBao was stopped failed on the first poll after the stop (HTTP 503) on both nodes, in the
+  read-only and the distributed topology. So every encrypted read needs OpenBao; there is no
+  window in which a node serves from a cached data key.
+- An object never read before fails the same way (503), and no data is returned.
+- Every encrypted write fails (503) while OpenBao is down.
+- `/health/ready` stayed 200 on the nodes during the outage.
+- After OpenBao was started and unsealed, reads and writes worked again. The measured time from
+  the start of the restart (including the unseal step) to the first successful read was about 30
+  to 35 seconds on the Mac and is printed by the script on each run. In one local run, a replica
+  still answered 503 for a short time after the writer had recovered; the script now polls for
+  that and reports how long it took.
 
 Consequences: OpenBao must be at least as available as the object store for encrypted buckets.
 Plan for OpenBao restarts, which with a Shamir seal need an unseal step (so an unattended restart
@@ -393,7 +421,9 @@ switches; do not copy numbers from other documents into it.
 | SSE-C objects need the key | `at-rest.sh`, `s3-roundtrip.sh` |
 | Replicas read objects the writer encrypted; the reader identity cannot encrypt | `replica-read.sh` |
 | Multipart, range GET and CopyObject of encrypted objects round-trip on 1.0.7 | `s3-roundtrip.sh` |
-| Reads of objects not already cached and all encrypted writes fail while OpenBao is down | `kms-outage.sh` |
+| Encrypted reads (also of objects read just before) and all encrypted writes fail while OpenBao is down | `kms-outage.sh` |
+| Killing one node of the TLS cluster does not interrupt reads through HAProxy | `node-kill.sh` |
+| A replica has no credential of the writer, clients use a read-only user that cannot write | `replica-read.sh` |
 | Reads and writes resume after OpenBao is back and unsealed | `kms-outage.sh` |
 | Old objects stay readable after Transit key rotation | `rotation.sh` |
 | OpenBao with a PKCS#11 seal does not unseal without the token or with a wrong PIN (SoftHSM2) | `hsm-seal.sh` |

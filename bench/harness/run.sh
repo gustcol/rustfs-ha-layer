@@ -13,7 +13,7 @@ source "$HARNESS_DIR/lib/common.sh"
 
 # ---------------------------------------------------------------- configuration
 : "${HOST_LABEL:?set HOST_LABEL (for example host-a or host-b)}"
-PIN_FILE="${PIN_FILE:-$HARNESS_DIR/pin.env.$HOST_LABEL}"
+PIN_FILE="${PIN_FILE:-$HARNESS_DIR/pin.$HOST_LABEL.conf}"
 [ -r "$PIN_FILE" ] || die "pin file $PIN_FILE not found"
 # shellcheck source=/dev/null
 source "$PIN_FILE"
@@ -174,30 +174,49 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# ---------------------------------------------------------------- TLS material (test CA)
+# ---------------------------------------------------------------- ownership and TLS material
+# The server runs as the image's non-root user. Data and key files are owned by that user and
+# closed to everyone else; nothing is world-writable. A short-lived root container does the chown
+# so that the harness itself does not need to be root.
+server_ids() {
+    local ids
+    ids=$(docker run --rm --network none --entrypoint sh "${EXTRA_DOCKER_ARGS[@]+"${EXTRA_DOCKER_ARGS[@]}"}" \
+        "$SERVER_IMAGE" -c 'echo "$(id -u):$(id -g)"' 2> /dev/null || true)
+    echo "${SERVER_UID_GID:-${ids:-0:0}}"
+}
+own_dir() { # dir mode  (applies to the whole tree: owner = server user)
+    docker run --rm --network none -v "$1:/d" "$TOOLS_IMAGE" sh -c "chown -R $SERVER_IDS /d && chmod $2 /d"
+}
+SERVER_IDS=$(server_ids)
+
 SERVER_TLS_ARGS=()
 CLIENT_TLS_ARGS=()
 CURL_TLS=()
 CLIENT_GODEBUG=""
+CA_DIR="$WORK_ROOT/tls-ca"   # CA key stays here, never mounted into a container
 if [ "$SCHEME" = https ]; then
-    mkdir -p "$TLS_DIR"
-    if [ ! -s "$TLS_DIR/ca.pem" ]; then
+    if [ ! -s "$CA_DIR/ca.pem" ]; then
+        rm -rf "$TLS_DIR" "$CA_DIR"
+        mkdir -p "$TLS_DIR" "$CA_DIR"
+        chmod 0700 "$CA_DIR"
         (
-            cd "$TLS_DIR"
+            cd "$CA_DIR"
             openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout ca.key \
                 -out ca.pem -days 30 -subj "/CN=perf-test-ca" 2> /dev/null
-            openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout rustfs_key.pem \
+            openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$TLS_DIR/rustfs_key.pem" \
                 -out server.csr -subj "/CN=localhost" 2> /dev/null
             printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\n' > ext.cnf
             openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial \
-                -out rustfs_cert.pem -days 30 -extfile ext.cnf 2> /dev/null
-            chmod 0644 ./*.pem
+                -out "$TLS_DIR/rustfs_cert.pem" -days 30 -extfile ext.cnf 2> /dev/null
+            chmod 0644 ca.pem
         )
-        chmod 0755 "$TLS_DIR"   # the server runs as a non-root user and must be able to read it
+        chmod 0600 "$TLS_DIR/rustfs_key.pem"
+        chmod 0644 "$TLS_DIR/rustfs_cert.pem"
     fi
+    own_dir "$TLS_DIR" 0700
     SERVER_TLS_ARGS=(-v "$TLS_DIR:/tls:ro" -e RUSTFS_TLS_PATH=/tls)
-    CLIENT_TLS_ARGS=(-v "$TLS_DIR/ca.pem:/tls/ca.pem:ro" -e SSL_CERT_FILE=/tls/ca.pem)
-    CURL_TLS=(--cacert "$TLS_DIR/ca.pem")
+    CLIENT_TLS_ARGS=(-v "$CA_DIR/ca.pem:/tls/ca.pem:ro" -e SSL_CERT_FILE=/tls/ca.pem)
+    CURL_TLS=(--cacert "$CA_DIR/ca.pem")
     # Go 1.24+ offers X25519MLKEM768 by default; tlsmlkem=0 turns it off.
     if [ "$TRANSPORT" = tls-classical ]; then CLIENT_GODEBUG="tlsmlkem=0"; else CLIENT_GODEBUG="tlsmlkem=1"; fi
 fi
@@ -207,7 +226,7 @@ BASE_URL="$SCHEME://127.0.0.1:$PORT"
 start_server() {
     log "Starting server container from $SERVER_IMAGE"
     mkdir -p "$DATA_DIR"
-    chmod 0777 "$DATA_DIR"
+    own_dir "$DATA_DIR" 0700
     local -a extra=()
     local kv
     for kv in $SERVER_EXTRA_ENV; do extra+=(-e "$kv"); done
@@ -304,7 +323,7 @@ run_cell() {
     fi
     mkdir -p "$dir"
     log "cell $id"
-    local meta="$dir/meta.env"
+    local meta="$dir/meta.txt"
     {
         echo "workload=$wl"
         echo "size=$size"
@@ -398,8 +417,9 @@ run_cell() {
     echo "client_mem_limit=$CLIENT_MEM_LIMIT"
     echo "bg_max_busy_pct=$BG_MAX_BUSY"
     echo "host_cpus=$(nproc)"
+    echo "container_extra_args=${CONTAINER_EXTRA_ARGS:-none}"
     echo "client_godebug=${CLIENT_GODEBUG:-none}"
-} > "$OUT_DIR/run.env"
+} > "$OUT_DIR/run.txt"
 
 start_server
 create_bucket
@@ -408,7 +428,7 @@ srv_cg_idle=$(cgroup_dir "$(docker inspect -f '{{.Id}}' "$SERVER_NAME")") || die
 idle_a=$(cg_cpu_usec "$srv_cg_idle")
 sleep 10
 idle_b=$(cg_cpu_usec "$srv_cg_idle")
-echo "server_idle_cores=$(awk -v a="$idle_a" -v b="$idle_b" 'BEGIN { printf "%.3f", (b - a) / 1e7 }')" >> "$OUT_DIR/run.env"
+echo "server_idle_cores=$(awk -v a="$idle_a" -v b="$idle_b" 'BEGIN { printf "%.3f", (b - a) / 1e7 }')" >> "$OUT_DIR/run.txt"
 python3 "$HARNESS_DIR/manifest.py" --out "$OUT_DIR/manifest.json" --host-label "$HOST_LABEL" \
     --data-root "$DATA_ROOT" --server-image "$SERVER_IMAGE" --tools-image "$TOOLS_IMAGE" \
     --source-commit "$SOURCE_COMMIT" --note "storage=${STORAGE_NOTE:-}" --note "cpu=${CPU_NOTE:-}" \

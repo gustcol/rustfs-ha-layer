@@ -33,7 +33,7 @@ busy the pinned cores were with other tenants' work, and the load average before
 ## Method
 
 1. **Placement.** Server and client run in separate containers with `--cpuset-cpus`,
-   `--cpuset-mems`, `--cpus` and `--memory`. The CPU sets come from `pin.env.<host-label>` and
+   `--cpuset-mems`, `--cpus` and `--memory`. The CPU sets come from `pin.<host-label>.conf` and
    must not overlap (the script checks). On a NUMA host give each side its own node. On an SMT
    host use physical cores only and leave the siblings idle. Both containers use host
    networking and the server binds to 127.0.0.1 only, so the path is plain loopback with no NAT
@@ -81,7 +81,7 @@ All switches are environment variables of `run.sh`.
 
 | Variable | Values | Meaning |
 |---|---|---|
-| `HOST_LABEL` | `host-a`, `host-b` | Picks `pin.env.<label>`. Required. |
+| `HOST_LABEL` | `host-a`, `host-b` | Picks `pin.<label>.conf`. Required. |
 | `SERVER_IMAGE` | image reference | Server under test. Any local image. Required. |
 | `IMAGE_LABEL` | free text | Short name for the image in file names and tables. |
 | `SOURCE_COMMIT` | commit hash | Recorded in the manifest. |
@@ -126,7 +126,7 @@ docker build -t rustfsha-perf-tools:warp1.8.2-oha1.17.0 harness/tools
 # server image: build your own, or use an official one
 docker pull rustfs/rustfs:1.0.7
 
-# 2. Edit harness/pin.env.<label>: CPU sets, memory, DATA_ROOT, notes. Check them against lscpu -e.
+# 2. Edit harness/pin.<label>.conf: CPU sets, memory, DATA_ROOT, notes. Check them against lscpu -e.
 
 # 3. See the plan, then run it (in tmux or nohup: a quick run takes about an hour)
 cd harness
@@ -138,8 +138,8 @@ HOST_LABEL=host-b SERVER_IMAGE=... IMAGE_LABEL=... TRANSPORT=tls-hybrid SSE=sse-
 ```
 
 The run directory (`$WORK_ROOT/runs/<name>`, default under the work directory) gets:
-`manifest.json`, `run.env`, `results.json` (aggregated and per repetition), `results.csv`,
-`SUMMARY.md`, and one `cells/<case>_r<n>/` folder with `cell.json`, `meta.env`, `samples.txt`
+`manifest.json`, `run.txt`, `results.json` (aggregated and per repetition), `results.csv`,
+`SUMMARY.md`, and one `cells/<case>_r<n>/` folder with `cell.json`, `meta.txt`, `samples.txt`
 (one line per second) and the load generator's own log. Copy these back and compare two runs
 case by case; do not compare across host labels.
 

@@ -31,22 +31,30 @@ want_small="$(sha256_of "${WORK}/small.bin")"
 want_big="$(sha256_of "${WORK}/big.bin")"
 
 for target in replica0:9000 replica1:9000 replica2:9000 replica3:9000 haproxy:8443 haproxy:8443 haproxy:8443 haproxy:8443; do
-  s3 "${target}" s3api get-object --bucket "${B}" --key small "/work/o-small" >/dev/null 2>&1
+  s3r "${target}" s3api get-object --bucket "${B}" --key small "/work/o-small" >/dev/null 2>&1
   check_eq "SSE-S3 2 KiB object via ${target}" "${want_small}" "$(sha256_of "${WORK}/o-small" 2>/dev/null)"
   rm -f "${WORK}/o-small"
 done
 for target in replica0:9000 replica3:9000 haproxy:8443; do
-  s3 "${target}" s3api get-object --bucket "${B}" --key big "/work/o-big" >/dev/null 2>&1
+  s3r "${target}" s3api get-object --bucket "${B}" --key big "/work/o-big" >/dev/null 2>&1
   check_eq "SSE-S3 8 MiB object via ${target}" "${want_big}" "$(sha256_of "${WORK}/o-big" 2>/dev/null)"
   rm -f "${WORK}/o-big"
-  s3 "${target}" s3api get-object --bucket "${B}" --key ssec --sse-customer-algorithm AES256 --sse-customer-key fileb:///work/ssec.key "/work/o-ssec" >/dev/null 2>&1
+  s3r "${target}" s3api get-object --bucket "${B}" --key ssec --sse-customer-algorithm AES256 --sse-customer-key fileb:///work/ssec.key "/work/o-ssec" >/dev/null 2>&1
   check_eq "SSE-C object via ${target}" "${want_small}" "$(sha256_of "${WORK}/o-ssec" 2>/dev/null)"
   rm -f "${WORK}/o-ssec"
 done
 
 # Writes through the proxy are refused.
-code="$(s3 haproxy:8443 s3api put-object --bucket "${B}" --key nope --body /work/small.bin 2>&1 | grep -o '405\|Method Not Allowed' | head -1)"
+code="$(s3r haproxy:8443 s3api put-object --bucket "${B}" --key nope --body /work/small.bin 2>&1 | grep -o '405\|Method Not Allowed' | head -1)"
 if [ -n "${code}" ]; then pass "PUT through the edge is refused (${code})"; else fail "PUT through the edge was not answered with 405"; fi
+
+# Isolation of the replica: no writer credential on it, clients only hold a read-only user.
+wa="$(docker exec "${ENC_PROJECT}-writer" cat /run/secrets/root-access-key)"
+ra="$(docker exec "${ENC_PROJECT}-replica0" cat /run/secrets/root-access-key)"
+if [ "${wa}" != "${ra}" ]; then pass "replica0 holds a root credential different from the writer's"; else fail "replica0 holds the writer's root credential"; fi
+if s3 replica0:9000 s3api list-buckets >/dev/null 2>&1; then fail "the writer's root credential works on replica0"; else pass "the writer's root credential is rejected by replica0"; fi
+if s3r writer s3api put-object --bucket "${B}" --key denied --body /work/small.bin >/dev/null 2>&1; then fail "read-only user could PUT"; else pass "read-only user is denied PUT (AccessDenied)"; fi
+if s3r replica0:9000 s3api put-object --bucket "${B}" --key denied2 --body /work/small.bin >/dev/null 2>&1; then fail "read-only user could PUT through a replica"; else pass "read-only user is denied PUT through a replica"; fi
 
 # KMS split of duties, tested against OpenBao directly with the real AppRole identities.
 login() { # login <role> -> token

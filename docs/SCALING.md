@@ -316,21 +316,15 @@ ingress:
 ### Metrics
 
 RustFS 1.0.7 does not expose a Prometheus scrape endpoint. It pushes metrics over OTLP
-(`RUSTFS_OBS_ENDPOINT`), and the observability stack in `.docker/observability/` runs an OpenTelemetry
-Collector that Prometheus scrapes. The chart therefore has no ServiceMonitor. Metric names and labels
+(`RUSTFS_OBS_ENDPOINT`). Upstream's repository has an observability stack (`.docker/observability/`) that runs an
+OpenTelemetry Collector which Prometheus scrapes; this layer does not carry it. The chart therefore has no ServiceMonitor. Metric names and labels
 change between releases, so check the Collector output of the version you run. HTTP server metrics use
 bounded labels (method and status class), not request paths.
 
 ### Grafana Dashboard
 
-A pre-configured Grafana dashboard is included at:
-`.docker/observability/grafana/dashboards/rustfs.json`
-
-Deploy with the observability stack:
-
-```bash
-docker compose -f .docker/compose/docker-compose.observability.yaml up -d
-```
+Upstream's repository ships dashboards in `.docker/observability/grafana/dashboards/` together with the
+observability stack that provisions them. They are not part of this layer.
 
 ### Alerting Recommendations
 
@@ -356,30 +350,26 @@ Collector. Check the names there first.
 
 ## Docker Compose Cluster
 
-For local development and testing with multiple containers:
+For local development and testing with four nodes behind HAProxy, use the stack in this layer. It runs the
+official `rustfs/rustfs:1.0.7` image (pinned by digest) and needs no build:
 
 ```bash
-# Start a 4-node cluster (works on both AMD64 and ARM64). The compose file needs credentials.
-export RUSTFS_ACCESS_KEY="$(openssl rand -hex 12)" RUSTFS_SECRET_KEY="$(openssl rand -hex 24)"
-docker compose -f .docker/compose/docker-compose.cluster.yaml up -d
+cd .docker/compose
+export RUSTFS_ACCESS_KEY="$(openssl rand -hex 12)" RUSTFS_SECRET_KEY="$(openssl rand -hex 24)" \
+       HAPROXY_STATS_PASSWORD="$(openssl rand -hex 16)"
+docker compose -f deploy/compose/distributed.yaml up -d
 
-# Check cluster health
-for i in 0 1 2 3; do
-  echo "Node $i:" && curl -s http://localhost:900$i/health | head -1
-done
-
-# Scale observation (each node discovers peers via DNS)
-docker compose -f .docker/compose/docker-compose.cluster.yaml logs node0 | grep "peer"
+# Readiness through the proxy (default host port 8090, loopback only)
+curl -s http://127.0.0.1:8090/health/ready
 ```
 
-### With Observability Stack
+The nodes are not published on the host. To look at one node, use `docker compose exec node0 curl -s
+localhost:9000/health/ready`. The stack is for one host only: the four drives of each node share a disk,
+which 1.0.7 refuses unless `RUSTFS_UNSAFE_BYPASS_DISK_CHECK` is set (the stack sets it). See
+`.docker/compose/README.md` for ports, project names and the measured failure behavior.
 
-```bash
-docker compose \
-  -f .docker/compose/docker-compose.cluster.yaml \
-  -f .docker/compose/docker-compose.observability.yaml \
-  up -d
-```
+Upstream's repository also has a cluster compose file that mounts a locally built binary, and an
+observability compose file. They are not part of this layer.
 
 ## Troubleshooting
 

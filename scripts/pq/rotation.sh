@@ -35,7 +35,7 @@ if [ "${v1}" -gt "${v0}" ]; then pass "key rotated in OpenBao (version ${v0} to 
 s3 "${W}" s3api put-object --bucket "${B}" --key after --body /work/b.bin >/dev/null || fail "PUT after rotation failed"
 for k in before after; do
   f="a"; [ "${k}" = after ] && f="b"
-  s3 haproxy:8443 s3api get-object --bucket "${B}" --key "${k}" /work/out >/dev/null 2>&1
+  s3r haproxy:8443 s3api get-object --bucket "${B}" --key "${k}" /work/out >/dev/null 2>&1
   check_eq "object '${k}' reads back identical after the rotation" "$(sha256_of "${WORK}/${f}.bin")" "$(sha256_of "${WORK}/out" 2>/dev/null)"
   rm -f "${WORK}/out"
 done

@@ -35,9 +35,9 @@ want_cold="$(sha256_of "${WORK}/cold.bin")"
 
 # http_get <host> <key>: prints "<http code> <sha256 of body, 12 chars>"
 http_get() {
-  docker run --rm --network "${ENC_NET}" -v "${ENC_DIR}/secrets/root:/run/secrets:ro" -v "${ENC_DIR}/certs/ca:/ca:ro" "${TOOLS_IMAGE}" sh -c '
+  docker run --rm --network "${ENC_NET}" -v "${ENC_DIR}/secrets/reader:/run/secrets:ro" -v "${ENC_DIR}/certs/ca:/ca:ro" "${TOOLS_IMAGE}" sh -c '
     code=$(curl -s -m 20 -o /tmp/o -w "%{http_code}" --cacert /ca/ca.crt --aws-sigv4 "aws:amz:us-east-1:s3" \
-      --user "$(cat /run/secrets/root-access-key):$(cat /run/secrets/root-secret-key)" "$0://$1:9000/$2/$3")
+      --user "$(cat /run/secrets/access-key):$(cat /run/secrets/secret-key)" "$0://$1:9000/$2/$3")
     echo "$code $(sha256sum /tmp/o | cut -c1-12)"' "${ENC_SCHEME}" "$1" "${B}" "$2"
 }
 http_put() { # http_put <host> <key> <file>: prints the http code

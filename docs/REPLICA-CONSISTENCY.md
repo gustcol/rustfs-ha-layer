@@ -1,93 +1,162 @@
-# Read-only replicas on RustFS 1.0.7
+# Read-only replicas: what works and what does not
 
-Status: the replica approach (one writer, several read-only processes on the same data) does not work
-with the official 1.0.7 image, and upstream does not support it. This page records what was checked, so
-the decision about the approach can be made on facts. Items marked "not verified" were read from source
-and not run.
+Status: read-only replicas (one writer, several read-only processes on the same data) work with the official
+1.0.4 image, with a 1.0.4 or a 1.0.7 writer, inside the limits below. They do not work with a 1.0.7
+replica. Everything here was run on one Linux host (kernel 6.8, Docker 29.10, official images by digest) on
+2026-12-12 unless it says "not verified".
 
 ## What a replica is
 
 There is no read-only mode in RustFS. A replica is a normal standalone process (`RUSTFS_VOLUMES=/data`)
-started on a volume that another process owns. The things that keep it from writing are mount options and
-settings around it:
+started on a volume that another process owns. What keeps it from writing is what surrounds it:
 
-| Safeguard | Where |
-|-----------|-------|
-| Read-only mount (`:ro`, or `readOnly: true` on the Kubernetes volume) | compose files, Helm `mode.standalone.readOnly` |
-| `RUSTFS_SCANNER_ENABLED=false`, `RUSTFS_HEAL_ENABLED=false` | compose files, Helm (the old `RUSTFS_ENABLE_*` names still work as deprecated aliases) |
-| HAProxy answers 405 to anything but GET, HEAD and OPTIONS | `deploy/haproxy/readonly.cfg`, `deploy/haproxy/cached.cfg` |
+| Safeguard | Where | Measured |
+|-----------|-------|----------|
+| Read-only mount (`:ro`, or `readOnly: true` on the Kubernetes volume) | compose files, Helm `mode.standalone.readOnly` | A PUT, DELETE or bucket create sent straight to a 1.0.4 replica returns 500 InternalError and changes nothing on the writer. |
+| Scanner and heal off (`RUSTFS_SCANNER_ENABLED=false`, `RUSTFS_HEAL_ENABLED=false`) | compose files, Helm | Not proven on 1.0.4 (no scanner log line appeared in any variant). The `:ro` mount makes it harmless anyway. |
+| HAProxy answers 405 to anything but GET, HEAD and OPTIONS | `deploy/haproxy/readonly.cfg`, `deploy/haproxy/cached.cfg` | PUT, DELETE and POST through the proxy return 405. It also blocks POST based reads such as SelectObjectContent. |
 
 Writes go to the writer directly, never through the read proxy.
 
 ## 1.0.7 refuses to start on a read-only data directory
 
-`LocalDisk::new` calls `check_startup_writable` for the data root and again for eight `.rustfs.sys`
-directories (`crates/ecstore/src/disk/local.rs`, around lines 8017 and 8236, function at 8643). It creates a
-file named `.rustfs-write-check-*` in each directory (`PublicationRoot::check_writable`,
-`crates/ecstore/src/disk/os.rs`, around line 5476). On a read-only mount that fails, and startup ends with
-"Read-only file system (os error 30)". No environment variable or flag skips it. `RUSTFS_UNSAFE_BYPASS_DISK_CHECK`
-only affects the endpoint topology checks (`crates/ecstore/src/layout/endpoints.rs`).
+`LocalDisk::new` calls `check_startup_writable` for the data root and again for eight `.rustfs.sys` directories
+(`crates/ecstore/src/disk/local.rs`, around lines 8017 and 8236, function at 8643). It creates a file named
+`.rustfs-write-check-*` in each (`PublicationRoot::check_writable`, `crates/ecstore/src/disk/os.rs`, around line
+5476). On a read-only mount that fails: `[FATAL] Server runtime failed: Io error: Read-only file system (os error
+30) at path "/proc/self/fd/10/./.rustfs-write-check-..."`. No variable skips it (`RUSTFS_UNSAFE_BYPASS_DISK_CHECK`
+only covers the endpoint topology check). In the layer's stack the replicas restart in a loop.
 
-Reproduced with the official image `rustfs/rustfs:1.0.7` (digest `sha256:69bd3c4d...`, amd64) on a Docker volume
-mounted `:ro`: the container exits within seconds with
-`[FATAL] Server runtime failed: Io error: Read-only file system (os error 30) at path "/proc/self/fd/18/./.rustfs-write-check-..."`.
-The same volume, initialized by `rustfs/rustfs:1.0.4` and mounted `:ro`, starts with 1.0.4, `/health/ready` returns
-200, a GET returns the object, and a PUT or DELETE returns 500 InternalError.
+Upstream issue rustfs/rustfs#10260 tracks it: open, label `S-reproducing`, no comment or fix when checked. The
+upstream issue template also lists NFS, SMB and other shared filesystems as unsupported storage.
 
-Upstream issue rustfs/rustfs#10260 ("RustFS 1.0.7 does not start on a read-only data directory (1.0.4
-does)") reports the same thing. It was open on 2026-12-12 with the label `S-reproducing`, no maintainer
-comment and no linked fix. The upstream issue template also lists NFS, SMB and other shared filesystems as
-unsupported storage.
+Mounting tmpfs over only the `.rustfs.sys` directories does not help: the data root is probed first, and it
+is the volume mount itself. Tested with `--tmpfs` on five of the directories over a `:ro` bind mount: same
+fatal error on the root file.
 
-## Options
+## Option 1: 1.0.4 replicas on the same volume (works, with limits)
 
-1. Declare the replica approach unavailable on 1.0.7 (what the compose files in this branch assume; they stay
-   for reference and for a future release that skips the check).
-2. Pin the replicas to a release that still starts read-only. Tested: 1.0.4. No published security advisory
-   lists a range that includes 1.0.4 (the newest ones are fixed in 1.0.2), but 1.0.4 lacks every fix after it,
-   and the writer and replicas would run different versions on the same data. Not verified: 1.0.5 and 1.0.6.
-3. Overlay a writable layer (tmpfs) over the read-only volume. Tried once with overlayfs in the container
-   (lower = the read-only volume, upper = tmpfs): the server then failed in store init
-   ("init retry budget exhausted"). The cause was not diagnosed. Even if it worked, writes would succeed into
-   the tmpfs layer and be lost on restart, and the kernel documents changing the lower layer under a mounted
-   overlay as unsupported, which is what the writer does. A plain tmpfs over single directories cannot work,
-   because the probed directories (`/data`, `.rustfs.sys`, `buckets`, `config`, `datausage`) hold the data
-   the replica has to read. The HAProxy 405 filter would have to stay in place.
-4. Ask upstream for a read-only mode (issue #10260) or carry a patch. Out of scope here.
+Tested through the layer's stack (`deploy/compose/readonly.yaml`, default image 1.0.4), and with a 1.0.7
+writer by setting `RUSTFS_WRITER_IMAGE`.
 
-## If a read-only start becomes possible again
+Does 1.0.4 read what 1.0.7 wrote? Yes, for everything tried, written by a 1.0.7 writer with the default
+`strict` durability mode, read by a 1.0.4 replica on a `:ro` mount, checksum compared with what was uploaded:
 
-How replicas see changes, from the 1.0.7 source (not verified at runtime):
+| Case | Result |
+|------|--------|
+| Inline objects (100 B, 20 KB), 0 bytes, 128 KiB and 128 KiB + 1 byte, 1 MiB | Correct |
+| Multipart, 40 MB and 100 MB | Correct |
+| Versioned bucket: three versions, then a delete marker | Version listing identical to the writer's; each version has the right content; latest is 404 |
+| Overwrite, delete and new object on the writer | Visible on the replica on the next request (about 1 s including client start) |
+| Concurrent writer churn (6 threads, 17000 puts and deletes) while the replica reads | 944 reads of fixed objects all correct, churned keys either whole (3000 bytes) or NoSuchKey; no 5xx, no error in the replica log |
+| Direct write, delete, bucket create on the replica | 500 InternalError, nothing changed on the writer |
+| Replica restart | No writes to the volume needed |
 
-| State | Visibility on a replica |
-|-------|-------------------------|
-| New and overwritten objects | A GET resolves object metadata from disk each time. Shard files live under a data directory that changes on every write, and the descriptor cache for them (`FD_CACHE_TTL` = 5 s, `crates/ecstore/src/disk/local.rs`) holds immutable shard files, so an overwrite should not be served stale. Not verified. |
-| Object data cache (`RUSTFS_OBJECT_DATA_CACHE_*`) | The key includes ETag, size, data dir and modification time, and the lookup runs after fresh metadata was read, so an overwrite misses (`crates/object-data-cache/src/lib.rs`, "Correctness boundary"). Invalidation is process-local and only frees memory. Not verified. |
-| Bucket configuration (policy, versioning, lock, CORS, lifecycle, tags) | Refreshed every 15 minutes (`BUCKET_METADATA_REFRESH_INTERVAL`, `crates/ecstore/src/bucket/metadata_sys.rs`, line 61). The old snapshot never refreshed. |
-| IAM users, service accounts, policies | Reloaded every 120 s (`crates/iam/src/manager.rs`, line 229). A revoked user can keep reading for up to two minutes. |
-| Root credentials | Per process, from the environment. Rotate everywhere at once. |
+Not tested: server-side encryption, compressed objects, lifecycle or tiered objects, replicated objects,
+objects larger than a few hundred MB, 1.0.5 and 1.0.6. A later 1.0.x may change the on-disk format; upgrade
+the writer to a newer release only after reading its notes and testing the 1.0.4 replicas against it.
 
-Revocation is therefore not immediate. If it has to be, restart the replicas or take them out of the proxy
-first.
+Same-version topology on 1.0.4 (writer and replicas): the smoke test passed (small GET, HEAD, 100 MB multipart
+checksum, range read, paginated list, presigned GET, 405 for writes). Failure test with 8 reader threads and
+59004 GETs through HAProxy: kill a replica at 10 s and restart it at 40 s, kill the writer at 55 s and restart
+it at 90 s: 0 errors, slowest request 2.0 s, HAProxy marked the dead replica down about 5.3 s after the kill and
+up again about 4 s after the restart. Reads do not depend on the writer being up.
 
-Durability: with the default `RUSTFS_DURABILITY_MODE=strict` the writer fsyncs shard files, xl.meta and
-directory entries at commit. In `relaxed` and `none` mode metadata commits stay in the page cache. Replicas on
-the same host read through the same page cache, so they see data the writer has not yet synced. If the writer
-host crashes, a replica may have served data that the disk does not have afterwards. Replicas on another host
-over a network filesystem depend on that filesystem's own consistency, which upstream does not support.
-See `docs/operations/durability-modes.md`.
+Costs and limits:
+
+- The replicas run an old release and miss every fix after it. No published advisory covers 1.0.4 (the
+  newest published ones are fixed in 1.0.2), but only published advisories are visible.
+- Bucket configuration is cached in each replica's memory. A replica that has already read a bucket keeps its
+  old versioning, tag, policy and similar settings: after the writer enabled versioning on a bucket, two of four
+  replicas had not seen it after 20 minutes of polling (the other two had not read that bucket before the change
+  and saw it at once). 1.0.7 refreshes every 15 minutes; 1.0.4 showed no refresh in 20 minutes. Treat bucket
+  configuration changes as taking effect only after the replicas restart, and do the restart before relying on a
+  new policy, lock or versioning setting.
+- IAM changes (users, policies, revoked keys): 1.0.7 reloads every 120 s. The 1.0.4 interval was not measured.
+  A revoked key can keep reading on a replica for some time. To make revocation immediate, restart the replicas.
+- Root credentials are per process, from the environment. Rotate on every container at once.
+- Reads see the writer's data as soon as the writer has written it into the page cache, not when it is
+  synced. With the default `strict` mode the writer fsyncs at commit; with `relaxed` or `none` a writer
+  crash can leave a replica having served data the disk does not have. Replicas on another host over a
+  network filesystem depend on that filesystem; upstream does not support it.
+- The writer is a single point of failure for writes, and the shared volume for everything.
+
+## Option 2: 1.0.7 replica on an overlayfs (not safe)
+
+Tried because a writable layer lets 1.0.7 pass its write probe. The probe and the store init succeed. The
+overlay was built both ways: mounted inside the container (`mount -t overlay`, lower bind-mounted `:ro`) and as a
+Docker volume with the `local` driver (`type=overlay`), as root and as uid 10001, upper on tmpfs (`/dev/shm` and
+`--tmpfs`) and on ext4, writer stopped, running, under heavy write load, and after `kill -9` of the writer, with
+scanner and heal on and off, and restarting the replica on a used upper layer. All of these started and became ready
+in about 2 s and served correct reads. The earlier "init retry budget exhausted" failure was not reproduced. That
+message comes from `crates/ecstore/src/store/init.rs` (line 701), after eleven failed attempts of `ec.init()` that each
+log `init err: <cause>`; the cause line was not captured in the failed attempt, so it is still unknown. If it
+shows up again, read the `init err` lines at ERROR level first.
+
+Why it is still not acceptable:
+
+1. Stale reads. After the writer overwrote an object or deleted it, the replica kept returning the old version
+   and the deleted object for as long as the overlay stayed mounted (checked for 30 s; the replica's own view of
+   the directory showed the old inode with link count 0). New objects appeared at once. Restarting the
+   container, which remounts the overlay, showed the new state. The kernel documentation says: "Changes to the
+   underlying filesystems while part of a mounted overlay filesystem are not allowed" and that the behavior is
+   then undefined. The writer changes the lower layer all the time, by design.
+2. Writes are acknowledged and go nowhere. A PUT, DELETE, bucket create and bucket versioning change sent
+   directly to the overlay replica all returned success. They landed in the upper layer: the replica served
+   them (including a deleted object disappearing) while the writer never saw any of it. This is a correctness
+   hazard. The HAProxy method filter is then the only protection, and a request that reaches the replica by
+   another path (the container network, a port mapping) diverges the replica silently.
+3. The lower layer was not modified by the replica: with scanner and heal on and five direct writes, the
+   name, size and mtime of all 36 files under the lower directory were identical before and after (checked
+   with a stopped writer). So the writer's data is safe from the replica, which is the main thing to know
+   about running two 1.0.7 processes on one directory in this form. With a running writer, replica reads
+   under write churn were correct and the writer's log had only its normal start-up warnings.
+4. With `redirect_dir` off (the host default) the kernel returns EXDEV for rename of a lower or merged
+   directory (kernel documentation). That did not stop the start here, but it is another place where an
+   overlay differs from a plain filesystem.
+
+Conclusion: do not use an overlay for a replica.
+
+## Option 3: object data cache on replicas (approach D)
+
+The cache only exists in 1.0.7, and a 1.0.7 replica cannot run read-only, so D has no supported form. The cache
+itself was tested on a read-write 1.0.7 node that shared the data directory with a second 1.0.7 process (the
+writer), scanner and heal off, never written through:
+
+| Setting | Result |
+|---------|--------|
+| `RUSTFS_OBJECT_DATA_CACHE_ENABLE=true` only (mode `fill_buffered_only`) | 6 lookups, 0 hits, 0 fills for 200 KB GETs. No benefit. |
+| plus `RUSTFS_OBJECT_DATA_CACHE_MODE=fill_materialize_enabled` | 5 GETs: 4 hits, 1 fill. |
+| Writer overwrites the object, replica GETs right after (three times, then once with the same size) | New content every time, never stale. |
+| Writer deletes the object | HEAD and GET return 404. |
+
+So the key (ETag, size, data dir, modification time, checked after fresh metadata is read) does what the source
+says. Stale entries stay in memory until they expire (`entries` kept growing, `invalidations` 0 on the replica).
+Hits are faster than misses, so a client can learn that others read an object recently.
+Stats: `GET /rustfs/admin/v3/object-data-cache/stats`, signed with SigV4 (service `s3`).
+
+The compose file for D sets the materialize mode, and stays labeled experimental.
 
 ## Caches in front of replicas
 
-- HAProxy cache (approach C): no invalidation. A hit does not ask RustFS anything. Only presigned GETs are
-  cached in `deploy/haproxy/cached.cfg`, and a hit survives the object changing, the key being revoked and the
-  presign expiring, for up to `max-age` (300 s). Benchmark use only.
+- HAProxy cache (approach C): no invalidation. A hit does not ask RustFS anything. Only presigned GETs are cached in
+  `deploy/haproxy/cached.cfg`, and a hit survives the object changing, the key being revoked and the presign expiring,
+  for up to `max-age` (300 s). Benchmark use only.
 - Object data cache (approach D): see above. Not shared between replicas.
 
 ## Failover
 
-HAProxy probes `/health/ready` (`/health` is liveness only). `/health/ready` returns 503 when storage, IAM,
-lock quorum or peer health is not ready (`rustfs/src/server/health.rs`). A replica that fails two probes leaves
-rotation, and reads are retried on another replica. The writer is a single point of failure for writes and
-the shared volume for everything. The failure measurements recorded for the old snapshot
-(kept on the historical branch, see [HISTORY.md](HISTORY.md)) do not apply to 1.0.7.
+HAProxy probes `/health/ready` (`/health` is liveness only). The replica stack with 1.0.4 behaved as in the
+failure test above. The 1.0.4 replicas answered within the 1 s check timeout in every run. Distributed 1.0.7 nodes are
+different (their readiness answer takes about 1 s with a peer down), which is why that config uses 3 s.
+
+## Recommendation
+
+- Supported by this layer, with the warnings above: 1.0.4 replicas (same version, or behind a 1.0.7 writer), HAProxy
+  405 filter kept, writes sent to the writer only, bucket configuration changes treated as not immediately visible,
+  restart the replicas after policy, versioning or IAM changes that must take effect.
+  The same-version 1.0.4 topology is the most proven. The 1.0.7 writer with 1.0.4 replicas passed the smoke and read
+  matrix, not the failure test, and carries the unknown of future format changes.
+- Not supported: any 1.0.7 replica (it does not start read-only; the overlay form returns stale data and acknowledges
+  writes), approach D, and approach C outside benchmarks.
+- If none of the above is acceptable, use approach A (distributed): it needs no read-only trick.

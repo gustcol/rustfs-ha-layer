@@ -6,7 +6,7 @@
 #   RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY, HAPROXY_STATS_PASSWORD
 # Optional:
 #   RUSTFS_BIND_ADDR  host address the published ports bind to (default 127.0.0.1)
-#   RUSTFS_IMAGE      RustFS image (default is the 1.0.7 release image pinned by digest; a local build works too, see Dockerfile.local)
+#   RUSTFS_IMAGE      RustFS image (default is the 1.0.7 release image pinned by digest; an image built from upstream's repository works too)
 #   RUSTFS_PROJECT_NAME  compose project name, prefix of every container, volume and network
 #   RUSTFS_PROXY_PORT / RUSTFS_WRITER_PORT / HAPROXY_STATS_PORT  host ports (defaults 8090 / 8091 / 8405)
 
@@ -31,6 +31,12 @@ x-rustfs-distributed: &rustfs-distributed
   restart: unless-stopped
   security_opt:
     - no-new-privileges:true
+  # The container default soft limit is 1024. With it, RustFS logs "std fd cache disabled: RLIMIT_NOFILE soft
+  # limit too low" and opens a file for every read.
+  ulimits:
+    nofile:
+      soft: 65536
+      hard: 65536
   deploy:
     resources:
       limits:

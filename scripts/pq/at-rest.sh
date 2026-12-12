@@ -83,12 +83,12 @@ check_eq "marker anywhere else in the data directories (encrypted objects, .rust
 
 # Round trip, so a missing marker is not just a lost object.
 for n in big small; do
-  s3 haproxy:8443 s3api get-object --bucket "${ENC}" --key "${n}" "/work/out-enc-${n}" >/dev/null 2>&1
+  s3r haproxy:8443 s3api get-object --bucket "${ENC}" --key "${n}" "/work/out-enc-${n}" >/dev/null 2>&1
   check_eq "SSE-S3 ${n} reads back identical through the edge" "$(sha256_of "${WORK}/${n}.bin")" "$(sha256_of "${WORK}/out-enc-${n}" 2>/dev/null)"
-  s3 haproxy:8443 s3api get-object --bucket "${SSEC}" --key "${n}" --sse-customer-algorithm AES256 --sse-customer-key fileb:///work/ssec.key "/work/out-ssec-${n}" >/dev/null 2>&1
+  s3r haproxy:8443 s3api get-object --bucket "${SSEC}" --key "${n}" --sse-customer-algorithm AES256 --sse-customer-key fileb:///work/ssec.key "/work/out-ssec-${n}" >/dev/null 2>&1
   check_eq "SSE-C ${n} reads back identical through the edge" "$(sha256_of "${WORK}/${n}.bin")" "$(sha256_of "${WORK}/out-ssec-${n}" 2>/dev/null)"
 done
-if s3 haproxy:8443 s3api get-object --bucket "${SSEC}" --key small "/work/nokey" >/dev/null 2>&1; then
+if s3r haproxy:8443 s3api get-object --bucket "${SSEC}" --key small "/work/nokey" >/dev/null 2>&1; then
   fail "SSE-C object readable without the key"
 else
   pass "SSE-C object refused without the key"

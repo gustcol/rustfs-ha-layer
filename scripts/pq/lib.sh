@@ -161,25 +161,30 @@ s3() {
   printf '[default]\nregion = us-east-1\ns3 =\n  addressing_style = path\n  multipart_threshold = %s\n  multipart_chunksize = %s\n' \
     "${PQ_MULTIPART_THRESHOLD:-64MB}" "${PQ_MULTIPART_CHUNK:-8MB}" >"${cfg}"
   docker run --rm --network "${ENC_NET}" \
-    -v "${ENC_DIR}/secrets/root:/run/secrets:ro" -v "${ENC_DIR}/certs/ca:/ca:ro" -v "${cfg}:/aws-config:ro" \
+    -v "${ENC_DIR}/secrets/${PQ_CRED_DIR:-root}:/run/secrets:ro" -v "${ENC_DIR}/certs/ca:/ca:ro" -v "${cfg}:/aws-config:ro" \
     -v "${PQ_WORKDIR:-${PWD}}:/work" -w /work \
     -e AWS_CONFIG_FILE=/aws-config -e AWS_CA_BUNDLE=/ca/ca.crt -e AWS_EC2_METADATA_DISABLED=true \
     --entrypoint sh "${AWSCLI_IMAGE}" -c \
-    'AWS_ACCESS_KEY_ID="$(cat /run/secrets/root-access-key)" AWS_SECRET_ACCESS_KEY="$(cat /run/secrets/root-secret-key)" exec aws --endpoint-url "$0" "$@"' \
-    "${scheme}://${host}" "$@"
+    'AK="$(cat "/run/secrets/$1")"; SK="$(cat "/run/secrets/$2")"; ep="$3"; shift 3; AWS_ACCESS_KEY_ID="$AK" AWS_SECRET_ACCESS_KEY="$SK" exec aws --endpoint-url "$ep" "$@"' \
+    sh "${PQ_CRED_AK:-root-access-key}" "${PQ_CRED_SK:-root-secret-key}" "${scheme}://${host}" "$@"
   rc=$?
   rm -f "${cfg}"
   return ${rc}
 }
 
 # adminapi <host[:port]> <METHOD> <path-and-query> [curl args]: SigV4-signed request to the
-# RustFS admin API (service name s3, region us-east-1) with the root credentials.
+# RustFS admin API (service name s3, region us-east-1) with the root credentials. A request body
+# is read from stdin when curl is given --data-binary @-.
 adminapi() {
   local host="$1" method="$2" path="$3"
   shift 3
   case "${host}" in *:*) ;; *) host="${host}:9000" ;; esac
-  docker run --rm --network "${ENC_NET}" -v "${ENC_DIR}/secrets/root:/run/secrets:ro" -v "${ENC_DIR}/certs/ca:/ca:ro" \
+  docker run --rm -i --network "${ENC_NET}" -v "${ENC_DIR}/secrets/root:/run/secrets:ro" -v "${ENC_DIR}/certs/ca:/ca:ro" \
     "${TOOLS_IMAGE}" sh -c \
-    'curl -sS --cacert /ca/ca.crt --aws-sigv4 "aws:amz:us-east-1:s3" --user "$(cat /run/secrets/root-access-key):$(cat /run/secrets/root-secret-key)" -X "$1" "$2" "${@:3}"' \
+    'm=$1; u=$2; shift 2; curl -sS -w "\nHTTP %{http_code}\n" --cacert /ca/ca.crt --aws-sigv4 "aws:amz:us-east-1:s3" --user "$(cat /run/secrets/root-access-key):$(cat /run/secrets/root-secret-key)" -X "$m" "$u" "$@"' \
     sh "${method}" "${ENC_SCHEME:-https}://${host}${path}" "$@"
 }
+
+# s3r <host[:port]> <aws args...>: like s3, but with the read-only IAM user (./stack.sh reader-user).
+# Clients that only read use this; the replicas do not know the writer's root credential.
+s3r() { PQ_CRED_DIR=reader PQ_CRED_AK=access-key PQ_CRED_SK=secret-key s3 "$@"; }

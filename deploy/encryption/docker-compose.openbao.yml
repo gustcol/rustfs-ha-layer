@@ -7,6 +7,8 @@ services:
   openbao:
     image: "${OPENBAO_IMAGE:?run ./stack.sh init}"
     container_name: "${COMPOSE_PROJECT_NAME}-openbao"
+    security_opt:
+      - no-new-privileges:true
     hostname: openbao
     command: ["server", "-config=/openbao/config/openbao.hcl"]
     group_add:

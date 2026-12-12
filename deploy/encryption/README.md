@@ -80,7 +80,7 @@ In the read-only topology the proxy answers 405 to everything except GET, HEAD a
 | `RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true` | single-host test cluster only | HA layer notes |
 
 HAProxy directives (HAProxy configuration manual): `ssl-default-bind-curves`,
-`ssl-default-server-curves` (3.0 and later; the keyword does not exist in 2.6 and 2.8),
+`ssl-default-server-curves` (3.0 and later; the keyword does not exist in 2.6 and 2.8), `init-state fully-down` and `timeout check 3s` (as in the base configs; `init-state` needs 3.2),
 `ssl-default-bind-options ssl-min-ver`, `ssl-default-server-options ssl-min-ver`, server keywords
 `ssl verify required ca-file verifyhost sni`, and `.if streq(...)` / `.alert` conditional blocks.
 OpenBao: listener `tls_key_exchange_preferences`, raft storage, `seal "pkcs11"` (OpenBao
@@ -88,13 +88,18 @@ configuration docs). Compose: `profiles`, `group_add`, `deploy.resources.limits`
 
 ## Things that differ from the plain HA stacks
 
+0. **The read-only replica topology is experimental.** The base HA layer only supports read-only
+   replicas with a 1.0.4 replica image; 1.0.7 refuses a read-only data directory. This stack runs
+   1.0.7 replicas on a read-write mount instead (next item), which is not the supported design.
+   The distributed topology is the one without that caveat.
+
 1. **Replicas are not read-only at the filesystem level.** RustFS 1.0.7 writes a probe file into
    its data directories at startup and exits on a `:ro` mount (upstream issue #10260). The
    replicas therefore mount the shared volume read-write and are read-only by policy only:
    scanner and heal off, no published port, HAProxy 405 on writes. A process that reaches a replica
    directly can write. This is a limit of 1.0.7, not something this layer can fix.
-2. **Image pins.** RustFS `1.0.7` and HAProxy `3.0.30-alpine` by digest of the multi-arch index.
-   The alpine HAProxy image is built with OpenSSL 3.5, which is what makes the hybrid group work.
+2. **Image pins.** RustFS `1.0.7` and HAProxy `3.2.28-alpine` (the same pin as the base HA configs) by digest of
+   the multi-arch index. The alpine HAProxy image is built with OpenSSL 3.5, which is what makes the hybrid group work.
    The Debian image (`haproxy:3.0-bookworm`, OpenSSL 3.0.17) refuses the configuration. See
    `scripts/pq/haproxy-image-matrix.sh`; the config also stops with an `.alert` if the TLS
    library is older than OpenSSL 3.5.

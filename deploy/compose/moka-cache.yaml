@@ -1,4 +1,9 @@
 # Approach D: Read-Only Replicas + built-in object data cache (moka)
+#
+# EXPERIMENTAL, DOES NOT START WITH THE DEFAULT IMAGE. The object data cache only exists in 1.0.7, and 1.0.7
+# refuses a read-only data directory, so the replicas of this stack crash-loop on the ":ro" mount.
+# 1.0.4 starts read-only but has no such cache. The cache itself was tested (hits, no stale object after an
+# overwrite or delete), but on a read-write node, not on a read-only replica. See docs/REPLICA-CONSISTENCY.md.
 # Same as Approach B, with the RustFS 1.0.7 object data cache turned on for the replicas
 # (RUSTFS_OBJECT_DATA_CACHE_ENABLE=true). It keeps whole object bodies in process memory and
 # skips the erasure read, bitrot check and decode on a hit.
@@ -19,7 +24,7 @@
 #   RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY, HAPROXY_STATS_PASSWORD
 # Optional:
 #   RUSTFS_BIND_ADDR  host address the published ports bind to (default 127.0.0.1)
-#   RUSTFS_IMAGE      RustFS image (default is the 1.0.7 release image pinned by digest; a local build works too, see Dockerfile.local)
+#   RUSTFS_IMAGE      RustFS image (default is the 1.0.7 release image pinned by digest; an image built from upstream's repository works too)
 #   RUSTFS_PROJECT_NAME  compose project name, prefix of every container, volume and network
 #   RUSTFS_PROXY_PORT / RUSTFS_WRITER_PORT / HAPROXY_STATS_PORT  host ports (defaults 8090 / 8091 / 8405)
 #
@@ -46,6 +51,12 @@ x-rustfs-base: &rustfs-base
   restart: unless-stopped
   security_opt:
     - no-new-privileges:true
+  # The container default soft limit is 1024. With it, RustFS logs "std fd cache disabled: RLIMIT_NOFILE soft
+  # limit too low" and opens a file for every read.
+  ulimits:
+    nofile:
+      soft: 65536
+      hard: 65536
   deploy:
     resources:
       limits:
@@ -71,6 +82,9 @@ x-rustfs-replica-env: &rustfs-replica-env
   RUSTFS_HEAL_ENABLED: "false"
   # Object data cache (moka), replicas only. The old RUSTFS_OBJECT_CACHE_* names are ignored by 1.0.7.
   RUSTFS_OBJECT_DATA_CACHE_ENABLE: "true"
+  # Without this mode the cache is only filled from bodies that were already buffered, and a plain GET
+  # (streamed) never fills it: 0 hits in testing. With it, 4 of 5 repeated GETs were hits.
+  RUSTFS_OBJECT_DATA_CACHE_MODE: "fill_materialize_enabled"
   RUSTFS_OBJECT_DATA_CACHE_MAX_BYTES: "268435456"      # 256 MiB
   RUSTFS_OBJECT_DATA_CACHE_MAX_ENTRY_BYTES: "10485760" # 10 MiB
 

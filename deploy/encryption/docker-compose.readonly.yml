@@ -1,4 +1,4 @@
-# Encrypted HA stack, approach B: HAProxy + one writer + read-only replicas on one volume.
+# EXPERIMENTAL. Encrypted HA stack, approach B (see the replica note below): HAProxy + one writer + read-only replicas on one volume.
 # Overlay with docker-compose.openbao.yml when SSE is on (stack.sh does this).
 # Do not run this file by hand: stack.sh computes the ENC_* variables.
 #
@@ -56,6 +56,8 @@ services:
   haproxy:
     image: "${HAPROXY_IMAGE:?run ./stack.sh init}"
     container_name: "${COMPOSE_PROJECT_NAME}-haproxy"
+    security_opt:
+      - no-new-privileges:true
     group_add:
       - "${CERT_GID:-0}"
     ports:
@@ -87,6 +89,8 @@ services:
   writer:
     <<: *rustfs-base
     container_name: "${COMPOSE_PROJECT_NAME}-writer"
+    security_opt:
+      - no-new-privileges:true
     hostname: writer
     environment:
       <<: *rustfs-env
@@ -108,12 +112,14 @@ services:
   replica0:
     <<: *rustfs-base
     container_name: "${COMPOSE_PROJECT_NAME}-replica0"
+    security_opt:
+      - no-new-privileges:true
     hostname: replica0
     environment: *rustfs-replica-env
     volumes:
       - shared-data:/data
       - ./certs/replica0:/tls:ro
-      - ./secrets/root:/run/secrets:ro
+      - ./secrets/root-replica:/run/secrets:ro
       - ./secrets/${ENC_SUFFIX}/kms-reader:/run/kms:ro
     depends_on:
       writer:
@@ -127,12 +133,14 @@ services:
   replica1:
     <<: *rustfs-base
     container_name: "${COMPOSE_PROJECT_NAME}-replica1"
+    security_opt:
+      - no-new-privileges:true
     hostname: replica1
     environment: *rustfs-replica-env
     volumes:
       - shared-data:/data
       - ./certs/replica1:/tls:ro
-      - ./secrets/root:/run/secrets:ro
+      - ./secrets/root-replica:/run/secrets:ro
       - ./secrets/${ENC_SUFFIX}/kms-reader:/run/kms:ro
     depends_on:
       writer:
@@ -146,12 +154,14 @@ services:
   replica2:
     <<: *rustfs-base
     container_name: "${COMPOSE_PROJECT_NAME}-replica2"
+    security_opt:
+      - no-new-privileges:true
     hostname: replica2
     environment: *rustfs-replica-env
     volumes:
       - shared-data:/data
       - ./certs/replica2:/tls:ro
-      - ./secrets/root:/run/secrets:ro
+      - ./secrets/root-replica:/run/secrets:ro
       - ./secrets/${ENC_SUFFIX}/kms-reader:/run/kms:ro
     depends_on:
       writer:
@@ -165,12 +175,14 @@ services:
   replica3:
     <<: *rustfs-base
     container_name: "${COMPOSE_PROJECT_NAME}-replica3"
+    security_opt:
+      - no-new-privileges:true
     hostname: replica3
     environment: *rustfs-replica-env
     volumes:
       - shared-data:/data
       - ./certs/replica3:/tls:ro
-      - ./secrets/root:/run/secrets:ro
+      - ./secrets/root-replica:/run/secrets:ro
       - ./secrets/${ENC_SUFFIX}/kms-reader:/run/kms:ro
     depends_on:
       writer:

@@ -8,7 +8,12 @@
 #   RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY, HAPROXY_STATS_PASSWORD
 # Optional:
 #   RUSTFS_BIND_ADDR  host address the published ports bind to (default 127.0.0.1)
-#   RUSTFS_IMAGE      RustFS image (default is the 1.0.7 release image pinned by digest; a local build works too, see Dockerfile.local)
+#   RUSTFS_IMAGE      RustFS image for the writer and the replicas. Default is the 1.0.4 release image pinned by
+#                     digest: 1.0.7 refuses to start on a read-only data directory (upstream issue
+#                     rustfs/rustfs#10260, 1.0.5 and 1.0.6 not tested), 1.0.4 does not.
+#   RUSTFS_WRITER_IMAGE  image for the writer only. Set it to the 1.0.7 image
+#                     (rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c)
+#                     to run a 1.0.7 writer with 1.0.4 replicas (tested, see docs/REPLICA-CONSISTENCY.md).
 #   RUSTFS_PROJECT_NAME  compose project name, prefix of every container, volume and network
 #   RUSTFS_PROXY_PORT / RUSTFS_WRITER_PORT / HAPROXY_STATS_PORT  host ports (defaults 8090 / 8091 / 8405)
 #
@@ -30,11 +35,17 @@ x-rustfs-env: &rustfs-env
   RUSTFS_OBS_LOGGER_LEVEL: "error"
 
 x-rustfs-base: &rustfs-base
-  image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+  image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2}
   environment: *rustfs-env
   restart: unless-stopped
   security_opt:
     - no-new-privileges:true
+  # The container default soft limit is 1024. With it, RustFS logs "std fd cache disabled: RLIMIT_NOFILE soft
+  # limit too low" and opens a file for every read.
+  ulimits:
+    nofile:
+      soft: 65536
+      hard: 65536
   deploy:
     resources:
       limits:
@@ -95,6 +106,7 @@ services:
   # Writer node: used only for uploading data and for any write. Never put it behind the read proxy.
   writer:
     <<: *rustfs-base
+    image: ${RUSTFS_WRITER_IMAGE:-${RUSTFS_IMAGE:-rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2}}
     hostname: writer
     ports:
       - "${RUSTFS_BIND_ADDR:-127.0.0.1}:${RUSTFS_WRITER_PORT:-8091}:9000"

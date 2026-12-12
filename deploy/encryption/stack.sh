@@ -6,6 +6,7 @@
 #   ./stack.sh stop | down | ps | logs [service]
 #   ./stack.sh mode readonly|distributed classical|hybrid|strict   recreate only HAProxy with that TLS mode
 #   ./stack.sh env                       print endpoints and the client options for the current switches
+#   ./stack.sh reader-user                create a read-only IAM user (secrets/reader/) for clients of the replicas
 #   ./stack.sh bucket <name>             create a bucket and, for ENC_SSE=sse-s3, enable default encryption
 #
 # The three switches (environment variables, or edit .env):
@@ -44,14 +45,20 @@ cmd_init() {
     )
     chmod 600 .env
   fi
-  mkdir -p secrets/root secrets/ro secrets/dist
+  mkdir -p secrets/root secrets/root-replica secrets/ro secrets/dist
   if [ ! -f secrets/root/root-access-key ]; then
     printf 'rfs%s' "$(rand_hex 8)" >secrets/root/root-access-key
     rand_hex 24 | tr -d '\n' >secrets/root/root-secret-key
   fi
+  # Replicas get their own random root credential, different from the writer's and given to
+  # nobody: clients use the writer's credentials or a read-only IAM user, never a replica's.
+  if [ ! -f secrets/root-replica/root-access-key ]; then
+    printf 'rep%s' "$(rand_hex 8)" >secrets/root-replica/root-access-key
+    rand_hex 24 | tr -d '\n' >secrets/root-replica/root-secret-key
+  fi
   chmod 700 secrets
-  chmod 750 secrets/root secrets/ro secrets/dist
-  chmod 640 secrets/root/*
+  chmod 750 secrets/root secrets/root-replica secrets/ro secrets/dist
+  chmod 640 secrets/root/* secrets/root-replica/*
   echo "init done (.env and secrets/ are gitignored; nothing printed)"
 }
 
@@ -117,6 +124,7 @@ cmd_up() {
   else
     COMPOSE_PROFILES="" dc up -d --wait
   fi
+  cmd_reader_user >/dev/null
   echo "stack ${COMPOSE_PROJECT_NAME} is up: scheme=${ENC_SCHEME} tls_mode=${ENC_TLS_MODE} sse=${ENC_SSE}"
 }
 
@@ -168,7 +176,36 @@ cmd_bucket() {
   fi
 }
 
+# Create a read-only IAM user on the writer. The IAM store lives on the shared volume, so the
+# replicas pick the user up on their next IAM reload (up to about two minutes). Clients that
+# only read use this user; the replicas have no credential the clients know.
+cmd_reader_user() {
+  load ""
+  # shellcheck source=/dev/null
+  . "${HERE}/../../scripts/pq/lib.sh"
+  load_env
+  ENC_NET="${COMPOSE_PROJECT_NAME}_default"
+  mkdir -p secrets/reader
+  if [ ! -f secrets/reader/access-key ]; then
+    printf 'rdr%s' "$(rand_hex 8)" >secrets/reader/access-key
+    rand_hex 24 | tr -d '\n' >secrets/reader/secret-key
+    chmod 750 secrets/reader
+    chmod 640 secrets/reader/*
+  fi
+  local w="writer" ak
+  [ "${TOPOLOGY}" = readonly ] || w="node0"
+  ak="$(cat secrets/reader/access-key)"
+  adminapi "${w}" PUT /rustfs/admin/v3/add-canned-policy?name=pq-readonly --data-binary @- >/dev/null <<'JSON'
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:ListBucket","s3:GetBucketLocation"],"Resource":["arn:aws:s3:::*"]}]}
+JSON
+  printf '{"secretKey":"%s","status":"enabled"}' "$(cat secrets/reader/secret-key)" \
+    | adminapi "${w}" PUT "/rustfs/admin/v3/add-user?accessKey=${ak}" --data-binary @- >/dev/null
+  adminapi "${w}" PUT "/rustfs/admin/v3/set-user-or-group-policy?policyName=pq-readonly&userOrGroup=${ak}&isGroup=false" >/dev/null
+  echo "read-only user created (credentials in secrets/reader/, nothing printed)"
+}
+
 case "${1:-}" in
+  reader-user) cmd_reader_user ;;
   init) cmd_init ;;
   up) cmd_up "${2:-}" ;;
   stop) load "${2:-}"; dc stop ;;

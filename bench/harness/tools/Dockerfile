@@ -8,8 +8,12 @@ RUN CGO_ENABLED=0 GOBIN=/out go install github.com/minio/warp@${WARP_VERSION} \
  && go version >> /out/warp.buildinfo
 
 FROM alpine:3.23
+SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 ARG OHA_VERSION=v1.17.0
 ARG OHA_SHA256=85c6eb98066b8c8bd513b2dd96fafd8f9863249ea653606bae1ca2e3a75c43d2
+# Alpine packages are not version-pinned: the base image tag (alpine:3.23) fixes the package
+# index, and the resulting image ID is recorded in every run manifest.
+# hadolint ignore=DL3018
 RUN apk add --no-cache ca-certificates zstd curl openssl \
  && curl -fsSL -o /usr/local/bin/oha "https://github.com/hatoo/oha/releases/download/${OHA_VERSION}/oha-linux-amd64" \
  && echo "${OHA_SHA256}  /usr/local/bin/oha" | sha256sum -c - \

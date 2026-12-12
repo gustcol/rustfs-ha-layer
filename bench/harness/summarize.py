@@ -22,7 +22,10 @@ PCTS = [("p50", 50.0), ("p90", 90.0), ("p99", 99.0), ("p999", 99.9)]
 
 
 def read_env(path: str) -> dict[str, str]:
+    """Read key=value lines. Files written by older versions used the .env suffix."""
     out: dict[str, str] = {}
+    if not os.path.exists(path) and path.endswith(".txt"):
+        path = path[:-4] + ".env"
     try:
         with open(path, encoding="utf-8") as fh:
             for line in fh:
@@ -215,7 +218,7 @@ def _loads(meta: dict[str, str]) -> list[float]:
 
 
 def summarize_cell(cell_dir: str) -> int:
-    meta = read_env(os.path.join(cell_dir, "meta.env"))
+    meta = read_env(os.path.join(cell_dir, "meta.txt"))
     result: dict[str, Any]
     if meta.get("workload") == "http1":
         result = summarize_oha(cell_dir)
@@ -296,7 +299,7 @@ def fmt(x: float | None, digits: int = 1) -> str:
 def summarize_run(run_dir: str) -> int:
     rng = random.Random(1)
     cells = load_cells(run_dir)
-    run_env0 = read_env(os.path.join(run_dir, "run.env"))
+    run_env0 = read_env(os.path.join(run_dir, "run.txt"))
     heavy = HEAVY_LOAD_FRACTION * float(run_env0.get("host_cpus", "128"))
     ordered = sorted(cells, key=lambda c: float(c["meta"].get("pre_epoch", "0") or 0))
     host_load = {}
@@ -366,7 +369,7 @@ def summarize_run(run_dir: str) -> int:
             plateau.append({"workload": wl, "size": size, "from_c": cs[-2], "to_c": cs[-1],
                             "gain_pct": 100 * (b / a - 1)})
 
-    run_env = read_env(os.path.join(run_dir, "run.env"))
+    run_env = read_env(os.path.join(run_dir, "run.txt"))
     out = {"run": run_env, "host_load": host_load, "cases": agg, "concurrency_scaling": plateau,
            "reps": [{"cell": c["meta"].get("workload"), "size": c["meta"].get("size"),
                      "concurrency": c["meta"].get("concurrency"), "rep": c["meta"].get("rep"),

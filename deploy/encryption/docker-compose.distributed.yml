@@ -47,6 +47,8 @@ services:
   haproxy:
     image: "${HAPROXY_IMAGE:?run ./stack.sh init}"
     container_name: "${COMPOSE_PROJECT_NAME}-haproxy"
+    security_opt:
+      - no-new-privileges:true
     group_add:
       - "${CERT_GID:-0}"
     ports:
@@ -78,6 +80,8 @@ services:
   node0:
     <<: *rustfs-base
     container_name: "${COMPOSE_PROJECT_NAME}-node0"
+    security_opt:
+      - no-new-privileges:true
     hostname: node0
     environment: *rustfs-env
     volumes:
@@ -94,6 +98,8 @@ services:
   node1:
     <<: *rustfs-base
     container_name: "${COMPOSE_PROJECT_NAME}-node1"
+    security_opt:
+      - no-new-privileges:true
     hostname: node1
     environment: *rustfs-env
     volumes:
@@ -110,6 +116,8 @@ services:
   node2:
     <<: *rustfs-base
     container_name: "${COMPOSE_PROJECT_NAME}-node2"
+    security_opt:
+      - no-new-privileges:true
     hostname: node2
     environment: *rustfs-env
     volumes:
@@ -126,6 +134,8 @@ services:
   node3:
     <<: *rustfs-base
     container_name: "${COMPOSE_PROJECT_NAME}-node3"
+    security_opt:
+      - no-new-privileges:true
     hostname: node3
     environment: *rustfs-env
     volumes:

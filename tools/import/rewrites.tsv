@@ -41,21 +41,8 @@ deploy/observability/README.md	lit	../../../	../../
 
 # 4. Links to upstream files that this repository does not carry.
 docs/PBS-INTEGRATION.md	lit	](../deploy/build/rustfs.run.md)	](https://github.com/rustfs/rustfs/blob/1.0.7/deploy/build/rustfs.run.md)
-docs/REPLICA-CONSISTENCY.md	lit	(`.docker/compose/benchmark-results/alpha83/`)	(kept on the historical branch, see [HISTORY.md](HISTORY.md))
 
-# 5. Porting notes: drop the parts about upstream files this repository never carries.
-docs/PORTING-1.0.7.md	dropsec	Upstream files not carried
-docs/PORTING-1.0.7.md	dropsec	Upstream-only material that needs a decision before publication (not removed)
-docs/PORTING-1.0.7.md	dropline	^\| Root `README\.md`, `\.gitignore` additions \|
-docs/PORTING-1.0.7.md	lit	 (worktree `rustfs-ha-improve`)
-docs/PORTING-1.0.7.md	lit	 (worktree `rustfs-ha-harden`)
-docs/PORTING-1.0.7.md	lit	cd .docker/compose	cd deploy/compose
-docs/PORTING-1.0.7.md	lit	./benchmark.sh	../../scripts/bench/benchmark.sh
-
-# 6. Example addresses: use the documentation range (RFC 5737) instead of a private one.
-deploy/encryption/gen-certs.sh	lit	IP:10.0.0.5	IP:192.0.2.5
-
-# 7. Backend TLS verification in the Traefik ServersTransport (upstream ships it disabled, with a
+# 5. Backend TLS verification in the Traefik ServersTransport (upstream ships it disabled, with a
 #    client certificate secret name that nothing creates and an SNI name that is not in the
 #    server certificate). Deviation from upstream, recorded in NOTICE and CHANGELOG.md.
 helm/rustfs-ha/templates/cert-manager-mtls/servers-transport.yaml	lit	  rootCAs:\n    - secret: {{ include "rustfs.fullname" . }}-root-ca-secret	  # ca.crt of the server TLS secret is the CA that issued the server certificate,\n  # with the chart's own CA and with mtls.existingIssuerRef alike.\n  rootCAs:\n    - secret: {{ include "rustfs.fullname" . }}-server-tls

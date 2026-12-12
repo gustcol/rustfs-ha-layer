@@ -54,8 +54,13 @@ image:
     repository: rustfs/rustfs
     # This sets the pull policy for images.
     pullPolicy: IfNotPresent
-    # Overrides the image tag whose default is the chart appVersion.
-    tag: ""
+    # Overrides the image tag whose default is the chart appVersion. Upstream's chart at tag 1.0.7 still has
+    # appVersion "1.0.4", so an empty tag would deploy the 1.0.4 image. This layer pins the 1.0.7 image
+    # explicitly, with its digest (a tag may carry a digest: "<tag>@sha256:<digest>").
+    # Read-only standalone replicas (mode.standalone.readOnly) need a release that starts on a read-only data
+    # directory: use rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2
+    # for them, see docs/REPLICA-CONSISTENCY.md.
+    tag: "1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c"
   initImage: # This sets the init container image repository and tag.
     repository: busybox
     pullPolicy: IfNotPresent
@@ -88,7 +93,8 @@ mode:
     #     --set mode.distributed.enabled=false --set replicaCount=1 \
     #     --set storageclass.name=<rwx-class> --set storageclass.dataAccessMode=ReadWriteMany
     # WARNING: RustFS 1.0.7 refuses to start on a read-only data directory (it writes a probe file
-    # at startup), so this mode does not work with 1.0.7 images. See PORTING-NOTES.md.
+    # at startup), so this mode does not work with the 1.0.7 image. 1.0.4 starts read-only; set image.rustfs.tag
+    # to the 1.0.4 image for the replicas (see the comment at image.rustfs.tag). Not run on a cluster.
     readOnly: false
     strategy:
       type: RollingUpdate
