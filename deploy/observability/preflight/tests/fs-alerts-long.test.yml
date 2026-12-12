@@ -1,0 +1,82 @@
+# Unit tests for the two alerts that look at long windows (14 and 7 days): ../fs-alerts.yml.
+# Run: tests/run.sh
+#
+# promtool limits a query in a unit test to 10000 samples, so these series are five minutes apart and the
+# rules are evaluated every five minutes; the two day-long baselines then fit. Series carry the same
+# labels as in fs-alerts.test.yml.
+
+rule_files:
+  - ../fs-alerts.yml
+
+evaluation_interval: 5m
+
+tests:
+  # ---------------------------------------------------------------------------
+  # The preflight runs daily in practice; here the series just hold the value of the last run.
+  - name: RustFSFsyncLatencyDegraded
+    interval: 5m
+    input_series:
+      # path a: 1.2 ms for 15 days, then 6 ms
+      - series: 'rustfs_preflight_fsync_seconds{path="/srv/a", role="data", kind="file", percentile="0.5", job="node", instance="h1:9100"}'
+        values: '0.0012x4320 0.006x80'
+      # path b: always 1.2 ms
+      - series: 'rustfs_preflight_fsync_seconds{path="/srv/b", role="data", kind="file", percentile="0.5", job="node", instance="h1:9100"}'
+        values: '0.0012x4400'
+    alert_rule_test:
+      - eval_time: 14d
+        alertname: RustFSFsyncLatencyDegraded
+        exp_alerts: []
+      - eval_time: 15d2h
+        alertname: RustFSFsyncLatencyDegraded
+        exp_alerts:
+          - exp_labels: {alertname: RustFSFsyncLatencyDegraded, path: /srv/a, role: data, kind: file, percentile: "0.5", job: node, instance: "h1:9100", severity: warning, component: rustfs-preflight}
+            exp_annotations:
+              description: "The median file fsync measured by the preflight is more than three times the average of the previous runs. Look for a failing device, a full write cache, a RAID rebuild or a changed mount option. The value changes only when the preflight runs."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "Median fsync on /srv/a (h1:9100) is 6ms, over 3 times its own 14 day average"
+
+  # tripled, but still below the 2 ms floor
+  - name: RustFSFsyncLatencyDegraded below the floor
+    interval: 5m
+    input_series:
+      - series: 'rustfs_preflight_fsync_seconds{path="/srv/c", role="data", kind="file", percentile="0.5", job="node", instance="h1:9100"}'
+        values: '0.0001x4320 0.0004x80'
+    alert_rule_test:
+      - eval_time: 15d2h
+        alertname: RustFSFsyncLatencyDegraded
+        exp_alerts: []
+
+  # ---------------------------------------------------------------------------
+  # Counters for one flush per second. Disk sda: 1 ms per flush for seven days, then 10 ms.
+  # Disk sdb: always 1 ms. Disk sdc: tripled like sda, but no RustFS path lives on it, so it stays quiet.
+  - name: RustFSDeviceFlushLatencyDegraded
+    interval: 5m
+    input_series:
+      - series: 'rustfs_preflight_block_device_info{path="/srv/a", role="data", device="sda", job="node", instance="h1:9100"}'
+        values: '1x2100'
+      - series: 'rustfs_preflight_block_device_info{path="/srv/b", role="data", device="sdb", job="node", instance="h1:9100"}'
+        values: '1x2100'
+      - series: 'node_disk_flush_requests_total{device="sda", job="node", instance="h1:9100"}'
+        values: '0+300x2100'
+      - series: 'node_disk_flush_requests_time_seconds_total{device="sda", job="node", instance="h1:9100"}'
+        values: '0+0.3x2015 604.8+3x85'
+      - series: 'node_disk_flush_requests_total{device="sdb", job="node", instance="h1:9100"}'
+        values: '0+300x2100'
+      - series: 'node_disk_flush_requests_time_seconds_total{device="sdb", job="node", instance="h1:9100"}'
+        values: '0+0.3x2100'
+      - series: 'node_disk_flush_requests_total{device="sdc", job="node", instance="h1:9100"}'
+        values: '0+300x2100'
+      - series: 'node_disk_flush_requests_time_seconds_total{device="sdc", job="node", instance="h1:9100"}'
+        values: '0+0.3x2015 604.8+3x85'
+    alert_rule_test:
+      - eval_time: 7d
+        alertname: RustFSDeviceFlushLatencyDegraded
+        exp_alerts: []
+      - eval_time: 7d2h
+        alertname: RustFSDeviceFlushLatencyDegraded
+        exp_alerts:
+          - exp_labels: {alertname: RustFSDeviceFlushLatencyDegraded, device: sda, job: node, instance: "h1:9100", severity: warning, component: rustfs-preflight}
+            exp_annotations:
+              description: "Mean latency of flush requests (what fsync waits for) rose well above the disk's own baseline. Check device health and other load on the disk."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "Flush latency of sda on h1:9100 is 10ms, over 3 times its 7 day average"

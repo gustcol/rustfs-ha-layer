@@ -1,0 +1,293 @@
+# Real scrape of node_exporter (collectors: filesystem, diskstats, timex, zfs, textfile) on Linux 6.8, reduced to the metric families
+# used by ../../fs-alerts.yml. Host names, pool names, devices and paths are replaced by generic ones.
+# HELP node_disk_flush_requests_time_seconds_total This is the total number of seconds spent by all flush requests.
+# TYPE node_disk_flush_requests_time_seconds_total counter
+node_disk_flush_requests_time_seconds_total{device="nvme0n1"} 1.429628597e+06
+node_disk_flush_requests_time_seconds_total{device="nvme9n1"} 26580.805
+node_disk_flush_requests_time_seconds_total{device="sda"} 1359.954
+node_disk_flush_requests_time_seconds_total{device="sdb"} 1119.721
+# HELP node_disk_flush_requests_total The total number of flush requests completed successfully
+# TYPE node_disk_flush_requests_total counter
+node_disk_flush_requests_total{device="nvme0n1"} 1.955280844e+09
+node_disk_flush_requests_total{device="nvme9n1"} 1.849619e+07
+node_disk_flush_requests_total{device="sda"} 24226
+node_disk_flush_requests_total{device="sdb"} 24226
+# HELP node_exporter_build_info A metric with a constant '1' value labeled by version, revision, branch, goversion from which node_exporter was built, and the goos and goarch for the build.
+# TYPE node_exporter_build_info gauge
+node_exporter_build_info{branch="HEAD",goarch="amd64",goos="linux",goversion="go1.23.7",revision="f2ec547b49af53815038a50265aa2adcd1275959",tags="unknown",version="1.9.1"} 1
+# HELP node_filesystem_avail_bytes Filesystem space available to non-root users in bytes.
+# TYPE node_filesystem_avail_bytes gauge
+node_filesystem_avail_bytes{device="/dev/nvme0n1p2",device_error="",fstype="ext4",mountpoint="/"} 3.264752607232e+12
+node_filesystem_avail_bytes{device="bulk",device_error="",fstype="zfs",mountpoint="/bulk"} 3.1666086084608e+13
+node_filesystem_avail_bytes{device="tank",device_error="",fstype="zfs",mountpoint="/tank"} 4.9565386801152e+13
+node_filesystem_avail_bytes{device="tank/backup",device_error="",fstype="zfs",mountpoint="/tank/backup"} 4.9565386801152e+13
+node_filesystem_avail_bytes{device="tank/data",device_error="",fstype="zfs",mountpoint="/tank/data"} 4.9565386801152e+13
+node_filesystem_avail_bytes{device="tmpfs",device_error="",fstype="tmpfs",mountpoint="/dev/shm"} 2.67971784704e+11
+# HELP node_filesystem_device_error Whether an error occurred while getting statistics for the given device.
+# TYPE node_filesystem_device_error gauge
+node_filesystem_device_error{device="/dev/nvme0n1p2",device_error="",fstype="ext4",mountpoint="/"} 0
+node_filesystem_device_error{device="bulk",device_error="",fstype="zfs",mountpoint="/bulk"} 0
+node_filesystem_device_error{device="tank",device_error="",fstype="zfs",mountpoint="/tank"} 0
+node_filesystem_device_error{device="tank/backup",device_error="",fstype="zfs",mountpoint="/tank/backup"} 0
+node_filesystem_device_error{device="tank/data",device_error="",fstype="zfs",mountpoint="/tank/data"} 0
+node_filesystem_device_error{device="tmpfs",device_error="",fstype="tmpfs",mountpoint="/dev/shm"} 0
+# HELP node_filesystem_files Filesystem total file nodes.
+# TYPE node_filesystem_files gauge
+node_filesystem_files{device="/dev/nvme0n1p2",device_error="",fstype="ext4",mountpoint="/"} 2.441216e+08
+node_filesystem_files{device="bulk",device_error="",fstype="zfs",mountpoint="/bulk"} 6.1851163886e+10
+node_filesystem_files{device="tank",device_error="",fstype="zfs",mountpoint="/tank"} 9.6817840163e+10
+node_filesystem_files{device="tank/backup",device_error="",fstype="zfs",mountpoint="/tank/backup"} 9.6807398183e+10
+node_filesystem_files{device="tank/data",device_error="",fstype="zfs",mountpoint="/tank/data"} 9.6807396247e+10
+node_filesystem_files{device="tmpfs",device_error="",fstype="tmpfs",mountpoint="/dev/shm"} 6.5423358e+07
+# HELP node_filesystem_files_free Filesystem total free file nodes.
+# TYPE node_filesystem_files_free gauge
+node_filesystem_files_free{device="/dev/nvme0n1p2",device_error="",fstype="ext4",mountpoint="/"} 2.39604315e+08
+node_filesystem_files_free{device="bulk",device_error="",fstype="zfs",mountpoint="/bulk"} 6.1847824751e+10
+node_filesystem_files_free{device="tank",device_error="",fstype="zfs",mountpoint="/tank"} 9.680739624e+10
+node_filesystem_files_free{device="tank/backup",device_error="",fstype="zfs",mountpoint="/tank/backup"} 9.680739624e+10
+node_filesystem_files_free{device="tank/data",device_error="",fstype="zfs",mountpoint="/tank/data"} 9.680739624e+10
+node_filesystem_files_free{device="tmpfs",device_error="",fstype="tmpfs",mountpoint="/dev/shm"} 6.5423326e+07
+# HELP node_filesystem_free_bytes Filesystem free space in bytes.
+# TYPE node_filesystem_free_bytes gauge
+node_filesystem_free_bytes{device="/dev/nvme0n1p2",device_error="",fstype="ext4",mountpoint="/"} 3.464752226304e+12
+node_filesystem_free_bytes{device="bulk",device_error="",fstype="zfs",mountpoint="/bulk"} 3.1666086084608e+13
+node_filesystem_free_bytes{device="tank",device_error="",fstype="zfs",mountpoint="/tank"} 4.9565386801152e+13
+node_filesystem_free_bytes{device="tank/backup",device_error="",fstype="zfs",mountpoint="/tank/backup"} 4.9565386801152e+13
+node_filesystem_free_bytes{device="tank/data",device_error="",fstype="zfs",mountpoint="/tank/data"} 4.9565386801152e+13
+node_filesystem_free_bytes{device="tmpfs",device_error="",fstype="tmpfs",mountpoint="/dev/shm"} 2.67971784704e+11
+# HELP node_filesystem_readonly Filesystem read-only status.
+# TYPE node_filesystem_readonly gauge
+node_filesystem_readonly{device="/dev/nvme0n1p2",device_error="",fstype="ext4",mountpoint="/"} 0
+node_filesystem_readonly{device="bulk",device_error="",fstype="zfs",mountpoint="/bulk"} 0
+node_filesystem_readonly{device="tank",device_error="",fstype="zfs",mountpoint="/tank"} 0
+node_filesystem_readonly{device="tank/backup",device_error="",fstype="zfs",mountpoint="/tank/backup"} 0
+node_filesystem_readonly{device="tank/data",device_error="",fstype="zfs",mountpoint="/tank/data"} 0
+node_filesystem_readonly{device="tmpfs",device_error="",fstype="tmpfs",mountpoint="/dev/shm"} 0
+# HELP node_filesystem_size_bytes Filesystem size in bytes.
+# TYPE node_filesystem_size_bytes gauge
+node_filesystem_size_bytes{device="/dev/nvme0n1p2",device_error="",fstype="ext4",mountpoint="/"} 3.935709487104e+12
+node_filesystem_size_bytes{device="bulk",device_error="",fstype="zfs",mountpoint="/bulk"} 3.1831612194816e+13
+node_filesystem_size_bytes{device="tank",device_error="",fstype="zfs",mountpoint="/tank"} 9.5564610011136e+13
+node_filesystem_size_bytes{device="tank/backup",device_error="",fstype="zfs",mountpoint="/tank/backup"} 4.966944997376e+13
+node_filesystem_size_bytes{device="tank/data",device_error="",fstype="zfs",mountpoint="/tank/data"} 4.9565386932224e+13
+node_filesystem_size_bytes{device="tmpfs",device_error="",fstype="tmpfs",mountpoint="/dev/shm"} 2.67974074368e+11
+# HELP node_textfile_mtime_seconds Unixtime mtime of textfiles successfully read.
+# TYPE node_textfile_mtime_seconds gauge
+node_textfile_mtime_seconds{file="/textfile/preflight.prom"} 1.797106605e+09
+# HELP node_textfile_scrape_error 1 if there was an error opening or reading a file, 0 otherwise
+# TYPE node_textfile_scrape_error gauge
+node_textfile_scrape_error 0
+# HELP node_timex_offset_seconds Time offset in between local system and reference clock.
+# TYPE node_timex_offset_seconds gauge
+node_timex_offset_seconds 1.257e-05
+# HELP node_timex_sync_status Is clock synchronized to a reliable server (1 = yes, 0 = no).
+# TYPE node_timex_sync_status gauge
+node_timex_sync_status 1
+# HELP node_zfs_zpool_state kstat.zfs.misc.state
+# TYPE node_zfs_zpool_state gauge
+node_zfs_zpool_state{state="degraded",zpool="bulk"} 0
+node_zfs_zpool_state{state="degraded",zpool="tank"} 0
+node_zfs_zpool_state{state="faulted",zpool="bulk"} 0
+node_zfs_zpool_state{state="faulted",zpool="tank"} 0
+node_zfs_zpool_state{state="offline",zpool="bulk"} 0
+node_zfs_zpool_state{state="offline",zpool="tank"} 0
+node_zfs_zpool_state{state="online",zpool="bulk"} 1
+node_zfs_zpool_state{state="online",zpool="tank"} 1
+node_zfs_zpool_state{state="removed",zpool="bulk"} 0
+node_zfs_zpool_state{state="removed",zpool="tank"} 0
+node_zfs_zpool_state{state="suspended",zpool="bulk"} 0
+node_zfs_zpool_state{state="suspended",zpool="tank"} 0
+node_zfs_zpool_state{state="unavail",zpool="bulk"} 0
+node_zfs_zpool_state{state="unavail",zpool="tank"} 0
+# HELP rustfs_preflight_block_device_info 1 per whole disk behind a checked path
+# TYPE rustfs_preflight_block_device_info gauge
+rustfs_preflight_block_device_info{device="nvme0n1",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 1
+rustfs_preflight_block_device_info{device="nvme0n1",path="/srv/rustfs-test/ext4/data",role="data"} 1
+# HELP rustfs_preflight_check_skipped 1 when a check could not run (missing tool, privilege or image).
+# TYPE rustfs_preflight_check_skipped gauge
+rustfs_preflight_check_skipped{check="DUR-FLUSH",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 1
+rustfs_preflight_check_skipped{check="DUR-WCACHE",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 1
+rustfs_preflight_check_skipped{check="DUR-WCACHE",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 1
+rustfs_preflight_check_skipped{check="DUR-WCACHE-STATE",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 1
+rustfs_preflight_check_skipped{check="DUR-WCACHE-STATE",path="/srv/rustfs-test/ext4/data",role="data"} 1
+# HELP rustfs_preflight_check_status Result of one preflight check: 0 pass, 1 warn, 2 fail. Skipped checks are not listed.
+# TYPE rustfs_preflight_check_status gauge
+rustfs_preflight_check_status{check="ACC-INODES",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-INODES",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="ACC-INODES",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-INODES",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-MOUNTFLAGS",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-MOUNTFLAGS",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="ACC-MOUNTFLAGS",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-MOUNTFLAGS",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-NESTED-MOUNT",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-NESTED-MOUNT",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-NESTED-MOUNT",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-OWNER",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-OWNER",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-OWNER",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-SPACE",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-SPACE",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="ACC-SPACE",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-SPACE",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-WRITE",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-WRITE",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="ACC-WRITE",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="ACC-WRITE",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="DEV-SHARED",path="/srv/rustfs-test/ext4/data /tank/rustfs-test/zfs-nvme/data /dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-FLUSH",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="DUR-FLUSH",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-FLUSH",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-FSTYPE",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 2
+rustfs_preflight_check_status{check="DUR-FSTYPE",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="DUR-FSTYPE",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-FSTYPE",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-FSYNC-DIR",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-FSYNC-DIR",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="DUR-FSYNC-DIR",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-FSYNC-DIR",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-FSYNC-FILE",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-FSYNC-FILE",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="DUR-FSYNC-FILE",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-FSYNC-FILE",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-MOUNTOPTS",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-MOUNTOPTS",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="DUR-MOUNTOPTS",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-MOUNTOPTS",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-WCACHE",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="DUR-WCACHE",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="DUR-ZFSSYNC",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="NAME-CASE",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="NAME-CASE",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="NAME-CASE",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="NAME-CASE",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="NAME-MAXLEN",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="NAME-MAXLEN",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="NAME-MAXLEN",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="NAME-MAXLEN",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="NAME-UNICODE",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="NAME-UNICODE",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="NAME-UNICODE",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="NAME-UNICODE",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="TS-GRANULARITY",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="TS-GRANULARITY",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="TS-GRANULARITY",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="TS-GRANULARITY",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="TS-INODE-REUSE",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_check_status{check="TS-INODE-REUSE",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="TS-INODE-REUSE",path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_check_status{check="TS-INODE-REUSE",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+rustfs_preflight_check_status{check="XATTR-BASIC",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="XATTR-MANY",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_check_status{check="XATTR-SIZE",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+# HELP rustfs_preflight_dsync_write_seconds mean latency of a synchronous (O_DSYNC) 4 KiB write
+# TYPE rustfs_preflight_dsync_write_seconds gauge
+rustfs_preflight_dsync_write_seconds{path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0.0013333
+rustfs_preflight_dsync_write_seconds{path="/srv/rustfs-test/ext4/data",role="data"} 0.0027151
+rustfs_preflight_dsync_write_seconds{path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0.0068613
+# HELP rustfs_preflight_filesystem_avail_bytes bytes available to non-root users
+# TYPE rustfs_preflight_filesystem_avail_bytes gauge
+rustfs_preflight_filesystem_avail_bytes{path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 2.67971784704e+11
+rustfs_preflight_filesystem_avail_bytes{path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 3.264937033728e+12
+rustfs_preflight_filesystem_avail_bytes{path="/srv/rustfs-test/ext4/data",role="data"} 3.265923289088e+12
+rustfs_preflight_filesystem_avail_bytes{path="/tank/rustfs-test/zfs-nvme/data",role="data"} 4.95651356672e+13
+# HELP rustfs_preflight_filesystem_free_ratio available bytes over total bytes of the filesystem under the path
+# TYPE rustfs_preflight_filesystem_free_ratio gauge
+rustfs_preflight_filesystem_free_ratio{path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 1
+rustfs_preflight_filesystem_free_ratio{path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0.8296
+rustfs_preflight_filesystem_free_ratio{path="/srv/rustfs-test/ext4/data",role="data"} 0.8298
+rustfs_preflight_filesystem_free_ratio{path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0.5187
+# HELP rustfs_preflight_filesystem_info 1 per checked path, labeled with filesystem type, mount point and device
+# TYPE rustfs_preflight_filesystem_info gauge
+rustfs_preflight_filesystem_info{device="/dev/nvme0n1p2",fstype="ext4",mountpoint="/",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 1
+rustfs_preflight_filesystem_info{device="/dev/nvme0n1p2",fstype="ext4",mountpoint="/",path="/srv/rustfs-test/ext4/data",role="data"} 1
+rustfs_preflight_filesystem_info{device="tank",fstype="zfs",mountpoint="/tank",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 1
+rustfs_preflight_filesystem_info{device="tmpfs",fstype="tmpfs",mountpoint="/dev/shm",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 1
+# HELP rustfs_preflight_fsync_baseline_seconds measured cost of spawning the timing helper, removed from the fsync figures
+# TYPE rustfs_preflight_fsync_baseline_seconds gauge
+rustfs_preflight_fsync_baseline_seconds{path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0.002893
+rustfs_preflight_fsync_baseline_seconds{path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0.001507
+rustfs_preflight_fsync_baseline_seconds{path="/srv/rustfs-test/ext4/data",role="data"} 0.003007
+rustfs_preflight_fsync_baseline_seconds{path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0.003177
+# HELP rustfs_preflight_fsync_seconds fsync latency of a 4 KiB file or directory commit, net of process spawn cost; percentile 1 is the maximum
+# TYPE rustfs_preflight_fsync_seconds gauge
+rustfs_preflight_fsync_seconds{kind="dir",path="/dev/shm/rustfs-test/tmpfs/data",percentile="0.5",role="data"} 0
+rustfs_preflight_fsync_seconds{kind="dir",path="/dev/shm/rustfs-test/tmpfs/data",percentile="0.9",role="data"} 0.000336
+rustfs_preflight_fsync_seconds{kind="dir",path="/dev/shm/rustfs-test/tmpfs/data",percentile="0.99",role="data"} 0.003226
+rustfs_preflight_fsync_seconds{kind="dir",path="/srv/rustfs-test/ext4/bkp",percentile="0.5",role="backup-target"} 0.001362
+rustfs_preflight_fsync_seconds{kind="dir",path="/srv/rustfs-test/ext4/bkp",percentile="0.9",role="backup-target"} 0.001794
+rustfs_preflight_fsync_seconds{kind="dir",path="/srv/rustfs-test/ext4/bkp",percentile="0.99",role="backup-target"} 0.002664
+rustfs_preflight_fsync_seconds{kind="dir",path="/srv/rustfs-test/ext4/data",percentile="0.5",role="data"} 0.001923
+rustfs_preflight_fsync_seconds{kind="dir",path="/srv/rustfs-test/ext4/data",percentile="0.9",role="data"} 0.002743
+rustfs_preflight_fsync_seconds{kind="dir",path="/srv/rustfs-test/ext4/data",percentile="0.99",role="data"} 0.003714
+rustfs_preflight_fsync_seconds{kind="dir",path="/tank/rustfs-test/zfs-nvme/data",percentile="0.5",role="data"} 0.007098
+rustfs_preflight_fsync_seconds{kind="dir",path="/tank/rustfs-test/zfs-nvme/data",percentile="0.9",role="data"} 0.01181
+rustfs_preflight_fsync_seconds{kind="dir",path="/tank/rustfs-test/zfs-nvme/data",percentile="0.99",role="data"} 0.018734
+rustfs_preflight_fsync_seconds{kind="file",path="/dev/shm/rustfs-test/tmpfs/data",percentile="0.5",role="data"} 0
+rustfs_preflight_fsync_seconds{kind="file",path="/dev/shm/rustfs-test/tmpfs/data",percentile="0.9",role="data"} 0.000317
+rustfs_preflight_fsync_seconds{kind="file",path="/dev/shm/rustfs-test/tmpfs/data",percentile="0.99",role="data"} 0.004569
+rustfs_preflight_fsync_seconds{kind="file",path="/dev/shm/rustfs-test/tmpfs/data",percentile="1",role="data"} 0.011304
+rustfs_preflight_fsync_seconds{kind="file",path="/srv/rustfs-test/ext4/bkp",percentile="0.5",role="backup-target"} 0.001673
+rustfs_preflight_fsync_seconds{kind="file",path="/srv/rustfs-test/ext4/bkp",percentile="0.9",role="backup-target"} 0.002897
+rustfs_preflight_fsync_seconds{kind="file",path="/srv/rustfs-test/ext4/bkp",percentile="0.99",role="backup-target"} 0.005394
+rustfs_preflight_fsync_seconds{kind="file",path="/srv/rustfs-test/ext4/bkp",percentile="1",role="backup-target"} 0.021462
+rustfs_preflight_fsync_seconds{kind="file",path="/srv/rustfs-test/ext4/data",percentile="0.5",role="data"} 0.002071
+rustfs_preflight_fsync_seconds{kind="file",path="/srv/rustfs-test/ext4/data",percentile="0.9",role="data"} 0.003224
+rustfs_preflight_fsync_seconds{kind="file",path="/srv/rustfs-test/ext4/data",percentile="0.99",role="data"} 0.00465
+rustfs_preflight_fsync_seconds{kind="file",path="/srv/rustfs-test/ext4/data",percentile="1",role="data"} 0.009048
+rustfs_preflight_fsync_seconds{kind="file",path="/tank/rustfs-test/zfs-nvme/data",percentile="0.5",role="data"} 0.007328
+rustfs_preflight_fsync_seconds{kind="file",path="/tank/rustfs-test/zfs-nvme/data",percentile="0.9",role="data"} 0.012103
+rustfs_preflight_fsync_seconds{kind="file",path="/tank/rustfs-test/zfs-nvme/data",percentile="0.99",role="data"} 0.072108
+rustfs_preflight_fsync_seconds{kind="file",path="/tank/rustfs-test/zfs-nvme/data",percentile="1",role="data"} 0.104235
+# HELP rustfs_preflight_inode_reuse_ratio share of delete and recreate rounds in which the inode number was reused
+# TYPE rustfs_preflight_inode_reuse_ratio gauge
+rustfs_preflight_inode_reuse_ratio{path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_inode_reuse_ratio{path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 1
+rustfs_preflight_inode_reuse_ratio{path="/srv/rustfs-test/ext4/data",role="data"} 0.98
+rustfs_preflight_inode_reuse_ratio{path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+# HELP rustfs_preflight_inodes_free_ratio free inodes over total inodes
+# TYPE rustfs_preflight_inodes_free_ratio gauge
+rustfs_preflight_inodes_free_ratio{path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 1
+rustfs_preflight_inodes_free_ratio{path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0.9815
+rustfs_preflight_inodes_free_ratio{path="/srv/rustfs-test/ext4/data",role="data"} 0.9815
+rustfs_preflight_inodes_free_ratio{path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0.9999
+# HELP rustfs_preflight_last_run_timestamp_seconds unix time the preflight finished
+# TYPE rustfs_preflight_last_run_timestamp_seconds gauge
+rustfs_preflight_last_run_timestamp_seconds 1.797106526e+09
+# HELP rustfs_preflight_name_max_bytes longest file name accepted, in bytes
+# TYPE rustfs_preflight_name_max_bytes gauge
+rustfs_preflight_name_max_bytes{path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 255
+rustfs_preflight_name_max_bytes{path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 255
+rustfs_preflight_name_max_bytes{path="/srv/rustfs-test/ext4/data",role="data"} 255
+rustfs_preflight_name_max_bytes{path="/tank/rustfs-test/zfs-nvme/data",role="data"} 255
+# HELP rustfs_preflight_replace_identical_ratio share of same-size replacements with identical inode, size, mtime and ctime
+# TYPE rustfs_preflight_replace_identical_ratio gauge
+rustfs_preflight_replace_identical_ratio{path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0
+rustfs_preflight_replace_identical_ratio{path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0
+rustfs_preflight_replace_identical_ratio{path="/srv/rustfs-test/ext4/data",role="data"} 0
+rustfs_preflight_replace_identical_ratio{path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0
+# HELP rustfs_preflight_results number of checks per result
+# TYPE rustfs_preflight_results gauge
+rustfs_preflight_results{result="fail"} 1
+rustfs_preflight_results{result="pass"} 67
+rustfs_preflight_results{result="skip"} 5
+rustfs_preflight_results{result="warn"} 0
+# HELP rustfs_preflight_run_duration_seconds wall time of the run
+# TYPE rustfs_preflight_run_duration_seconds gauge
+rustfs_preflight_run_duration_seconds 79
+# HELP rustfs_preflight_timestamp_granularity_seconds smallest step between distinct mtime or ctime values seen in a burst of writes
+# TYPE rustfs_preflight_timestamp_granularity_seconds gauge
+rustfs_preflight_timestamp_granularity_seconds{kind="ctime",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0.001000018
+rustfs_preflight_timestamp_granularity_seconds{kind="ctime",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0.001000018
+rustfs_preflight_timestamp_granularity_seconds{kind="ctime",path="/srv/rustfs-test/ext4/data",role="data"} 0.001000018
+rustfs_preflight_timestamp_granularity_seconds{kind="ctime",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0.001000018
+rustfs_preflight_timestamp_granularity_seconds{kind="mtime",path="/dev/shm/rustfs-test/tmpfs/data",role="data"} 0.001000018
+rustfs_preflight_timestamp_granularity_seconds{kind="mtime",path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 0.001000018
+rustfs_preflight_timestamp_granularity_seconds{kind="mtime",path="/srv/rustfs-test/ext4/data",role="data"} 0.001000018
+rustfs_preflight_timestamp_granularity_seconds{kind="mtime",path="/tank/rustfs-test/zfs-nvme/data",role="data"} 0.001000018
+# HELP rustfs_preflight_xattr_max_attributes number of 32-byte user xattrs that fit on one file (capped at 128)
+# TYPE rustfs_preflight_xattr_max_attributes gauge
+rustfs_preflight_xattr_max_attributes{path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 65
+# HELP rustfs_preflight_xattr_max_value_bytes largest single user xattr value accepted
+# TYPE rustfs_preflight_xattr_max_value_bytes gauge
+rustfs_preflight_xattr_max_value_bytes{path="/srv/rustfs-test/ext4/bkp",role="backup-target"} 4028

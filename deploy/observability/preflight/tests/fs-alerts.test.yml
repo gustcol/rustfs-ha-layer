@@ -1,0 +1,407 @@
+# Unit tests for ../fs-alerts.yml. Run: tests/run.sh
+#
+# Series shapes follow the real scrapes in tests/fixtures:
+#   node_*             node_exporter 1.x, labels job, instance plus the metric's own (device, fstype, mountpoint ...)
+#   rustfs_preflight_* preflight.sh --prom read through the textfile collector, so they carry job and instance too
+# Every alert has at least one firing and one non-firing case. Samples are one minute apart so the
+# default five minute lookback always finds a value.
+
+rule_files:
+  - ../fs-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # ---------------------------------------------------------------------------
+  - name: RustFSPreflightCheckFailing
+    interval: 1m
+    input_series:
+      - series: 'rustfs_preflight_check_status{check="ACC-WRITE", role="data", path="/srv/d1", job="node", instance="h1:9100"}'
+        values: '2x20'
+      - series: 'rustfs_preflight_check_status{check="DUR-FSTYPE", role="data", path="/srv/d1", job="node", instance="h1:9100"}'
+        values: '0x20'
+      # a warning only: the failing alert stays quiet
+      - series: 'rustfs_preflight_check_status{check="TS-GRANULARITY", role="data", path="/srv/d1", job="node", instance="h1:9100"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: RustFSPreflightCheckFailing
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: RustFSPreflightCheckFailing
+        exp_alerts:
+          - exp_labels: {alertname: RustFSPreflightCheckFailing, check: ACC-WRITE, role: data, path: /srv/d1, instance: "h1:9100", severity: critical, component: rustfs-preflight}
+            exp_annotations:
+              description: "The last preflight run on this host reported a failure for this check. Run scripts/preflight/preflight.sh for the role and read the consequence and fix printed under the check. The value changes only when the preflight runs again."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "Preflight check ACC-WRITE fails on h1:9100 (data: /srv/d1)"
+
+  # ---------------------------------------------------------------------------
+  - name: RustFSPreflightCheckWarning
+    interval: 1m
+    input_series:
+      - series: 'rustfs_preflight_check_status{check="TS-GRANULARITY", role="data", path="/srv/d1", job="node", instance="h1:9100"}'
+        values: '1x60'
+      - series: 'rustfs_preflight_check_status{check="NAME-CASE", role="data", path="/srv/d1", job="node", instance="h1:9100"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RustFSPreflightCheckWarning
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: RustFSPreflightCheckWarning
+        exp_alerts:
+          - exp_labels: {alertname: RustFSPreflightCheckWarning, check: TS-GRANULARITY, role: data, path: /srv/d1, instance: "h1:9100", severity: warning, component: rustfs-preflight}
+            exp_annotations:
+              description: "The last preflight run reported a warning for this check. A warning is a condition that can lose data or hide a failure in some situations, not a certain problem. See the check in docs/PREFLIGHT.md."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "Preflight check TS-GRANULARITY warns on h1:9100 (data: /srv/d1)"
+
+  # ---------------------------------------------------------------------------
+  - name: RustFSPreflightStale
+    interval: 1m
+    input_series:
+      # host a: last run at t=0 and never again
+      - series: 'rustfs_preflight_last_run_timestamp_seconds{job="node", instance="a:9100"}'
+        values: '0x1700'
+      # host b: reruns all the time (the value is the sample time in seconds)
+      - series: 'rustfs_preflight_last_run_timestamp_seconds{job="node", instance="b:9100"}'
+        values: '0+60x1700'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: RustFSPreflightStale
+        exp_alerts: []
+      - eval_time: 26h30m
+        alertname: RustFSPreflightStale
+        exp_alerts:
+          - exp_labels: {alertname: RustFSPreflightStale, instance: "a:9100", severity: warning, component: rustfs-preflight}
+            exp_annotations:
+              description: "No preflight result newer than 25 hours. The timer or cron job stopped, or the textfile directory is not writable. Alerts built on its results (RustFSPreflightCheck*, mount and filesystem type changes) are not being refreshed."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "Preflight on a:9100 has not run for 1d 2h 30m 0s"
+
+  # ---------------------------------------------------------------------------
+  - name: RustFSPreflightTextfileError
+    interval: 1m
+    input_series:
+      - series: 'node_textfile_scrape_error{job="node", instance="a:9100"}'
+        values: '1x30'
+      - series: 'node_textfile_scrape_error{job="node", instance="b:9100"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RustFSPreflightTextfileError
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: RustFSPreflightTextfileError
+        exp_alerts:
+          - exp_labels: {alertname: RustFSPreflightTextfileError, instance: "a:9100", job: node, severity: warning, component: rustfs-preflight}
+            exp_annotations:
+              description: "A .prom file in the textfile directory is malformed or unreadable, so none of the preflight results are exported. Write the file with preflight.sh --prom, which renames it into place."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "node_exporter cannot read the textfile collector directory on a:9100"
+
+  # ---------------------------------------------------------------------------
+  - name: RustFSFsSpaceLow and RustFSFsSpaceCritical
+    interval: 1m
+    input_series:
+      # declared by the preflight
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/d1", role="data", fstype="ext4", mountpoint="/srv/d1", device="/dev/sda1", job="node", instance="h1:9100"}'
+        values: '1x60'
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/d2", role="data", fstype="ext4", mountpoint="/srv/d2", device="/dev/sdb1", job="node", instance="h1:9100"}'
+        values: '1x60'
+      # d1: 10% left, then 3% left from minute 30
+      - series: 'node_filesystem_size_bytes{device="/dev/sda1", fstype="ext4", mountpoint="/srv/d1", job="node", instance="h1:9100"}'
+        values: '1000x60'
+      - series: 'node_filesystem_avail_bytes{device="/dev/sda1", fstype="ext4", mountpoint="/srv/d1", job="node", instance="h1:9100"}'
+        values: '100x29 30x31'
+      # d2: 50% left
+      - series: 'node_filesystem_size_bytes{device="/dev/sdb1", fstype="ext4", mountpoint="/srv/d2", job="node", instance="h1:9100"}'
+        values: '1000x60'
+      - series: 'node_filesystem_avail_bytes{device="/dev/sdb1", fstype="ext4", mountpoint="/srv/d2", job="node", instance="h1:9100"}'
+        values: '500x60'
+      # a full filesystem the preflight never looked at: no alert
+      - series: 'node_filesystem_size_bytes{device="/dev/sdc1", fstype="ext4", mountpoint="/boot", job="node", instance="h1:9100"}'
+        values: '1000x60'
+      - series: 'node_filesystem_avail_bytes{device="/dev/sdc1", fstype="ext4", mountpoint="/boot", job="node", instance="h1:9100"}'
+        values: '10x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RustFSFsSpaceLow
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: RustFSFsSpaceLow
+        exp_alerts:
+          - exp_labels: {alertname: RustFSFsSpaceLow, device: /dev/sda1, fstype: ext4, mountpoint: /srv/d1, job: node, instance: "h1:9100", severity: warning, component: rustfs-preflight}
+            exp_annotations:
+              description: "Less than 15% of the filesystem is available to non-root users. The preflight fails below 5% (ACC-SPACE)."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "/srv/d1 on h1:9100 has 10% space left"
+      - eval_time: 33m
+        alertname: RustFSFsSpaceCritical
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: RustFSFsSpaceCritical
+        exp_alerts:
+          - exp_labels: {alertname: RustFSFsSpaceCritical, device: /dev/sda1, fstype: ext4, mountpoint: /srv/d1, job: node, instance: "h1:9100", severity: critical, component: rustfs-preflight}
+            exp_annotations:
+              description: "Less than 5% available. Writes start failing with ENOSPC and the server cannot commit, heal or rebalance."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "/srv/d1 on h1:9100 has 3% space left"
+
+  # ---------------------------------------------------------------------------
+  - name: RustFSFsInodesLow and RustFSFsInodesCritical
+    interval: 1m
+    input_series:
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/d1", role="data", fstype="ext4", mountpoint="/srv/d1", device="/dev/sda1", job="node", instance="h1:9100"}'
+        values: '1x60'
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/d2", role="data", fstype="xfs", mountpoint="/srv/d2", device="/dev/sdb1", job="node", instance="h1:9100"}'
+        values: '1x60'
+      # d1: 10% free, then 2% free from minute 30
+      - series: 'node_filesystem_files{device="/dev/sda1", fstype="ext4", mountpoint="/srv/d1", job="node", instance="h1:9100"}'
+        values: '1000x60'
+      - series: 'node_filesystem_files_free{device="/dev/sda1", fstype="ext4", mountpoint="/srv/d1", job="node", instance="h1:9100"}'
+        values: '100x29 20x31'
+      # d2: a filesystem with no fixed inode table reports 0 files: never alerts
+      - series: 'node_filesystem_files{device="/dev/sdb1", fstype="xfs", mountpoint="/srv/d2", job="node", instance="h1:9100"}'
+        values: '0x60'
+      - series: 'node_filesystem_files_free{device="/dev/sdb1", fstype="xfs", mountpoint="/srv/d2", job="node", instance="h1:9100"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RustFSFsInodesLow
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: RustFSFsInodesLow
+        exp_alerts:
+          - exp_labels: {alertname: RustFSFsInodesLow, device: /dev/sda1, fstype: ext4, mountpoint: /srv/d1, job: node, instance: "h1:9100", severity: warning, component: rustfs-preflight}
+            exp_annotations:
+              description: "Under 15% of the inodes are free. Every object uses several files, so small objects can exhaust inodes before bytes."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "/srv/d1 on h1:9100 has 10% inodes left"
+      - eval_time: 33m
+        alertname: RustFSFsInodesCritical
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: RustFSFsInodesCritical
+        exp_alerts:
+          - exp_labels: {alertname: RustFSFsInodesCritical, device: /dev/sda1, fstype: ext4, mountpoint: /srv/d1, job: node, instance: "h1:9100", severity: critical, component: rustfs-preflight}
+            exp_annotations:
+              description: "Under 5% of the inodes are free; writes fail with ENOSPC even though bytes may remain."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "/srv/d1 on h1:9100 has 2% inodes left"
+
+  # ---------------------------------------------------------------------------
+  - name: RustFSFsFillingFast and RustFSFsInodesFillingFast
+    interval: 1m
+    input_series:
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/d1", role="data", fstype="ext4", mountpoint="/srv/d1", device="/dev/sda1", job="node", instance="h1:9100"}'
+        values: '1x500'
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/d2", role="data", fstype="ext4", mountpoint="/srv/d2", device="/dev/sdb1", job="node", instance="h1:9100"}'
+        values: '1x500'
+      # d1: space and inodes shrink steadily (one unit a minute), below half full
+      - series: 'node_filesystem_size_bytes{device="/dev/sda1", fstype="ext4", mountpoint="/srv/d1", job="node", instance="h1:9100"}'
+        values: '1000x500'
+      - series: 'node_filesystem_avail_bytes{device="/dev/sda1", fstype="ext4", mountpoint="/srv/d1", job="node", instance="h1:9100"}'
+        values: '450-1x450'
+      - series: 'node_filesystem_files{device="/dev/sda1", fstype="ext4", mountpoint="/srv/d1", job="node", instance="h1:9100"}'
+        values: '1000x500'
+      - series: 'node_filesystem_files_free{device="/dev/sda1", fstype="ext4", mountpoint="/srv/d1", job="node", instance="h1:9100"}'
+        values: '450-1x450'
+      # d2: flat
+      - series: 'node_filesystem_size_bytes{device="/dev/sdb1", fstype="ext4", mountpoint="/srv/d2", job="node", instance="h1:9100"}'
+        values: '1000x500'
+      - series: 'node_filesystem_avail_bytes{device="/dev/sdb1", fstype="ext4", mountpoint="/srv/d2", job="node", instance="h1:9100"}'
+        values: '450x500'
+      - series: 'node_filesystem_files{device="/dev/sdb1", fstype="ext4", mountpoint="/srv/d2", job="node", instance="h1:9100"}'
+        values: '1000x500'
+      - series: 'node_filesystem_files_free{device="/dev/sdb1", fstype="ext4", mountpoint="/srv/d2", job="node", instance="h1:9100"}'
+        values: '450x500'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RustFSFsFillingFast
+        exp_alerts: []
+      - eval_time: 400m
+        alertname: RustFSFsFillingFast
+        exp_alerts:
+          - exp_labels: {alertname: RustFSFsFillingFast, device: /dev/sda1, fstype: ext4, mountpoint: /srv/d1, job: node, instance: "h1:9100", severity: warning, component: rustfs-preflight}
+            exp_annotations:
+              description: "At the growth rate of the last 6 hours the available space reaches zero within a day. Only filesystems under half empty are considered, to ignore short bursts on large empty disks."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "/srv/d1 on h1:9100 is projected to run out of space within 24 hours"
+      - eval_time: 10m
+        alertname: RustFSFsInodesFillingFast
+        exp_alerts: []
+      - eval_time: 400m
+        alertname: RustFSFsInodesFillingFast
+        exp_alerts:
+          - exp_labels: {alertname: RustFSFsInodesFillingFast, device: /dev/sda1, fstype: ext4, mountpoint: /srv/d1, job: node, instance: "h1:9100", severity: warning, component: rustfs-preflight}
+            exp_annotations:
+              description: "At the growth rate of the last 6 hours the free inodes reach zero within a day."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "/srv/d1 on h1:9100 is projected to run out of inodes within 24 hours"
+
+  # ---------------------------------------------------------------------------
+  - name: RustFSFsReadOnly
+    interval: 1m
+    input_series:
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/d1", role="data", fstype="ext4", mountpoint="/srv/d1", device="/dev/sda1", job="node", instance="h1:9100"}'
+        values: '1x20'
+      # a replica directory is read-only by design
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/shared", role="shared-read", fstype="ext4", mountpoint="/srv/shared", device="/dev/sdb1", job="node", instance="h1:9100"}'
+        values: '1x20'
+      - series: 'node_filesystem_readonly{device="/dev/sda1", fstype="ext4", mountpoint="/srv/d1", job="node", instance="h1:9100"}'
+        values: '0x5 1x15'
+      - series: 'node_filesystem_readonly{device="/dev/sdb1", fstype="ext4", mountpoint="/srv/shared", job="node", instance="h1:9100"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RustFSFsReadOnly
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: RustFSFsReadOnly
+        exp_alerts:
+          - exp_labels: {alertname: RustFSFsReadOnly, device: /dev/sda1, fstype: ext4, mountpoint: /srv/d1, job: node, instance: "h1:9100", severity: critical, component: rustfs-preflight}
+            exp_annotations:
+              description: "A filesystem that holds data or backups is read-only. The kernel remounts a filesystem read-only after I/O errors (ext4 errors=remount-ro), so check dmesg and the device. The server refuses a read-only data directory at start-up."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "/srv/d1 on h1:9100 is mounted read-only"
+
+  # ---------------------------------------------------------------------------
+  - name: RustFSFsDeviceError
+    interval: 1m
+    input_series:
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/d1", role="data", fstype="ext4", mountpoint="/srv/d1", device="/dev/sda1", job="node", instance="h1:9100"}'
+        values: '1x30'
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/d2", role="data", fstype="ext4", mountpoint="/srv/d2", device="/dev/sdb1", job="node", instance="h1:9100"}'
+        values: '1x30'
+      - series: 'node_filesystem_device_error{device="/dev/sda1", fstype="ext4", mountpoint="/srv/d1", job="node", instance="h1:9100"}'
+        values: '1x30'
+      - series: 'node_filesystem_device_error{device="/dev/sdb1", fstype="ext4", mountpoint="/srv/d2", job="node", instance="h1:9100"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: RustFSFsDeviceError
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: RustFSFsDeviceError
+        exp_alerts:
+          - exp_labels: {alertname: RustFSFsDeviceError, device: /dev/sda1, fstype: ext4, mountpoint: /srv/d1, job: node, instance: "h1:9100", severity: critical, component: rustfs-preflight}
+            exp_annotations:
+              description: "statfs on the mount fails. The device or the network mount is gone or hung."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "node_exporter cannot read /srv/d1 on h1:9100"
+
+  # ---------------------------------------------------------------------------
+  - name: RustFSFsZpoolNotOnline
+    interval: 1m
+    input_series:
+      - series: 'rustfs_preflight_filesystem_info{path="/tank/data", role="data", fstype="zfs", mountpoint="/tank/data", device="tank/data", job="node", instance="h1:9100"}'
+        values: '1x30'
+      # tank turns degraded at minute 5; pool "scratch" is degraded too but no RustFS path lives on it
+      - series: 'node_zfs_zpool_state{zpool="tank", state="online", job="node", instance="h1:9100"}'
+        values: '1x5 0x25'
+      - series: 'node_zfs_zpool_state{zpool="tank", state="degraded", job="node", instance="h1:9100"}'
+        values: '0x5 1x25'
+      - series: 'node_zfs_zpool_state{zpool="scratch", state="degraded", job="node", instance="h1:9100"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RustFSFsZpoolNotOnline
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: RustFSFsZpoolNotOnline
+        exp_alerts:
+          - exp_labels: {alertname: RustFSFsZpoolNotOnline, zpool: tank, state: degraded, job: node, instance: "h1:9100", severity: critical, component: rustfs-preflight}
+            exp_annotations:
+              description: "A pool that backs a RustFS path is not online. Run zpool status."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "ZFS pool tank on h1:9100 is degraded"
+
+  # ---------------------------------------------------------------------------
+  - name: RustFSFsMountMissing
+    interval: 1m
+    input_series:
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/d1", role="data", fstype="ext4", mountpoint="/srv/d1", device="/dev/sda1", job="node", instance="h1:9100"}'
+        values: '1x40'
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/d2", role="data", fstype="ext4", mountpoint="/srv/d2", device="/dev/sdb1", job="node", instance="h1:9100"}'
+        values: '1x40'
+      # d1 disappears from node_exporter at minute 10 (unmounted), d2 stays
+      - series: 'node_filesystem_size_bytes{device="/dev/sda1", fstype="ext4", mountpoint="/srv/d1", job="node", instance="h1:9100"}'
+        values: '1000x10'
+      - series: 'node_filesystem_size_bytes{device="/dev/sdb1", fstype="ext4", mountpoint="/srv/d2", job="node", instance="h1:9100"}'
+        values: '1000x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: RustFSFsMountMissing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: RustFSFsMountMissing
+        exp_alerts:
+          - exp_labels: {alertname: RustFSFsMountMissing, path: /srv/d1, role: data, fstype: ext4, mountpoint: /srv/d1, device: /dev/sda1, job: node, instance: "h1:9100", severity: critical, component: rustfs-preflight}
+            exp_annotations:
+              description: "The last preflight found this mount point, but node_exporter no longer reports it. Data written now lands on the parent filesystem. If node_exporter excludes this mount point or filesystem type by flag, the alert is a false positive: fix the flags."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "/srv/d1 (data: /srv/d1) on h1:9100 is no longer mounted"
+
+  # ---------------------------------------------------------------------------
+  - name: RustFSFsTypeChanged
+    interval: 1m
+    input_series:
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/d1", role="data", fstype="ext4", mountpoint="/srv/d1", device="/dev/sda1", job="node", instance="h1:9100"}'
+        values: '1x40'
+      - series: 'rustfs_preflight_filesystem_info{path="/srv/d2", role="data", fstype="xfs", mountpoint="/srv/d2", device="/dev/sdb1", job="node", instance="h1:9100"}'
+        values: '1x40'
+      # d1 is a tmpfs now (a mount was lost and something else was mounted, or the directory sits on tmpfs)
+      - series: 'node_filesystem_size_bytes{device="tmpfs", fstype="tmpfs", mountpoint="/srv/d1", job="node", instance="h1:9100"}'
+        values: '1000x40'
+      - series: 'node_filesystem_size_bytes{device="/dev/sdb1", fstype="xfs", mountpoint="/srv/d2", job="node", instance="h1:9100"}'
+        values: '1000x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RustFSFsTypeChanged
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: RustFSFsTypeChanged
+        exp_alerts:
+          - exp_labels: {alertname: RustFSFsTypeChanged, path: /srv/d1, role: data, fstype: ext4, mountpoint: /srv/d1, device: /dev/sda1, job: node, instance: "h1:9100", severity: critical, component: rustfs-preflight}
+            exp_annotations:
+              description: "The filesystem type at this mount point differs from the one the last preflight verified. Re-run the preflight for the new filesystem before trusting it."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "/srv/d1 on h1:9100 is no longer ext4"
+
+  # ---------------------------------------------------------------------------
+  - name: RustFSClockOffsetHigh and RustFSClockNotSynchronized
+    interval: 1m
+    input_series:
+      - series: 'node_timex_offset_seconds{job="node", instance="a:9100"}'
+        values: '0.8x40'
+      - series: 'node_timex_offset_seconds{job="node", instance="b:9100"}'
+        values: '0.0004x40'
+      - series: 'node_timex_sync_status{job="node", instance="a:9100"}'
+        values: '0x40'
+      - series: 'node_timex_sync_status{job="node", instance="b:9100"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RustFSClockOffsetHigh
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: RustFSClockOffsetHigh
+        exp_alerts:
+          - exp_labels: {alertname: RustFSClockOffsetHigh, job: node, instance: "a:9100", severity: warning, component: rustfs-preflight}
+            exp_annotations:
+              description: "The kernel reports an offset above 0.5 s. SigV4 rejects requests when clocks differ too much, and a step correction can move wall time backwards."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "Clock on a:9100 is off by 800ms"
+      - eval_time: 5m
+        alertname: RustFSClockNotSynchronized
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: RustFSClockNotSynchronized
+        exp_alerts:
+          - exp_labels: {alertname: RustFSClockNotSynchronized, job: node, instance: "a:9100", severity: warning, component: rustfs-preflight}
+            exp_annotations:
+              description: "The kernel clock is flagged as unsynchronized (node_timex_sync_status is 0). Check chrony or systemd-timesyncd."
+              runbook: "docs/PREFLIGHT.md#alerts"
+              summary: "Clock on a:9100 is not synchronized"

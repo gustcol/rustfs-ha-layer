@@ -36,6 +36,7 @@ STACKS=(
   "observability-expose|deploy/observability/compose|docker-compose.yml docker-compose.expose.yml|env_observability"
   "observability-cluster|deploy/observability/compose-cluster|docker-compose.yml|env_observability_cluster"
   "observability-cluster-expose|deploy/observability/compose-cluster|docker-compose.yml docker-compose.expose.yml|env_observability_cluster"
+  "preflight-node-exporter|deploy/observability/preflight|node-exporter.compose.yml|env_preflight"
   "hardening-distributed|deploy/compose|distributed.yaml ../hardening/docker-compose.hardening.distributed.yaml|env_hardening"
   "hardening-distributed-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.hardening.distributed.yaml ../hardening/docker-compose.hardening.apparmor.distributed.yaml|env_hardening_apparmor"
   "baseline-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.baseline.apparmor.yaml|env_hardening_apparmor"
@@ -66,6 +67,11 @@ env_observability() {
 env_observability_cluster() {
   env_base
   export KMS_LOCAL_MASTER_KEY=ci-kms-master-value
+}
+
+# The textfile directory the preflight writes its results into.
+env_preflight() {
+  export PREFLIGHT_TEXTFILE_DIR=/var/lib/rustfs-preflight/textfile
 }
 
 # Mirrors what deploy/encryption/stack.sh exports before it calls docker compose.

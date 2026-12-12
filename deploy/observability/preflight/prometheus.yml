@@ -1,0 +1,18 @@
+# Prometheus configuration that loads fs-alerts.yml and scrapes node_exporter.
+# Adjust the target and the Alertmanager address; thresholds live in fs-alerts.yml.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - fs-alerts.yml
+
+scrape_configs:
+  - job_name: node
+    static_configs:
+      - targets: ["127.0.0.1:9100"]
+
+# alerting:
+#   alertmanagers:
+#     - static_configs:
+#         - targets: ["127.0.0.1:9093"]

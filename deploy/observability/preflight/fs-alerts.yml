@@ -1,0 +1,363 @@
+# RustFS preflight: alert rules for the conditions the preflight tool checks once, kept watching afterwards.
+#
+# Two metric sources, both confirmed against real scrapes (tests/fixtures):
+#   rustfs_preflight_*   written by scripts/preflight/preflight.sh --prom into node_exporter's textfile
+#                        collector directory (docs/PREFLIGHT.md, "Wiring the textfile collector")
+#   node_*               node_exporter filesystem, diskstats, timex, zfs and textfile collectors
+#
+# The node_exporter alerts only look at filesystems the preflight declared, by joining on
+# (instance, mountpoint) with rustfs_preflight_filesystem_info. A mount that is not a RustFS path
+# never fires these. Run the preflight at least once on each host before relying on them.
+#
+# Group and alert names are prefixed RustFSPreflight / RustFSFs / RustFSClock and groups are named
+# rustfs-preflight-*, so they do not clash with deploy/observability/rules/rustfs-ha-alerts.yml.
+# Thresholds are starting points; the preflight's own thresholds are in docs/PREFLIGHT.md.
+# Runbook anchors: docs/PREFLIGHT.md#alerts
+
+groups:
+  # ===========================================================================
+  # Results of the preflight run itself
+  # ===========================================================================
+  - name: rustfs-preflight-results
+    rules:
+      - alert: RustFSPreflightCheckFailing
+        expr: max by (instance, check, role, path, service) (rustfs_preflight_check_status) == 2
+        for: 5m
+        labels:
+          severity: critical
+          component: rustfs-preflight
+        annotations:
+          summary: "Preflight check {{ $labels.check }} fails on {{ $labels.instance }} ({{ $labels.role }}: {{ $labels.path }})"
+          description: >-
+            The last preflight run on this host reported a failure for this
+            check. Run scripts/preflight/preflight.sh for the role and read
+            the consequence and fix printed under the check. The value
+            changes only when the preflight runs again.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      - alert: RustFSPreflightCheckWarning
+        expr: max by (instance, check, role, path, service) (rustfs_preflight_check_status) == 1
+        for: 30m
+        labels:
+          severity: warning
+          component: rustfs-preflight
+        annotations:
+          summary: "Preflight check {{ $labels.check }} warns on {{ $labels.instance }} ({{ $labels.role }}: {{ $labels.path }})"
+          description: >-
+            The last preflight run reported a warning for this check. A
+            warning is a condition that can lose data or hide a failure in
+            some situations, not a certain problem. See the check in
+            docs/PREFLIGHT.md.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      # The tool runs daily by default (docs/PREFLIGHT.md); 25 hours leaves one hour of slack.
+      - alert: RustFSPreflightStale
+        expr: time() - max by (instance) (rustfs_preflight_last_run_timestamp_seconds) > 25 * 3600
+        for: 15m
+        labels:
+          severity: warning
+          component: rustfs-preflight
+        annotations:
+          summary: "Preflight on {{ $labels.instance }} has not run for {{ $value | humanizeDuration }}"
+          description: >-
+            No preflight result newer than 25 hours. The timer or cron job
+            stopped, or the textfile directory is not writable. Alerts
+            built on its results (RustFSPreflightCheck*, mount and
+            filesystem type changes) are not being refreshed.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      - alert: RustFSPreflightTextfileError
+        expr: node_textfile_scrape_error == 1
+        for: 10m
+        labels:
+          severity: warning
+          component: rustfs-preflight
+        annotations:
+          summary: "node_exporter cannot read the textfile collector directory on {{ $labels.instance }}"
+          description: >-
+            A .prom file in the textfile directory is malformed or
+            unreadable, so none of the preflight results are exported.
+            Write the file with preflight.sh --prom, which renames it into
+            place.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+  # ===========================================================================
+  # Filesystems the preflight declared (node_exporter metrics)
+  # ===========================================================================
+  - name: rustfs-preflight-filesystems
+    rules:
+      # Mean latency of a flush request per whole disk, from the kernel's diskstats counters.
+      # Only disks that saw at least one flush every 20 seconds, so an idle disk does not produce noise.
+      # It sits first in this group, ahead of the alert that reads it: rules of one group run in order,
+      # while two groups run independently and the alert could see the previous interval's value.
+      - record: rustfs_preflight:disk_flush_latency_seconds:rate15m
+        expr: |
+          rate(node_disk_flush_requests_time_seconds_total[15m])
+          / (rate(node_disk_flush_requests_total[15m]) > 0.05)
+
+      - alert: RustFSFsSpaceLow
+        expr: |
+          (
+            node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.15
+            and node_filesystem_size_bytes > 0
+          )
+          and on (instance, mountpoint) rustfs_preflight_filesystem_info
+        for: 15m
+        labels:
+          severity: warning
+          component: rustfs-preflight
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} has {{ $value | humanizePercentage }} space left"
+          description: >-
+            Less than 15% of the filesystem is available to non-root users.
+            The preflight fails below 5% (ACC-SPACE).
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      - alert: RustFSFsSpaceCritical
+        expr: |
+          (
+            node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.05
+            and node_filesystem_size_bytes > 0
+          )
+          and on (instance, mountpoint) rustfs_preflight_filesystem_info
+        for: 5m
+        labels:
+          severity: critical
+          component: rustfs-preflight
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} has {{ $value | humanizePercentage }} space left"
+          description: >-
+            Less than 5% available. Writes start failing with ENOSPC and
+            the server cannot commit, heal or rebalance.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      - alert: RustFSFsInodesLow
+        expr: |
+          (
+            node_filesystem_files_free / node_filesystem_files < 0.15
+            and node_filesystem_files > 0
+          )
+          and on (instance, mountpoint) rustfs_preflight_filesystem_info
+        for: 15m
+        labels:
+          severity: warning
+          component: rustfs-preflight
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} has {{ $value | humanizePercentage }} inodes left"
+          description: >-
+            Under 15% of the inodes are free. Every object uses several
+            files, so small objects can exhaust inodes before bytes.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      - alert: RustFSFsInodesCritical
+        expr: |
+          (
+            node_filesystem_files_free / node_filesystem_files < 0.05
+            and node_filesystem_files > 0
+          )
+          and on (instance, mountpoint) rustfs_preflight_filesystem_info
+        for: 5m
+        labels:
+          severity: critical
+          component: rustfs-preflight
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} has {{ $value | humanizePercentage }} inodes left"
+          description: >-
+            Under 5% of the inodes are free; writes fail with ENOSPC even
+            though bytes may remain.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      - alert: RustFSFsFillingFast
+        expr: |
+          (
+            predict_linear(node_filesystem_avail_bytes[6h], 24 * 3600) < 0
+            and node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.5
+          )
+          and on (instance, mountpoint) rustfs_preflight_filesystem_info
+        for: 30m
+        labels:
+          severity: warning
+          component: rustfs-preflight
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} is projected to run out of space within 24 hours"
+          description: >-
+            At the growth rate of the last 6 hours the available space
+            reaches zero within a day. Only filesystems under half empty
+            are considered, to ignore short bursts on large empty disks.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      - alert: RustFSFsInodesFillingFast
+        expr: |
+          (
+            predict_linear(node_filesystem_files_free[6h], 24 * 3600) < 0
+            and node_filesystem_files_free / node_filesystem_files < 0.5
+            and node_filesystem_files > 0
+          )
+          and on (instance, mountpoint) rustfs_preflight_filesystem_info
+        for: 30m
+        labels:
+          severity: warning
+          component: rustfs-preflight
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} is projected to run out of inodes within 24 hours"
+          description: "At the growth rate of the last 6 hours the free inodes reach zero within a day."
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      # Shared-read paths are expected to be read-only, so only data and backup paths count.
+      - alert: RustFSFsReadOnly
+        expr: |
+          node_filesystem_readonly == 1
+          and on (instance, mountpoint) rustfs_preflight_filesystem_info{role=~"data|backup-target"}
+        for: 2m
+        labels:
+          severity: critical
+          component: rustfs-preflight
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} is mounted read-only"
+          description: >-
+            A filesystem that holds data or backups is read-only. The kernel
+            remounts a filesystem read-only after I/O errors (ext4
+            errors=remount-ro), so check dmesg and the device. The server
+            refuses a read-only data directory at start-up.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      - alert: RustFSFsDeviceError
+        expr: |
+          node_filesystem_device_error == 1
+          and on (instance, mountpoint) rustfs_preflight_filesystem_info
+        for: 5m
+        labels:
+          severity: critical
+          component: rustfs-preflight
+        annotations:
+          summary: "node_exporter cannot read {{ $labels.mountpoint }} on {{ $labels.instance }}"
+          description: >-
+            statfs on the mount fails. The device or the network mount is
+            gone or hung.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      # ZFS pool state, for pools that back a declared path (device label is "pool/dataset").
+      - alert: RustFSFsZpoolNotOnline
+        expr: |
+          node_zfs_zpool_state{state!="online"} == 1
+          and on (instance, zpool) label_replace(
+            rustfs_preflight_filesystem_info{fstype="zfs"}, "zpool", "$1", "device", "([^/]+).*"
+          )
+        for: 2m
+        labels:
+          severity: critical
+          component: rustfs-preflight
+        annotations:
+          summary: "ZFS pool {{ $labels.zpool }} on {{ $labels.instance }} is {{ $labels.state }}"
+          description: "A pool that backs a RustFS path is not online. Run zpool status."
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      # fsync cost seen by the preflight: this run against the average of the earlier ones.
+      # The floor (2 ms) keeps a fast device from alerting on noise.
+      - alert: RustFSFsyncLatencyDegraded
+        expr: |
+          rustfs_preflight_fsync_seconds{kind="file", percentile="0.5"} > 0.002
+          and
+          rustfs_preflight_fsync_seconds{kind="file", percentile="0.5"}
+            > 3 * avg_over_time(rustfs_preflight_fsync_seconds{kind="file", percentile="0.5"}[14d] offset 1d)
+        for: 1h
+        labels:
+          severity: warning
+          component: rustfs-preflight
+        annotations:
+          summary: "Median fsync on {{ $labels.path }} ({{ $labels.instance }}) is {{ $value | humanizeDuration }}, over 3 times its own 14 day average"
+          description: >-
+            The median file fsync measured by the preflight is more than
+            three times the average of the previous runs. Look for a failing
+            device, a full write cache, a RAID rebuild or a changed mount
+            option. The value changes only when the preflight runs.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      # fsync cost seen continuously: mean flush request latency of the disks behind declared paths.
+      - alert: RustFSDeviceFlushLatencyDegraded
+        expr: |
+          (
+            rustfs_preflight:disk_flush_latency_seconds:rate15m > 0.002
+            and
+            rustfs_preflight:disk_flush_latency_seconds:rate15m
+              > 3 * avg_over_time(rustfs_preflight:disk_flush_latency_seconds:rate15m[7d] offset 1d)
+          )
+          and on (instance, device) rustfs_preflight_block_device_info
+        for: 30m
+        labels:
+          severity: warning
+          component: rustfs-preflight
+        annotations:
+          summary: "Flush latency of {{ $labels.device }} on {{ $labels.instance }} is {{ $value | humanizeDuration }}, over 3 times its 7 day average"
+          description: >-
+            Mean latency of flush requests (what fsync waits for) rose
+            well above the disk's own baseline. Check device health and
+            other load on the disk.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      - alert: RustFSFsMountMissing
+        expr: |
+          rustfs_preflight_filesystem_info
+          unless on (instance, mountpoint) node_filesystem_size_bytes
+        for: 10m
+        labels:
+          severity: critical
+          component: rustfs-preflight
+        annotations:
+          summary: "{{ $labels.mountpoint }} ({{ $labels.role }}: {{ $labels.path }}) on {{ $labels.instance }} is no longer mounted"
+          description: >-
+            The last preflight found this mount point, but node_exporter no
+            longer reports it. Data written now lands on the parent
+            filesystem. If node_exporter excludes this mount point or
+            filesystem type by flag, the alert is a false positive: fix the
+            flags.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      - alert: RustFSFsTypeChanged
+        expr: |
+          (
+            rustfs_preflight_filesystem_info
+            and on (instance, mountpoint) node_filesystem_size_bytes
+          )
+          unless on (instance, mountpoint, fstype) node_filesystem_size_bytes
+        for: 10m
+        labels:
+          severity: critical
+          component: rustfs-preflight
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} is no longer {{ $labels.fstype }}"
+          description: >-
+            The filesystem type at this mount point differs from the one the
+            last preflight verified. Re-run the preflight for the new
+            filesystem before trusting it.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+  # ===========================================================================
+  # Clock
+  # ===========================================================================
+  - name: rustfs-preflight-host
+    rules:
+      - alert: RustFSClockOffsetHigh
+        expr: abs(node_timex_offset_seconds) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          component: rustfs-preflight
+        annotations:
+          summary: "Clock on {{ $labels.instance }} is off by {{ $value | humanizeDuration }}"
+          description: >-
+            The kernel reports an offset above 0.5 s. SigV4 rejects requests
+            when clocks differ too much, and a step correction can move
+            wall time backwards.
+          runbook: "docs/PREFLIGHT.md#alerts"
+
+      - alert: RustFSClockNotSynchronized
+        expr: node_timex_sync_status == 0
+        for: 15m
+        labels:
+          severity: warning
+          component: rustfs-preflight
+        annotations:
+          summary: "Clock on {{ $labels.instance }} is not synchronized"
+          description: "The kernel clock is flagged as unsynchronized (node_timex_sync_status is 0). Check chrony or systemd-timesyncd."
+          runbook: "docs/PREFLIGHT.md#alerts"

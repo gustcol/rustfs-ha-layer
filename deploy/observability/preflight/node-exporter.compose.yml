@@ -1,0 +1,43 @@
+# node_exporter with the textfile collector, for the preflight results and the filesystem alerts.
+#
+#   PREFLIGHT_TEXTFILE_DIR=/var/lib/rustfs-preflight/textfile docker compose -f node-exporter.compose.yml up -d
+#
+# The preflight writes into that directory (scripts/preflight/preflight.sh --prom "$DIR/rustfs_preflight.prom").
+# Only the collectors the rules need are enabled. The filesystem collector skips network filesystems and
+# autofs on purpose: a hung CIFS or NFS mount makes statfs block and the whole scrape stops answering.
+# If a RustFS path really is on a network filesystem, remove it from the exclude list for that host and
+# accept the risk (the preflight reports such a path as a failure for data anyway).
+#
+# The image tag is pinned; node_exporter 1.9.1 is the version the fixtures under tests/fixtures were
+# captured from. Metric names were checked against those scrapes (tests/run.sh).
+name: ${PREFLIGHT_OBS_PROJECT:-rustfs-preflight-obs}
+
+services:
+  node-exporter:
+    image: prom/node-exporter:v1.9.1@sha256:d00a542e409ee618a4edc67da14dd48c5da66726bbd5537ab2af9c1dfc442c8a
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=:9100
+      - --collector.disable-defaults
+      - --collector.filesystem
+      - --collector.diskstats
+      - --collector.timex
+      - --collector.zfs
+      - --collector.textfile
+      - --collector.textfile.directory=/textfile
+      - --collector.filesystem.fs-types-exclude=^(autofs|cifs|smb3|nfs|nfs4|fuse.*|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|ramfs|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs)$$
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|snap|var/lib/(docker|kubelet|rancher|containers)(/.+)?)($$|/)
+    pid: host
+    ports:
+      - "${NODE_EXPORTER_BIND:-127.0.0.1}:${NODE_EXPORTER_PORT:-9100}:9100"
+    volumes:
+      - /:/host:ro,rslave
+      - ${PREFLIGHT_TEXTFILE_DIR:?set PREFLIGHT_TEXTFILE_DIR}:/textfile:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 100
