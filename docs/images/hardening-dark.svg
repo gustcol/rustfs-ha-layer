@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 770" width="760" height="770" role="img" aria-labelledby="ttl dsc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="ttl">Container hardening layers and the preflight gate</title>
+<desc id="dsc">A filesystem preflight, still in progress, runs before docker compose up and stops the start if the data directory fails its probes. The hardened stack then wraps each container in layers: kernel seccomp and AppArmor, an internal network with only HAProxy published on loopback, and per container a non-root user, read-only root filesystem, dropped capabilities, resource limits and secrets as files. Images are pinned by digest.</desc>
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#9198a1"/></marker>
+<marker id="ahs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9198a1"/></marker>
+</defs>
+<rect width="760" height="770" fill="#0d1117"/>
+<rect x="30" y="20" width="700" height="124" rx="10" fill="#3a2e05" stroke="#d29922" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="start"><tspan x="44" y="49.3">Preflight gate (in progress, not in this repository yet)</tspan></text>
+<text font-size="14" font-weight="400" fill="#9198a1" text-anchor="start"><tspan x="44" y="73.1">fsprobe.sh measures the data directory and prints facts, no verdicts:</tspan><tspan x="44" y="91.1">mount and device, write/rename/delete/exec, fsync latency,</tspan><tspan x="44" y="109.1">timestamps, name length and case folding, xattr limits.</tspan><tspan x="44" y="127.1">Runs on the host and as uid 10001 inside the pinned image.</tspan></text>
+<path d="M380 144 L380 196" fill="none" stroke="#9198a1" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="351" y="158" width="58" height="24" rx="12" fill="#0f2d1a" stroke="#3fb950" stroke-width="1.4"/>
+<text x="380" y="174.9" font-size="14" font-weight="650" fill="#e6edf3" text-anchor="middle">pass</text>
+<path d="M412 170 L530 170" fill="none" stroke="#9198a1" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="536.5" y="158" width="191" height="24" rx="12" fill="#3d1418" stroke="#f85149" stroke-width="1.4"/>
+<text x="632" y="174.9" font-size="14" font-weight="650" fill="#e6edf3" text-anchor="middle">fail: do not start</text>
+<rect x="230" y="198" width="300" height="50" rx="10" fill="#0c2d6b" stroke="#58a6ff" stroke-width="1.6"/>
+<text font-size="17" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="380" y="221.45">docker compose up</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="380" y="243.64999999999998">base stack plus hardening override</tspan></text>
+<path d="M380 248 L380 274" fill="none" stroke="#9198a1" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="30" y="274" width="700" height="382" rx="14" fill="#161b22" fill-opacity="0.4" stroke="#3d444d" stroke-width="1.6"/>
+<text font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start"><tspan x="46" y="300">Kernel and runtime</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="start"><tspan x="46" y="320">default seccomp profile, AppArmor docker-default (the stock profile plus one unix rule where a host needs it)</tspan></text>
+<rect x="50" y="338" width="660" height="300" rx="14" fill="#0c2d6b" fill-opacity="0.25" stroke="#58a6ff" stroke-width="1.6"/>
+<text font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start"><tspan x="66" y="364">Network</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="start"><tspan x="66" y="384">internal backend network; only HAProxy is published, on 127.0.0.1; the stats port is not published</tspan></text>
+<rect x="70" y="402" width="620" height="220" rx="14" fill="#0f2d1a" fill-opacity="0.25" stroke="#3fb950" stroke-width="1.6"/>
+<text font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start"><tspan x="86" y="428">Each container (RustFS 10001, HAProxy 99)</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="start"><tspan x="86" y="448">non-root, read-only root filesystem, /tmp as noexec tmpfs,</tspan><tspan x="86" y="466">all capabilities dropped, no-new-privileges</tspan></text>
+<rect x="90" y="492" width="180" height="112" rx="10" fill="#161b22" stroke="#3d444d" stroke-width="1.6"/>
+<text font-size="16" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="180" y="515.6">Limits</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="180" y="537.45">cpus, memory, pids</tspan><tspan x="180" y="554.45">nofile 65536, init: true</tspan><tspan x="180" y="571.45">log rotation</tspan></text>
+<rect x="290" y="492" width="180" height="112" rx="10" fill="#161b22" stroke="#3d444d" stroke-width="1.6"/>
+<text font-size="16" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="380" y="515.6">Secrets as files</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="380" y="537.45">/run/secrets, not in</tspan><tspan x="380" y="554.45">the environment or in</tspan><tspan x="380" y="571.45">docker inspect</tspan></text>
+<rect x="490" y="492" width="180" height="112" rx="10" fill="#161b22" stroke="#3d444d" stroke-width="1.6"/>
+<text font-size="16" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="580" y="515.6">Health checks</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="580" y="537.45">/health/ready on nodes</tspan><tspan x="580" y="554.45">loopback check on</tspan><tspan x="580" y="571.45">HAProxy</tspan></text>
+<rect x="30" y="678" width="700" height="64" rx="10" fill="#161b22" stroke="#3d444d" stroke-width="1.6"/>
+<text font-size="16" font-weight="650" fill="#e6edf3" text-anchor="start"><tspan x="40" y="701.6">Supply chain</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="start"><tspan x="40" y="723.45">images pinned by digest; Trivy and Grype scans, Syft SBOM, signature check (results age quickly)</tspan></text>
+</svg>

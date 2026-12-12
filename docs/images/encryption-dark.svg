@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 770" width="760" height="770" role="img" aria-labelledby="ttl dsc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="ttl">Encryption: every network hop and where the keys are</title>
+<desc id="dsc">A client connects to HAProxy, HAProxy to a RustFS node, nodes to each other, and a node to OpenBao Transit. Each hop is TLS 1.3 with the hybrid key exchange group X25519MLKEM768 when both ends offer it. RustFS generates the data key for each object and has OpenBao Transit wrap it; objects are AES-256-GCM ciphertext on disk. An HSM can optionally seal OpenBao. Authentication is classical everywhere.</desc>
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#9198a1"/></marker>
+<marker id="ahs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9198a1"/></marker>
+</defs>
+<rect width="760" height="770" fill="#0d1117"/>
+<rect x="30" y="24" width="250" height="66" rx="10" fill="#161b22" stroke="#3d444d" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="155" y="53.3">S3 client</tspan></text>
+<path d="M155 90 L155 150" fill="none" stroke="#9198a1" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="78.5" y="108" width="153" height="24" rx="12" fill="#2b1744" stroke="#a371f7" stroke-width="1.4"/>
+<text x="155" y="124.9" font-size="14" font-weight="650" fill="#e6edf3" text-anchor="middle">X25519MLKEM768</text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="start"><tspan x="240" y="125">if offered</tspan></text>
+<rect x="30" y="150" width="250" height="70" rx="10" fill="#0c2d6b" stroke="#58a6ff" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="155" y="179.3">HAProxy 3.2</tspan></text>
+<text font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="155" y="203.10000000000002">TLS edge, OpenSSL 3.5</tspan></text>
+<path d="M155 220 L155 276" fill="none" stroke="#9198a1" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="78.5" y="236" width="153" height="24" rx="12" fill="#2b1744" stroke="#a371f7" stroke-width="1.4"/>
+<text x="155" y="252.9" font-size="14" font-weight="650" fill="#e6edf3" text-anchor="middle">X25519MLKEM768</text>
+<rect x="30" y="276" width="250" height="84" rx="10" fill="#0c2d6b" stroke="#58a6ff" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="155" y="305.3">RustFS node</tspan></text>
+<text font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="155" y="329.1">generates the data key</tspan><tspan x="155" y="347.1">encrypts with AES-256-GCM</tspan></text>
+<path d="M280 318 L480 318" fill="none" stroke="#9198a1" stroke-width="1.8" marker-end="url(#ah)" marker-start="url(#ahs)"/>
+<rect x="303.5" y="284" width="153" height="24" rx="12" fill="#2b1744" stroke="#a371f7" stroke-width="1.4"/>
+<text x="380" y="300.9" font-size="14" font-weight="650" fill="#e6edf3" text-anchor="middle">X25519MLKEM768</text>
+<rect x="480" y="276" width="250" height="84" rx="10" fill="#0c2d6b" stroke="#58a6ff" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="605" y="305.3">other RustFS nodes</tspan></text>
+<text font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="605" y="329.1">cluster traffic between</tspan><tspan x="605" y="347.1">the four nodes</tspan></text>
+<path d="M200 360 L200 482 L480 482" fill="none" stroke="#9198a1" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="263.5" y="470" width="153" height="24" rx="12" fill="#2b1744" stroke="#a371f7" stroke-width="1.4"/>
+<text x="340" y="486.9" font-size="14" font-weight="650" fill="#e6edf3" text-anchor="middle">X25519MLKEM768</text>
+<rect x="480" y="440" width="250" height="84" rx="10" fill="#2b1744" stroke="#a371f7" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="605" y="469.3">OpenBao Transit</tspan></text>
+<text font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="605" y="493.1">key rustfs-sse, aes256-gcm96</tspan><tspan x="605" y="511.1">never leaves OpenBao</tspan></text>
+<path d="M90 360 L90 572" fill="none" stroke="#9198a1" stroke-width="1.8" marker-end="url(#ah)"/>
+<text font-size="14" font-weight="400" fill="#9198a1" text-anchor="start"><tspan x="102" y="470">ciphertext</tspan></text>
+<rect x="30" y="574" width="350" height="90" rx="10" fill="#2b1744" stroke="#a371f7" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="205" y="603.3">On disk: ciphertext only</tspan></text>
+<text font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="205" y="627.0999999999999">SSE-S3 and SSE-C objects, including</tspan><tspan x="205" y="645.0999999999999">small ones kept inside xl.meta</tspan></text>
+<path d="M605 574 L605 524" fill="none" stroke="#9198a1" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="start"><tspan x="617" y="556">unseals</tspan></text>
+<rect x="480" y="576" width="250" height="88" rx="10" fill="#161b22" stroke="#3d444d" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="605" y="605.3">HSM seal (optional)</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="605" y="627.8499999999999">PKCS#11, tested with SoftHSM2</tspan><tspan x="605" y="644.8499999999999">YubiHSM 2: written, not run</tspan></text>
+<rect x="380" y="24" width="350" height="214" rx="14" fill="#2b1744" fill-opacity="0.25" stroke="#a371f7" stroke-width="1.6"/>
+<text font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start"><tspan x="396" y="52">Where the data key lives</tspan></text>
+<text font-size="14" font-weight="400" fill="#e6edf3" text-anchor="start"><tspan x="396" y="80">1  The node makes a random data key per</tspan><tspan x="396" y="98">    object and encrypts the data with it.</tspan></text>
+<text font-size="14" font-weight="400" fill="#e6edf3" text-anchor="start"><tspan x="396" y="120">2  The plaintext key goes to OpenBao over</tspan><tspan x="396" y="138">    the TLS hop. Transit returns it wrapped.</tspan></text>
+<text font-size="14" font-weight="400" fill="#e6edf3" text-anchor="start"><tspan x="396" y="160">3  The wrapped key is stored with the object.</tspan><tspan x="396" y="178">    The plaintext key is not stored.</tspan></text>
+<text font-size="14" font-weight="400" fill="#e6edf3" text-anchor="start"><tspan x="396" y="200">4  A read sends the wrapped key to Transit.</tspan><tspan x="396" y="218">    OpenBao down: reads and writes fail.</tspan></text>
+<text font-size="14" font-weight="400" fill="#9198a1" text-anchor="start"><tspan x="30" y="700">Every chip is TLS 1.3 with key exchange group X25519MLKEM768 (hybrid: X25519 plus ML-KEM-768).</tspan><tspan x="30" y="720">Default mode falls back to X25519 for clients that do not offer it; strict mode refuses them.</tspan><tspan x="30" y="740">Authentication stays classical: ECDSA P-256 certificates, SigV4, AppRole secrets.</tspan></text>
+</svg>

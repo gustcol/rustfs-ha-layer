@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 650" width="760" height="650" role="img" aria-labelledby="ttl dsc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="ttl">RustFS HA layer: overview</title>
+<desc id="dsc">An S3 client talks to HAProxy, which balances over a four-node RustFS distributed cluster with erasure coding. Four optional parts hang off the cluster: OpenBao Transit as key server, monitoring through an OpenTelemetry Collector, Prometheus and Grafana, a backup target filled by rclone, and a second site fed by asynchronous bucket replication.</desc>
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#59636e"/></marker>
+<marker id="ahs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#59636e"/></marker>
+</defs>
+<rect width="760" height="650" fill="#ffffff"/>
+<rect x="280" y="20" width="200" height="54" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="380" y="49.3">S3 client</tspan></text>
+<path d="M380 74 L380 122" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="392" y="104">S3 API over HTTP or TLS</tspan></text>
+<rect x="170" y="124" width="420" height="78" rx="10" fill="#ddf4ff" stroke="#0969da" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="380" y="153.3">HAProxy 3.2</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="380" y="177.10000000000002">round robin, health check on /health/ready</tspan><tspan x="380" y="195.10000000000002">retries only if the connection never opened</tspan></text>
+<path d="M380 202 L380 244" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="392" y="228">any node serves any request</tspan></text>
+<rect x="40" y="246" width="680" height="176" rx="14" fill="#dafbe1" fill-opacity="0.3" stroke="#1a7f37" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#1a7f37" text-anchor="start"><tspan x="54" y="269">RustFS 1.0.7, official image, unmodified</tspan></text>
+<rect x="60" y="292" width="150" height="78" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="135" y="321.3">node0</tspan></text>
+<text font-size="15" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="135" y="346.35">4 drives</tspan></text>
+<rect x="225" y="292" width="150" height="78" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="300" y="321.3">node1</tspan></text>
+<text font-size="15" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="300" y="346.35">4 drives</tspan></text>
+<rect x="390" y="292" width="150" height="78" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="465" y="321.3">node2</tspan></text>
+<text font-size="15" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="465" y="346.35">4 drives</tspan></text>
+<rect x="555" y="292" width="150" height="78" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="630" y="321.3">node3</tspan></text>
+<text font-size="15" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="630" y="346.35">4 drives</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="380" y="402">16 drives in one erasure set. One node down is fine, two is not.</tspan></text>
+<path d="M117 422 L117 478" fill="none" stroke="#59636e" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="125" y="456">data keys</tspan></text>
+<rect x="40" y="480" width="155" height="118" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text font-size="17" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="117.5" y="508.45">OpenBao Transit</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="117.5" y="531.9">wraps the data keys</tspan><tspan x="117.5" y="549.9">of encrypted objects</tspan><tspan x="117.5" y="567.9">(SSE-S3)</tspan></text>
+<path d="M292 422 L292 478" fill="none" stroke="#59636e" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="300" y="456">OTLP push</tspan></text>
+<rect x="215" y="480" width="155" height="118" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text font-size="17" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="292.5" y="508.45">Monitoring</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="292.5" y="531.9">RustFS pushes OTLP</tspan><tspan x="292.5" y="549.9">to a Collector, then</tspan><tspan x="292.5" y="567.9">Prometheus, Grafana</tspan></text>
+<path d="M467 422 L467 478" fill="none" stroke="#59636e" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="475" y="456">rclone</tspan></text>
+<rect x="390" y="480" width="155" height="118" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text font-size="17" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="467.5" y="508.45">Backup target</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="467.5" y="531.9">rclone sync from the</tspan><tspan x="467.5" y="549.9">cluster to a second</tspan><tspan x="467.5" y="567.9">server, delete guard</tspan></text>
+<path d="M642 422 L642 478" fill="none" stroke="#59636e" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="650" y="456">replication</tspan></text>
+<rect x="565" y="480" width="155" height="118" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text font-size="17" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="642.5" y="508.45">Second site</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="642.5" y="531.9">another RustFS,</tspan><tspan x="642.5" y="549.9">bucket replication,</tspan><tspan x="642.5" y="567.9">asynchronous</tspan></text>
+<path d="M40 628 H76" stroke="#59636e" stroke-width="1.8" fill="none" marker-end="url(#ah)"/>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="86" y="633">request path</tspan></text>
+<path d="M200 628 H236" stroke="#59636e" stroke-width="1.8" stroke-dasharray="6 5" fill="none" marker-end="url(#ah)"/>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="246" y="633">optional part, off by default</tspan></text>
+</svg>

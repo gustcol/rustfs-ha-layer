@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 612" width="840" height="612" role="img" aria-labelledby="ttl dsc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="ttl">Three topologies and their status</title>
+<desc id="dsc">Three columns. A, distributed cluster, is the default and is tested: HAProxy in front of four erasure-coded nodes. B, read-only replicas, is tested with caveats and works only with a 1.0.4 replica image: HAProxy answers GET and HEAD only, replicas read a volume that one writer owns. C, the HAProxy cache, is experimental: B plus a 256 MB response cache that can serve stale objects for up to five minutes.</desc>
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#59636e"/></marker>
+<marker id="ahs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#59636e"/></marker>
+</defs>
+<rect width="840" height="612" fill="#ffffff"/>
+<rect x="20" y="14" width="240" height="584" rx="14" fill="#f6f8fa" fill-opacity="0.5" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="18" font-weight="700" fill="#1f2328" text-anchor="start"><tspan x="36" y="44">A  Distributed cluster</tspan></text>
+<rect x="36.5" y="60" width="77" height="24" rx="12" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.4"/>
+<text x="75" y="76.9" font-size="14" font-weight="650" fill="#1f2328" text-anchor="middle">tested</text>
+<rect x="300" y="14" width="240" height="584" rx="14" fill="#f6f8fa" fill-opacity="0.5" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="18" font-weight="700" fill="#1f2328" text-anchor="start"><tspan x="316" y="44">B  Read-only replicas</tspan></text>
+<rect x="316.5" y="60" width="201" height="24" rx="12" fill="#fff8c5" stroke="#9a6700" stroke-width="1.4"/>
+<text x="417" y="76.9" font-size="14" font-weight="650" fill="#1f2328" text-anchor="middle">tested with caveats</text>
+<rect x="580" y="14" width="240" height="584" rx="14" fill="#f6f8fa" fill-opacity="0.5" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="18" font-weight="700" fill="#1f2328" text-anchor="start"><tspan x="596" y="44">C  HAProxy cache</tspan></text>
+<rect x="596" y="60" width="134" height="24" rx="12" fill="#fbefff" stroke="#8250df" stroke-width="1.4"/>
+<text x="663" y="76.9" font-size="14" font-weight="650" fill="#1f2328" text-anchor="middle">experimental</text>
+<rect x="56" y="106" width="168" height="52" rx="10" fill="#ddf4ff" stroke="#0969da" stroke-width="1.6"/>
+<text font-size="17" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="140" y="130.45">HAProxy</tspan></text>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="140" y="152.64999999999998">health check per node</tspan></text>
+<path d="M140 158 L59 206" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="36" y="208" width="46" height="44" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="59" y="230.75">n0</tspan></text>
+<path d="M140 158 L113 206" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="90" y="208" width="46" height="44" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="113" y="230.75">n1</tspan></text>
+<path d="M140 158 L167 206" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="144" y="208" width="46" height="44" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="167" y="230.75">n2</tspan></text>
+<path d="M140 158 L221 206" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="198" y="208" width="46" height="44" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="221" y="230.75">n3</tspan></text>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="140" y="276">4 nodes, one erasure set</tspan></text>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="140" y="295">any node reads and writes</tspan></text>
+<rect x="336" y="106" width="168" height="52" rx="10" fill="#ddf4ff" stroke="#0969da" stroke-width="1.6"/>
+<text font-size="17" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="420" y="130.45">HAProxy</tspan></text>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="420" y="152.64999999999998">GET and HEAD only</tspan></text>
+<path d="M420 158 L365 196" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="316" y="198" width="98" height="40" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="365" y="219.75">replica</tspan></text>
+<path d="M365 238 L365 262" fill="none" stroke="#59636e" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<path d="M420 158 L475 196" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="426" y="198" width="98" height="40" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="475" y="219.75">replica</tspan></text>
+<path d="M475 238 L475 262" fill="none" stroke="#59636e" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<rect x="316" y="264" width="208" height="34" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="420" y="284.75">shared volume</tspan></text>
+<path d="M420 340 L420 298" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="370" y="342" width="100" height="34" rx="10" fill="#ddf4ff" stroke="#0969da" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="420" y="362.75">writer</tspan></text>
+<rect x="616" y="106" width="168" height="52" rx="10" fill="#fff8c5" stroke="#9a6700" stroke-width="1.6"/>
+<text font-size="17" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="700" y="130.45">HAProxy + cache</tspan></text>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="700" y="152.64999999999998">GET, HEAD only, 256 MB</tspan></text>
+<path d="M700 158 L645 196" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="596" y="198" width="98" height="40" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="645" y="219.75">replica</tspan></text>
+<path d="M645 238 L645 262" fill="none" stroke="#59636e" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<path d="M700 158 L755 196" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="706" y="198" width="98" height="40" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="755" y="219.75">replica</tspan></text>
+<path d="M755 238 L755 262" fill="none" stroke="#59636e" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<rect x="596" y="264" width="208" height="34" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="700" y="284.75">shared volume</tspan></text>
+<path d="M700 340 L700 298" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="650" y="342" width="100" height="34" rx="10" fill="#ddf4ff" stroke="#0969da" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="700" y="362.75">writer</tspan></text>
+<text font-size="14" font-weight="400" fill="#1f2328" text-anchor="start"><tspan x="36" y="412">Any node reads and writes.</tspan><tspan x="36" y="431">HAProxy drops a node when</tspan><tspan x="36" y="450">/health/ready stops saying</tspan><tspan x="36" y="469">200.</tspan><tspan x="36" y="488">Needs quorum: one node down</tspan><tspan x="36" y="507">is survivable, two is not.</tspan><tspan x="36" y="526">Smoke test runs in CI.</tspan><tspan x="36" y="545">Failure runs: see the timeline.</tspan></text>
+<text font-size="14" font-weight="400" fill="#1f2328" text-anchor="start"><tspan x="316" y="412">One writer, read-only readers</tspan><tspan x="316" y="431">on the same volume.</tspan><tspan x="316" y="450">Works with a 1.0.4 replica</tspan><tspan x="316" y="469">image only. 1.0.7 exits on a</tspan><tspan x="316" y="488">read-only data directory.</tspan><tspan x="316" y="507">An overlay workaround served</tspan><tspan x="316" y="526">stale and deleted objects.</tspan><tspan x="316" y="545">Bucket config on replicas can</tspan><tspan x="316" y="564">be stale: restart them.</tspan></text>
+<text font-size="14" font-weight="400" fill="#1f2328" text-anchor="start"><tspan x="596" y="412">B plus an HAProxy cache for</tspan><tspan x="596" y="431">presigned GETs.</tspan><tspan x="596" y="450">No invalidation: an overwrite</tspan><tspan x="596" y="469">or delete is served stale for</tspan><tspan x="596" y="488">up to 5 minutes.</tspan><tspan x="596" y="507">A hit skips the server checks,</tspan><tspan x="596" y="526">so it outlives revoked access.</tspan><tspan x="596" y="545">Benchmark use. Keep it off</tspan><tspan x="596" y="564">when encryption is on.</tspan></text>
+</svg>
