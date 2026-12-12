@@ -1,0 +1,79 @@
+# Container hardening profile
+
+Compose overrides and helper files that harden the layer's stacks without editing them.
+The full description, the threat model and the test evidence are in
+[docs/CONTAINER-HARDENING.md](../../docs/CONTAINER-HARDENING.md).
+
+## What is here
+
+| Path | Purpose |
+|------|---------|
+| `docker-compose.hardening.distributed.yaml` | Override for `../docker-compose.test-distributed.yaml` (HAProxy and four RustFS nodes). |
+| `docker-compose.hardening.single.yaml` | Override for `docker-compose-simple.yml` at the repository root (one RustFS node). It also adds HAProxy, which that file does not have. |
+| `haproxy/haproxy-distributed.hardened.cfg`, `haproxy/haproxy-single.hardened.cfg` | HAProxy configuration with a loopback health listener and a hard stop limit. |
+| `apparmor/rustfs-hardening-default` | The stock Docker AppArmor profile plus one unix socket rule. Needed only on hosts where the stock profile blocks the server (see the document, section on host differences). |
+| `docker-compose.hardening.apparmor.*.yaml` | Select that profile. `compose.sh` adds them when `RUSTFS_APPARMOR_PROFILE` is set. |
+| `docker-compose.baseline.apparmor.yaml` | Test aid for comparing against the unhardened base file on such hosts. |
+| `helm/values-hardening.yaml`, `helm/networkpolicy-example.yaml` | The same controls for the Helm chart. |
+| `scan/` | Ignore files for the vulnerability scans. Empty on purpose, see its README. |
+
+Scripts are in `scripts/hardening/`. Everything needs Docker Compose 2.24 or later (the override
+files use `!override` and `!reset`) and bash 4.
+
+## Quick start
+
+```bash
+# 1. credentials, as files in a 0700 directory (values are never printed)
+scripts/hardening/gen-secrets.sh "$HOME/rustfs-secrets"
+export RUSTFS_SECRETS_DIR="$HOME/rustfs-secrets"
+
+# 2. start a layout; compose.sh adds the override and a project name
+scripts/hardening/compose.sh distributed up -d      # or: single up -d
+# the published port is 127.0.0.1:8090 (RUSTFS_PROXY_PORT, RUSTFS_BIND_ADDR change it)
+
+# 3. check what is running against the profile
+scripts/hardening/audit.sh -p rustfs-hardened-distributed --secrets-dir "$RUSTFS_SECRETS_DIR"
+
+# 4. exercise it
+scripts/hardening/smoke.sh -e 127.0.0.1:8090 -s "$RUSTFS_SECRETS_DIR" -p rustfs-hardened-distributed
+```
+
+If the nodes exit at start with `failed to create UnixStream: Permission denied`, run
+`scripts/hardening/apparmor-profile.sh status`. When it says the stock profile blocks unix
+sockets, load the profile once as root with `apparmor-profile.sh load` and add
+`RUSTFS_APPARMOR_PROFILE=rustfs-hardening-default` to the environment.
+
+On a single machine where the four data directories share one disk, RustFS refuses to start
+unless `RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true` is set. That is a test setting, as in the base files.
+
+## Reading the HAProxy stats page
+
+The stats page is not published. Read it from inside the HAProxy container, where the password is
+in the secret file:
+
+```bash
+docker compose -p rustfs-hardened-distributed exec -T haproxy sh -c \
+  'wget -q -O - --header "Authorization: Basic $(printf "admin:%s" "$(cat /run/secrets/haproxy_stats_password)" | base64)" "http://127.0.0.1:8404/stats;csv"'
+```
+
+## Migrating a stack that ran as root
+
+Data written by the old `user: root` stack is owned by root. The init container changes the owner of
+looks at the owner of the first two directory levels and, only if something is not owned by
+10001, runs `chown -R` once. Start the hardened override on the same project name and volumes and it migrates
+the data in place. This was tested: an object written by the root stack was read back intact. Take
+a copy of important data before you try it on a real deployment.
+
+## Scripts
+
+| Script | What it does |
+|--------|--------------|
+| `gen-secrets.sh` | Creates the secret files and a 0600 `client.env` for test clients. |
+| `compose.sh` | Runs `docker compose` for a layout with the override, project name and secrets directory set. `--baseline` runs the unhardened base file. |
+| `audit.sh` | Read-only audit of a running project against the profile. PASS or FAIL per container and check. |
+| `config-check.sh` | The same rules applied to the rendered compose model, without starting anything. |
+| `smoke.sh`, `resilience.sh`, `negative.sh`, `bench.sh` | S3 smoke test, restart and node-kill test, negative tests of each control, short performance workload. |
+| `run-host-test.sh` | Runs all of the above on one Docker host and cleans up. |
+| `ownership-experiment.sh` | Shows when the image can and cannot write its data directory as uid 10001. |
+| `apparmor-profile.sh` | Load, unload or check the AppArmor profile. |
+| `scan-images.sh`, `sbom.sh`, `verify-signatures.sh`, `lint.sh` | Trivy and Grype scan, Syft SBOM, signature and attestation check, hadolint and Trivy config. |

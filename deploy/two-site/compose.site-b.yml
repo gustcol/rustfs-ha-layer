@@ -1,0 +1,79 @@
+# Site B of the two-site RustFS profile: one single-node, single-drive RustFS
+# 1.0.7 container behind TLS, published on one specific LAN address.
+#
+# Required environment (written to etc/site.env by scripts/prepare-site.sh):
+#   TWOSITE_HOME   per-server working directory holding creds/ and etc/
+#   SITE_BIND_IP   LAN address of this server to publish the S3 port on (never 0.0.0.0)
+# Optional:
+#   S3_PORT (39400), RUSTFS_CPUS (2), RUSTFS_MEM (2g), RELAY_SUBNET (172.30.200.0/24)
+#
+# Start:  docker compose -p rustfsha-twosite -f compose.site-b.yml --env-file "$TWOSITE_HOME/etc/site.env" up -d
+name: rustfsha-twosite
+
+services:
+  rustfs-b:
+    image: rustfs/rustfs:1.0.7
+    container_name: rustfsha-twosite-b
+    user: "10001:10001"
+    restart: "no"
+    security_opt:
+      - "no-new-privileges:true"
+      # Hosts whose AppArmor profile denies the unix sockets the runtime needs
+      # (container exits at startup with "failed to create UnixStream") can set
+      # EXTRA_SECURITY_OPT=apparmor=unconfined for this container only.
+      - "${EXTRA_SECURITY_OPT:-no-new-privileges=true}"
+    cap_drop:
+      - ALL
+    cpus: ${RUSTFS_CPUS:-2}
+    mem_limit: ${RUSTFS_MEM:-2g}
+    memswap_limit: ${RUSTFS_MEM:-2g}
+    pids_limit: 1024
+    ports:
+      - "${SITE_BIND_IP:?set SITE_BIND_IP to this server's LAN address}:${S3_PORT:-39400}:9000"
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_TLS_PATH: /opt/tls
+      RUSTFS_OBS_LOGGER_LEVEL: info
+      RUSTFS_OBS_LOG_DIRECTORY: /logs
+    env_file:
+      # RUSTFS_ACCESS_KEY / RUSTFS_SECRET_KEY, generated on the server, mode 600
+      - ${TWOSITE_HOME:?set TWOSITE_HOME}/creds/b-root.compose.env
+      # optional tuning overrides, for example RUSTFS_REPL_* values
+      - path: ${TWOSITE_HOME}/etc/extra-b.env
+        required: false
+    volumes:
+      - rustfsha-twosite-b-data:/data
+      - rustfsha-twosite-b-tls:/opt/tls:ro
+      - rustfsha-twosite-b-logs:/logs
+    networks:
+      - twosite
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--cacert", "/opt/tls/ca.crt", "https://127.0.0.1:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+networks:
+  twosite:
+    name: rustfsha-twosite-net
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${RELAY_SUBNET:-172.30.200.0/24}
+          gateway: ${RELAY_GATEWAY:-172.30.200.1}
+
+volumes:
+  rustfsha-twosite-b-data:
+    name: rustfsha-twosite-b-data
+  rustfsha-twosite-b-tls:
+    name: rustfsha-twosite-b-tls
+  rustfsha-twosite-b-logs:
+    name: rustfsha-twosite-b-logs

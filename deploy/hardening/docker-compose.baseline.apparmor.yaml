@@ -1,0 +1,22 @@
+# Test aid only. On a host where the stock docker-default profile blocks unix sockets, the
+# unhardened base file cannot start at all (the official image and the base file both fail with
+# "failed to create UnixStream: Permission denied"). For the migration and the performance
+# comparison the baseline is therefore started with the same AppArmor profile as the hardened
+# stack, so that the two differ only by the hardening. compose.sh --baseline adds this file when
+# RUSTFS_APPARMOR_PROFILE is set.
+services:
+  node0:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE:?set RUSTFS_APPARMOR_PROFILE}
+  node1:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE}
+  node2:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE}
+  node3:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE}
+  haproxy:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE}

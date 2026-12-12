@@ -1,0 +1,23 @@
+# Extra override for hosts where the stock docker-default AppArmor profile blocks unix sockets
+# (see apparmor/rustfs-hardening-default for the reason). compose.sh adds it when
+# RUSTFS_APPARMOR_PROFILE is set. It only selects a different AppArmor profile; the profile is the
+# stock one plus a unix rule, not unconfined.
+services:
+  init-perms:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE:?set RUSTFS_APPARMOR_PROFILE}
+  node0:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE}
+  node1:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE}
+  node2:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE}
+  node3:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE}
+  haproxy:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE}

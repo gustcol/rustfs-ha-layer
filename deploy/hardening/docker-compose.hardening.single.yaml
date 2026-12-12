@@ -1,0 +1,166 @@
+# Hardening override for ../../../docker-compose-simple.yml (single RustFS node with four
+# data directories). The base file has no proxy, so this override adds HAProxy in front.
+#
+#   scripts/hardening/compose.sh single up -d
+#
+# Equivalent manual form (run from the repository root, with the secrets directory set):
+#   docker compose -f docker-compose-simple.yml \
+#                  -f deploy/hardening/docker-compose.hardening.single.yaml up -d
+#
+# Paths below are relative to the first -f file, which is the repository root here.
+#
+# Notes on what is replaced rather than merged:
+#   - environment: the base file sets RUSTFS_ACCESS_KEY=rustfsadmin in plain text; a merge
+#     cannot delete it and the entrypoint rejects a key together with its _FILE twin.
+#   - volumes, ports, networks, healthcheck: the base publishes 9000 and 9001 on all
+#     interfaces, mounts a log volume and checks the console, which is turned off here.
+# Needs Compose 2.24 or later. Tested with 2.26.1 and 5.8.0.
+
+x-hardening-common: &hardening-common
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+  stop_grace_period: 30s
+
+services:
+  # The base file's root helper chowns the volumes. Kept as the init step, but reduced to
+  # what it needs: the pinned RustFS image instead of an unpinned alpine, two capabilities
+  # (CHOWN, DAC_READ_SEARCH), no network, read-only root, and no recursive chown on every start.
+  volume-permission-helper:
+    <<: *hardening-common
+    image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+    user: "0:0"
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    network_mode: none
+    restart: "no"
+    entrypoint: ["/bin/sh", "-ec"]
+    command: !override
+      - |
+        for d in /data/rustfs0 /data/rustfs1 /data/rustfs2 /data/rustfs3; do
+          bad=$$(find "$$d" -maxdepth 2 \( ! -user 10001 -o ! -group 10001 \) -print -quit)
+          if [ -n "$$bad" ]; then
+            echo "fixing ownership of $$d"
+            chown -R 10001:10001 "$$d"
+          fi
+        done
+    volumes: !override
+      - rustfs_data_0:/data/rustfs0
+      - rustfs_data_1:/data/rustfs1
+      - rustfs_data_2:/data/rustfs2
+      - rustfs_data_3:/data/rustfs3
+    mem_limit: 128m
+    memswap_limit: 128m
+    pids_limit: 32
+    cpus: 0.5
+
+  rustfs:
+    <<: *hardening-common
+    image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+    # The base file pins a container name; drop it so names follow the project name.
+    container_name: !reset null
+    # The base file already lists no-new-privileges; Compose 2.26 rejects a duplicate entry.
+    security_opt: !override
+      - no-new-privileges:true
+    user: "10001:10001"
+    # See the distributed override: RustFS as PID 1 leaves orphaned children as zombies.
+    init: true
+    restart: unless-stopped
+    environment: !override
+      RUSTFS_VOLUMES: "/data/rustfs{0...3}"
+      RUSTFS_ADDRESS: "0.0.0.0:9000"
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY_FILE: /run/secrets/rustfs_access_key
+      RUSTFS_SECRET_KEY_FILE: /run/secrets/rustfs_secret_key
+      RUSTFS_OBS_LOGGER_LEVEL: "info"
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+      RUSTFS_UNSAFE_BYPASS_DISK_CHECK: "${RUSTFS_UNSAFE_BYPASS_DISK_CHECK:-false}"
+    secrets:
+      - rustfs_access_key
+      - rustfs_secret_key
+    ports: !override []
+    volumes: !override
+      - rustfs_data_0:/data/rustfs0
+      - rustfs_data_1:/data/rustfs1
+      - rustfs_data_2:/data/rustfs2
+      - rustfs_data_3:/data/rustfs3
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    networks: !override [backend]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
+      core: 0
+    # RustFS may start up to 1024 blocking threads plus 16 workers (see the distributed override).
+    pids_limit: 2048
+    mem_limit: 2g
+    memswap_limit: 2g
+    cpus: 2
+
+  haproxy:
+    <<: *hardening-common
+    image: haproxy:3.0.30-alpine@sha256:d2b3567d836f3b7d174edb6d6f611ed5308e7966e53a9cd9a597e0415a298efd
+    user: "99:99"
+    restart: unless-stopped
+    secrets:
+      - haproxy_stats_password
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        HAPROXY_STATS_PASSWORD="$$(cat /run/secrets/haproxy_stats_password)"
+        [ -n "$$HAPROXY_STATS_PASSWORD" ] || { echo "empty stats password" >&2; exit 1; }
+        export HAPROXY_STATS_PASSWORD
+        exec docker-entrypoint.sh "$$@"
+      - haproxy-wrapper
+    command: ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+    volumes:
+      - ./deploy/hardening/haproxy/haproxy-single.hardened.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "${RUSTFS_BIND_ADDR:-127.0.0.1}:${RUSTFS_PROXY_PORT:-8090}:8080"
+    networks: [edge, backend]
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+      core: 0
+    pids_limit: 256
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1
+    stop_grace_period: 40s
+
+networks:
+  backend:
+    internal: true
+  edge: {}
+  rustfs-network: !reset null
+
+# The base file declares a `logs` volume used only for /app/logs. Logs go to stdout now.
+volumes:
+  logs: !reset null
+
+secrets:
+  rustfs_access_key:
+    file: ${RUSTFS_SECRETS_DIR:?set RUSTFS_SECRETS_DIR (see scripts/hardening/gen-secrets.sh)}/rustfs_access_key
+  rustfs_secret_key:
+    file: ${RUSTFS_SECRETS_DIR}/rustfs_secret_key
+  haproxy_stats_password:
+    file: ${RUSTFS_SECRETS_DIR}/haproxy_stats_password

@@ -233,6 +233,7 @@ start_server() {
     docker run -d --name "$SERVER_NAME" --network host "${EXTRA_DOCKER_ARGS[@]+"${EXTRA_DOCKER_ARGS[@]}"}" \
         --cpuset-cpus "$SERVER_CPUS" --cpuset-mems "$SERVER_MEMS" --cpus "$SERVER_NCPU" \
         --memory "$SERVER_MEM_LIMIT" --memory-swap "$SERVER_MEM_LIMIT" \
+        --ulimit nofile=65536:65536 \
         --env-file "$ENV_FILE" \
         -e "RUSTFS_ADDRESS=127.0.0.1:$PORT" -e RUSTFS_VOLUMES=/data -e RUSTFS_CONSOLE_ENABLE=false \
         -e RUSTFS_OBS_LOGGER_LEVEL=error \

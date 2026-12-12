@@ -10,6 +10,9 @@
 # destination. Otherwise it is one file. The longest matching row wins, so a file row can
 # override a directory row. Destination "-" means "do not import" and the note says why.
 # A changed file that matches no row is listed as unmapped in the summary and not imported.
+# README.md, docs/README.md, docs/ARCHITECTURE.md and docs/images/ are maintained in this
+# repository; no row may write them, and the import refuses to overwrite any file it did not
+# write itself.
 
 # ha-layer: HA stacks, HAProxy configs, benchmark driver, docs, Helm chart.
 ha-layer	changed	.docker/compose/docker-compose.test-distributed.yaml	deploy/compose/distributed.yaml	approach A
@@ -68,6 +71,14 @@ container-hardening	changed	docs/CONTAINER-HARDENING.md	docs/CONTAINER-HARDENING
 # two-site-replication
 two-site-replication	changed	.docker/compose/two-site/	deploy/two-site/
 two-site-replication	changed	docs/TWO-SITE-REPLICATION.md	docs/TWO-SITE-REPLICATION.md
+
+# fs-preflight: filesystem and host checks before a node joins, with their dashboards.
+fs-preflight	changed	scripts/preflight/	scripts/preflight/
+fs-preflight	changed	.docker/observability/preflight/	deploy/observability/preflight/
+fs-preflight	changed	docs/	docs/
+fs-preflight	changed	docs/ARCHITECTURE.md	-	maintained in this repository
+fs-preflight	changed	docs/README.md	-	maintained in this repository
+fs-preflight	changed	docs/images/	-	maintained in this repository
 
 # Reports (not version controlled).
 perf-harness	dir	perf-harness/	bench/harness/

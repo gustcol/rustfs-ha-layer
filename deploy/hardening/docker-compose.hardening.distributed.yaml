@@ -1,0 +1,200 @@
+# Hardening override for ../compose/distributed.yaml (HAProxy + 4 RustFS nodes).
+#
+# Use it through scripts/hardening/compose.sh, which sets the project name, the secrets
+# directory and the placeholder variables the base file insists on (see README.md):
+#
+#   scripts/hardening/compose.sh distributed up -d
+#
+# Equivalent manual form (run from deploy/compose):
+#   docker compose -f distributed.yaml \
+#                  -f ../hardening/docker-compose.hardening.distributed.yaml up -d
+#
+# What it changes, in one place:
+#   - RustFS runs as 10001:10001 (the image default), not root. Ownership of the data
+#     volumes is fixed by a one-shot init container, not by running the server as root.
+#   - Read-only root filesystem, no capabilities, no-new-privileges, default seccomp and
+#     AppArmor profiles left alone (nothing is set to unconfined).
+#   - Credentials come from files (compose secrets), not from environment variables.
+#   - Backend traffic is on an internal network. Only HAProxy sits on a network that can
+#     publish a port, and only the S3 port is published, on loopback by default.
+#   - Limits: cpus, memory, swap, pids, nofile, log rotation.
+#
+# Compose features used here need Compose 2.24 or later (!override, !reset). Tested with
+# 2.26.1 and 5.8.0.
+
+x-hardening-common: &hardening-common
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    # https://docs.docker.com/engine/reference/run/#security-configuration
+    - no-new-privileges:true
+  logging: &hardening-logging
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+  restart: unless-stopped
+  stop_grace_period: 30s
+
+x-rustfs-hardened: &rustfs-hardened
+  <<: *hardening-common
+  user: "10001:10001"
+  # RustFS as PID 1 never reaps orphaned child processes: measured, an exec'd shell that
+  # leaves background children behind leaves them as zombies that keep counting against
+  # pids_limit until the container is recreated. docker's tini init (a bind mount of the
+  # host's docker-init) reaps them and forwards SIGTERM. HAProxy does not need it: its
+  # master process reaps orphans (checked the same way).
+  init: true
+  # Full environment replacement. The base file sets RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY,
+  # and the entrypoint refuses a variable together with its _FILE twin, and a merge cannot
+  # delete a key. Keep this list in step with the base file.
+  environment: !override
+    RUSTFS_VOLUMES: "http://node{0...3}:9000/data/rustfs{0...3}"
+    RUSTFS_ADDRESS: "0.0.0.0:9000"
+    RUSTFS_CONSOLE_ENABLE: "false"
+    RUSTFS_ACCESS_KEY_FILE: /run/secrets/rustfs_access_key
+    RUSTFS_SECRET_KEY_FILE: /run/secrets/rustfs_secret_key
+    RUSTFS_OBS_LOGGER_LEVEL: "error"
+    # Empty means "log to stdout" (entrypoint.sh, process_log_directory). The image default
+    # is /logs, which would need a writable mount. Docker's json-file driver rotates stdout.
+    RUSTFS_OBS_LOG_DIRECTORY: ""
+    # Test stack only, same reason as in the base file (four directories on one device).
+    RUSTFS_UNSAFE_BYPASS_DISK_CHECK: "${RUSTFS_UNSAFE_BYPASS_DISK_CHECK:-true}"
+  secrets:
+    - rustfs_access_key
+    - rustfs_secret_key
+  tmpfs:
+    # Scratch space (the entrypoint's bootstrap mode uses mktemp under /tmp). Not executable.
+    - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+  # RustFS turns its file-descriptor cache off when the soft nofile limit is below 16384
+  # (crates/ecstore/src/disk/local.rs, MIN_SOFT_NOFILE). Docker's default soft limit is
+  # 1024 on some hosts, so set it explicitly.
+  ulimits:
+    nofile: {soft: 65536, hard: 65536}
+    core: 0
+  # Threads count against pids_limit. RustFS's Tokio runtime may start up to 1024 blocking threads
+  # (DEFAULT_MAX_BLOCKING_THREADS, rustfs/src/server/runtime.rs) plus up to 16 workers, so the
+  # limit has to be above that. The peak measured under the test workload was about 65.
+  memswap_limit: 2g      # same as the 2G memory limit in the base file: no swap
+  deploy:
+    resources:
+      limits:
+        pids: 2048
+  networks: !override [backend]
+  depends_on:
+    init-perms:
+      condition: service_completed_successfully
+
+services:
+  # One-shot: make the data volumes writable by 10001 without running the server as root.
+  # It is the only root container in the stack. It lives for a second, has no network, a
+  # read-only root, and keeps two capabilities: CHOWN to change owners, and DAC_READ_SEARCH
+  # because the data directories are mode 0750 and owned by 10001, which root without that
+  # capability cannot even list. Idempotent: it only recurses when something in the first
+  # two levels is not owned by 10001 (fresh volume, or data written by the old `user: root`
+  # stack). A permission error makes the container fail, so the nodes do not start.
+  init-perms:
+    <<: *hardening-common
+    image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+    user: "0:0"
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    restart: "no"
+    network_mode: none
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for d in /vol/node0 /vol/node1 /vol/node2 /vol/node3; do
+          bad=$$(find "$$d" -maxdepth 2 \( ! -user 10001 -o ! -group 10001 \) -print -quit)
+          if [ -n "$$bad" ]; then
+            echo "fixing ownership of $$d"
+            chown -R 10001:10001 "$$d"
+          fi
+        done
+    volumes:
+      - dist-node0-data:/vol/node0
+      - dist-node1-data:/vol/node1
+      - dist-node2-data:/vol/node2
+      - dist-node3-data:/vol/node3
+    memswap_limit: 128m
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 128M, pids: 32}
+
+  node0:
+    <<: *rustfs-hardened
+  node1:
+    <<: *rustfs-hardened
+  node2:
+    <<: *rustfs-hardened
+  node3:
+    <<: *rustfs-hardened
+
+  haproxy:
+    <<: *hardening-common
+    # 99:99 is the haproxy user of the official image. HAProxy only binds 8080, 8404 and
+    # (loopback) 8081, so it needs no capability. It starts one thread per host CPU up to 64
+    # (65 tasks measured on a 128-core host), so pids_limit has to stay well above that.
+    user: "99:99"
+    environment: !override {}
+    secrets:
+      - haproxy_stats_password
+    # The stats password stays out of `docker inspect`: the wrapper reads it from the secret
+    # file and exports it for HAProxy's own ${HAPROXY_STATS_PASSWORD} expansion. The official
+    # docker-entrypoint.sh then adds -W -db.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        HAPROXY_STATS_PASSWORD="$$(cat /run/secrets/haproxy_stats_password)"
+        [ -n "$$HAPROXY_STATS_PASSWORD" ] || { echo "empty stats password" >&2; exit 1; }
+        export HAPROXY_STATS_PASSWORD
+        exec docker-entrypoint.sh "$$@"
+      - haproxy-wrapper
+    command: ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+    volumes:
+      - ../hardening/haproxy/haproxy-distributed.hardened.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    # Only the S3 port is published. The stats page stays inside the container networks;
+    # read it with `docker compose exec haproxy wget` (see README.md).
+    ports: !override
+      - "${RUSTFS_BIND_ADDR:-127.0.0.1}:${RUSTFS_PROXY_PORT:-8090}:8080"
+    networks: !override [edge, backend]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+      core: 0
+    memswap_limit: 1g
+    deploy: !override
+      resources:
+        limits: {cpus: "1", memory: 1G, pids: 256}
+    # The image's STOPSIGNAL is SIGUSR1 (graceful). hard-stop-after in the config caps it.
+    stop_grace_period: 40s
+
+volumes:
+  dist-node0-data:
+  dist-node1-data:
+  dist-node2-data:
+  dist-node3-data:
+
+networks:
+  # No route to the outside and no published ports. All node-to-node RPC and the HAProxy
+  # health checks use this one.
+  backend:
+    internal: true
+  # Only HAProxy joins it, so that its one published port works. internal networks cannot
+  # publish ports.
+  edge: {}
+  # The base file's network is replaced by the two above.
+  test-distributed: !reset null
+
+secrets:
+  rustfs_access_key:
+    file: ${RUSTFS_SECRETS_DIR:?set RUSTFS_SECRETS_DIR (see scripts/hardening/gen-secrets.sh)}/rustfs_access_key
+  rustfs_secret_key:
+    file: ${RUSTFS_SECRETS_DIR}/rustfs_secret_key
+  haproxy_stats_password:
+    file: ${RUSTFS_SECRETS_DIR}/haproxy_stats_password

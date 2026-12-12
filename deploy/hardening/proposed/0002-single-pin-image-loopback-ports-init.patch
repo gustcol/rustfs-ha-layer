@@ -1,0 +1,39 @@
+diff --git a/docker-compose-simple.yml b/docker-compose-simple.yml
+index 28e28ea..528d456 100644
+--- a/docker-compose-simple.yml
++++ b/docker-compose-simple.yml
+@@ -15,7 +15,7 @@
+ services:
+   # RustFS main service
+   rustfs:
+-    image: rustfs/rustfs:latest
++    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+     container_name: rustfs-server
+     depends_on:
+       volume-permission-helper:
+@@ -23,8 +23,8 @@ services:
+     security_opt:
+       - "no-new-privileges:true"
+     ports:
+-      - "9000:9000" # S3 API port
+-      - "9001:9001" # Console port
++      - "127.0.0.1:9000:9000" # S3 API port, loopback only
++      - "127.0.0.1:9001:9001" # Console port, loopback only
+     environment:
+       - RUSTFS_VOLUMES=/data/rustfs{0...3}
+       - RUSTFS_ADDRESS=0.0.0.0:9000
+@@ -86,7 +86,13 @@ services:
+ 
+   # RustFS volume permissions fixer service
+   volume-permission-helper:
+-    image: alpine
++    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
++    user: "0:0"
++    entrypoint: []    # run the command below directly instead of the image entrypoint
++    cap_drop: [ALL]
++    cap_add: [CHOWN, DAC_READ_SEARCH]
++    network_mode: none
++    read_only: true
+     volumes:
+       - rustfs_data_0:/data/rustfs0
+       - rustfs_data_1:/data/rustfs1

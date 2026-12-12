@@ -1,0 +1,14 @@
+# Grype config. Used with: grype -c grype.yaml
+# See README.md in this directory for the rules. Start empty; add a rule only for
+# a finding that was actually seen. Grype has no expiry field, so every rule puts
+# "added=YYYY-MM-DD expires=YYYY-MM-DD" in its reason and scan-images.sh fails
+# when an expiry date has passed.
+#
+# Rule format:
+#   ignore:
+#     - vulnerability: CVE-YYYY-NNNN
+#       package:
+#         name: example
+#         version: 1.2.3
+#       reason: "added=YYYY-MM-DD expires=YYYY-MM-DD: why this does not apply"
+ignore: []

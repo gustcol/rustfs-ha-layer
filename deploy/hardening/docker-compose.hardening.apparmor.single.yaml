@@ -1,0 +1,11 @@
+# Same as docker-compose.hardening.apparmor.distributed.yaml, for the single-node layout.
+services:
+  volume-permission-helper:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE:?set RUSTFS_APPARMOR_PROFILE}
+  rustfs:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE}
+  haproxy:
+    security_opt:
+      - apparmor=${RUSTFS_APPARMOR_PROFILE}

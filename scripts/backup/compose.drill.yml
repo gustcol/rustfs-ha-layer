@@ -1,0 +1,77 @@
+# Drill environment: two independent single-node RustFS instances (primary, target),
+# plus two more that are only started on demand (restore, cold).
+# Every container has CPU and memory limits. Ports are published on loopback only.
+name: rustfsha-backup
+
+x-rustfs: &rustfs
+  image: ${RUSTFS_IMAGE}
+  restart: "no"
+  cpus: 4
+  mem_limit: 4g
+  pids_limit: 2048
+  security_opt:
+    - no-new-privileges:true
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health/ready >/dev/null"]
+    interval: 5s
+    timeout: 3s
+    retries: 24
+    start_period: 5s
+
+services:
+  primary:
+    <<: *rustfs
+    container_name: rustfsha-backup-primary
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${PRIMARY_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${PRIMARY_SECRET_KEY}
+    ports: ["127.0.0.1:${PRIMARY_PORT}:9000"]
+    volumes: ["primary_data:/data"]
+
+  target:
+    <<: *rustfs
+    container_name: rustfsha-backup-target
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${TARGET_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${TARGET_SECRET_KEY}
+    ports: ["127.0.0.1:${TARGET_PORT}:9000"]
+    volumes: ["target_data:/data"]
+
+  restore:
+    <<: *rustfs
+    profiles: ["restore"]
+    container_name: rustfsha-backup-restore
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${RESTORE_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${RESTORE_SECRET_KEY}
+    ports: ["127.0.0.1:${RESTORE_PORT}:9000"]
+    volumes: ["restore_data:/data"]
+
+  # Starts from a copy of the primary data directory (step 10). Same credentials as primary.
+  cold:
+    <<: *rustfs
+    profiles: ["cold"]
+    container_name: rustfsha-backup-cold
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${PRIMARY_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${PRIMARY_SECRET_KEY}
+    ports: ["127.0.0.1:${COLD_PORT}:9000"]
+    volumes: ["cold_data:/data"]
+
+volumes:
+  primary_data: {}
+  target_data: {}
+  restore_data: {}
+  cold_data: {}

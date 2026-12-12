@@ -1,0 +1,11 @@
+# Trivy ignore file (YAML). Used with: trivy image --ignorefile trivyignore.yaml
+# See README.md in this directory for the rules. Start empty; add an entry only
+# for a finding that was actually seen, with all four fields below.
+#
+# Entry format:
+#   vulnerabilities:
+#     - id: CVE-YYYY-NNNN
+#       paths: ["usr/bin/example"]        # narrow it down when you can
+#       statement: "added=YYYY-MM-DD; reason: why this does not apply"
+#       expired_at: 2026-12-31            # required by our rule; Trivy stops applying it after this date
+vulnerabilities: []

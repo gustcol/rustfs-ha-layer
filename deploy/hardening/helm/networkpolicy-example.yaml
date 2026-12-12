@@ -1,0 +1,41 @@
+# Example NetworkPolicy for the RustFS pods (the chart does not ship one).
+# Allows: RustFS peers talking to each other, and S3 traffic from the ingress or
+# gateway namespace. Everything else inbound is dropped; outbound is limited to the peers and DNS.
+# Adjust the namespace and the labels to match the release. Schema-checked with kubeconform;
+# not applied to a cluster in this work.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rustfs-restrict
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: rustfs
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rustfs
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress
+      ports:
+        - protocol: TCP
+          port: 9000
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rustfs
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53

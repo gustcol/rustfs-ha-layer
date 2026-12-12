@@ -29,6 +29,7 @@ scripts/bench/benchmark.sh	lit	COMPOSE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")
 *	re	\.docker/compose/encryption(?![\w-])	deploy/encryption
 *	re	\.docker/compose/hardening(?![\w-])	deploy/hardening
 *	re	\.docker/compose/two-site(?![\w-])	deploy/two-site
+*	re	\.docker/observability/preflight(?![\w-])	deploy/observability/preflight
 *	re	\.docker/observability/ha(?![\w-])	deploy/observability
 deploy/encryption/*	lit	../../../scripts/	../../scripts/
 
@@ -80,3 +81,22 @@ helm/rustfs-ha/values.yaml	re	\nextraManifests: \[\]\n\z	\nextraManifests: []\n\
 helm/rustfs-ha/values-production.yaml	lit	    - host: storage.example.com\n      paths:\n        - path: /\n          pathType: Prefix\n	    - host: storage.example.com\n      paths:\n        - path: /\n          pathType: Prefix\n          servicePort: endpoint # the S3 API\n
 helm/rustfs-ha/values-production.yaml	lit	    certManager:\n      enabled: true\n	    certManager:\n      enabled: true\n      issuerRef:\n        name: "" # required: your Issuer or ClusterIssuer\n        kind: ClusterIssuer\n
 helm/rustfs-ha/values-production.yaml	lit	      whenUnsatisfiable: DoNotSchedule\n      labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: rustfs\n	      whenUnsatisfiable: DoNotSchedule\n      # labelSelector omitted: the chart fills in its own selector labels\n
+
+# 7. Container hardening: the base stack is deploy/compose/distributed.yaml and the overrides sit
+#    in deploy/hardening/, a sibling of it. The single-node layout builds on upstream's root
+#    docker-compose-simple.yml, which this repository does not carry (left as is, see the status).
+scripts/hardening/compose.sh	lit	"$REPO_ROOT/.docker/compose"	"$REPO_ROOT/deploy/compose"
+scripts/hardening/config-check.sh	lit	"$REPO_ROOT/.docker/compose"	"$REPO_ROOT/deploy/compose"
+scripts/hardening/compose.sh	re	(?<![\w./-])docker-compose\.test-([a-z-]+)\.yaml	$1.yaml
+scripts/hardening/config-check.sh	re	(?<![\w./-])docker-compose\.test-([a-z-]+)\.yaml	$1.yaml
+scripts/hardening/compose.sh	re	(?<![\w./-])hardening/docker-compose\.	../hardening/docker-compose.
+scripts/hardening/config-check.sh	re	(?<![\w./-])hardening/docker-compose\.	../hardening/docker-compose.
+deploy/hardening/*.yaml	lit	./hardening/haproxy/	../hardening/haproxy/
+deploy/hardening/*.yaml	re	(?<![\w./-])hardening/docker-compose\.	../hardening/docker-compose.
+deploy/hardening/*.yaml	lit	../docker-compose.test-distributed.yaml	../compose/distributed.yaml
+deploy/hardening/*.yaml	re	(?<![\w./-])docker-compose\.test-([a-z-]+)\.yaml	$1.yaml
+deploy/hardening/*.yaml	lit	run from .docker/compose	run from deploy/compose
+
+# 8. Component READMEs moved one level up (.docker/compose/X/ to deploy/X/).
+deploy/hardening/README.md	lit	](../../../docs/	](../../docs/
+deploy/two-site/README.md	lit	](../../../docs/	](../../docs/

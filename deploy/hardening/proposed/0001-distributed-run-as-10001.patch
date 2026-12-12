@@ -1,0 +1,28 @@
+diff --git a/deploy/compose/distributed.yaml b/deploy/compose/distributed.yaml
+index f948c4b..8d0855f 100644
+--- a/deploy/compose/distributed.yaml
++++ b/deploy/compose/distributed.yaml
+@@ -17,7 +17,7 @@ name: ${RUSTFS_PROJECT_NAME:-rustfs-ha-test-distributed}
+ 
+ x-rustfs-distributed: &rustfs-distributed
+   image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+-  user: root
++  user: "10001:10001"
+   environment: &rustfs-env
+     RUSTFS_VOLUMES: "http://node{0...3}:9000/data/rustfs{0...3}"
+     RUSTFS_ADDRESS: "0.0.0.0:9000"
+@@ -29,11 +29,9 @@ x-rustfs-distributed: &rustfs-distributed
+     # refuses local erasure endpoints that share a physical device ("must use distinct physical
+     # disks"). On a real deployment give every drive its own disk and remove this line.
+     RUSTFS_UNSAFE_BYPASS_DISK_CHECK: "true"
+-  entrypoint: ["/bin/sh", "-c"]
+-  command:
+-    - |
+-      mkdir -p /data/rustfs0 /data/rustfs1 /data/rustfs2 /data/rustfs3
+-      exec /entrypoint.sh rustfs
++  # The entrypoint creates /data/rustfs0..3 itself (entrypoint.sh, process_data_volumes), so the
++  # custom entrypoint and its mkdir are not needed. The volume is mounted at /data, which the
++  # image owns as 10001, and Docker gives a new named volume that owner.
+   restart: unless-stopped
+   deploy:
+     resources:
