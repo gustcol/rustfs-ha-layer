@@ -39,7 +39,7 @@ if [[ "$only" == *a* ]]; then
   say "-- partially visible object check (every listed object must have the right size):"
   rclone_run check primary:tenant-a target:tenant-a --one-way --size-only --fast-list -q 2>&1 | grep -c 'ERROR' | sed 's/^/size/hash differences among existing objects: /' | tee -a "$out" >&2 || true
   t0="$(now_s)"
-  rc=0; RUN_ID=int2 VERIFY=hash BUCKETS=tenant-a "$run" > "$RESULTS/08a-int2.out" 2>&1 || rc=$?
+  rc=0; RUN_ID=int2 VERIFY=manifest BUCKETS=tenant-a "$run" > "$RESULTS/08a-int2.out" 2>&1 || rc=$?
   say "resume run exit=$rc"
   say "resume wall: $(elapsed_since "$t0")s; summary: $(tail -1 "$WORK_DIR/backup-logs/int2/summary.tsv")"
   rc=0; verify_s3 target v1 int-resume --bucket tenant-a || rc=$?
@@ -59,7 +59,7 @@ if [[ "$only" == *b* ]]; then
   for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' rustfsha-backup-target)" = healthy ] && break; sleep 2; done
   define_root_remotes
   say "target back up, tenant-d count before=$before after=$(count target:tenant-d)"
-  rc=0; RUN_ID=down2 VERIFY=hash BUCKETS=tenant-d "$run" > "$RESULTS/08b-down2.out" 2>&1 || rc=$?
+  rc=0; RUN_ID=down2 VERIFY=manifest BUCKETS=tenant-d "$run" > "$RESULTS/08b-down2.out" 2>&1 || rc=$?
   say "backup after recovery: exit=$rc"
 
   say "== 8b2 source unavailable (must not delete anything on the target)"

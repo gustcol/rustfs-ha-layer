@@ -259,6 +259,11 @@ def cmd_seed(a: argparse.Namespace) -> None:
            (tenants[1 % len(tenants)], f"{tenants[1 % len(tenants)]}/archive/big-3.bin", 100, 0),
            (tenants[2 % len(tenants)], f"{tenants[2 % len(tenants)]}/archive/big-4.bin", 110, 32)]
     for b, k, mb, part in big:
+        # --big-mb scales the large objects (default 100 keeps 100/120/100/110 MiB). A multipart object
+        # needs at least two parts of 5 MiB or more, so the part size is adjusted to the scaled size.
+        mb = max(11, mb * a.big_mb // 100)
+        if part:
+            part = max(5, min(part, mb // 2))
         jobs.append({"bucket": b, "key": k, "size": mb * 1024 * 1024, "content_type": "application/octet-stream",
                      "meta": {"tenant-id": b, "kind": "big"}, "multipart": part * 1024 * 1024})
     lock = threading.Lock()
@@ -711,6 +716,7 @@ def main() -> None:
     s.add_argument("--manifest-dir", required=True)
     s.add_argument("--seed", default="rustfs-drill")
     s.add_argument("--threads", type=int, default=16)
+    s.add_argument("--big-mb", type=int, default=100, help="scale the four large objects (100 keeps 100-120 MiB)")
     s.set_defaults(fn=cmd_seed)
 
     v = sp.add_parser("verify")

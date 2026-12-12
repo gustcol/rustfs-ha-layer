@@ -7,7 +7,8 @@
 #                            server's stored ETag does not reflect.
 #   verify.sh --mode full    Reads and hashes every object of the copy and compares with the manifest.
 #
-# Exit codes: 0 ok, 1 usage, 2 rclone failure, 4 mismatch (keys listed in the report).
+# Exit codes: 0 ok, 1 usage, 2 no manifest found, 4 mismatch (keys listed in the report),
+#             5 verification could not run (rclone failed or did not confirm every key).
 # Repository: FROM_TYPE=s3|local, FROM_ENDPOINT/FROM_ACCESS_KEY/FROM_SECRET_KEY or FROM_LOCAL_DIR.
 # Optional: BUCKETS (comma list or all), ARCHIVE_BUCKET, TRANSFERS, WORK_DIR, DOCKER_NETWORK.
 set -euo pipefail
@@ -43,6 +44,15 @@ mkdir -p "$LOG_DIR"
 COMMON_FLAGS=(--transfers "$TRANSFERS" --checkers "$CHECKERS" --retries 3 --low-level-retries 10 --fast-list)
 side_setup from FROM true
 
+# An unreachable repository is "verification could not run", never a pass.
+probe_rc=0
+if [ "$(side_type from)" = s3 ]; then probe_path="from:"; else probe_path="from:/mnt/from"; fi
+rclone_run lsd "$probe_path" --retries 1 --low-level-retries 1 --contimeout 10s --timeout 30s -q >/dev/null 2>"$LOG_DIR/probe.err" || probe_rc=$?
+if [ "$probe_rc" -ne 0 ] && [ "$probe_rc" -ne 3 ]; then
+  log "ERROR: the repository is not reachable or refuses the credentials (rclone exit $probe_rc), see $LOG_DIR/probe.err"
+  exit 5
+fi
+
 if [ "$BUCKETS" = all ]; then
   if [ "$(side_type from)" = s3 ]; then
     BUCKET_LIST="$(rclone_run lsf from: --dirs-only | sed 's:/$::' | grep -vx "$ARCHIVE_BUCKET" || true)"
@@ -69,6 +79,7 @@ for b in "${bucket_array[@]}"; do
   sed 's/^.\{66\}//' "$LOG_DIR/$b.sha256sum" > "$LOG_DIR/$b.nohash"
   sed 's/^.\{34\}//' "$LOG_DIR/$b.md5sum" > "$LOG_DIR/$b.md5keys"
   cur="$(repo_current from "$b")"
+  VERIFY_TOOL_ERROR=0
   if [ "$MODE" = full ]; then
     verify_md5_download "$cur" "$b.md5sum" "$b.md5keys" "$LOG_DIR/$b.bad.md5"
   else
@@ -77,8 +88,12 @@ for b in "${bucket_array[@]}"; do
   verify_sha256 "$cur" "$b.sha256sum" "$b.nohash" "$LOG_DIR/$b.bad.sha"
   sort -u "$LOG_DIR/$b.bad.md5" "$LOG_DIR/$b.bad.sha" > "$LOG_DIR/$b.bad"
   nbad="$(grep -c '' "$LOG_DIR/$b.bad" || true)"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$b" "$run" "$MODE" "$(grep -c '' "$LOG_DIR/$b.md5sum")" "$(grep -c '' "$LOG_DIR/$b.sha256sum")" "$nbad" "$(elapsed_since "$t0")" >> "$LOG_DIR/report.tsv"
-  if [ "$nbad" -gt 0 ]; then log "bucket $b: $nbad object(s) do not match the manifest of run $run, see $LOG_DIR/$b.bad"; overall=4; fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$b" "$run" "$MODE" "$(grep -c '' "$LOG_DIR/$b.md5sum" || true)" "$(grep -c '' "$LOG_DIR/$b.sha256sum" || true)" "$nbad" "$(elapsed_since "$t0")" >> "$LOG_DIR/report.tsv"
+  if [ "$VERIFY_TOOL_ERROR" = 1 ]; then
+    log "bucket $b: VERIFICATION COULD NOT RUN (rclone failed or did not confirm every key), see $LOG_DIR/$b.bad*"; overall=5
+  elif [ "$nbad" -gt 0 ]; then
+    log "bucket $b: $nbad object(s) do not match the manifest of run $run, see $LOG_DIR/$b.bad"; [ "$overall" -ge 4 ] || overall=4
+  fi
 done
 cat "$LOG_DIR/report.tsv" >&2
 exit "$overall"

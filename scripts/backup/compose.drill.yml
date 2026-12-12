@@ -11,6 +11,9 @@ x-rustfs: &rustfs
   pids_limit: 2048
   security_opt:
     - no-new-privileges:true
+    # Hosts whose default AppArmor profile blocks the runtime's signal sockets set APPARMOR_PROFILE to an
+    # existing profile that allows them. The default is Docker's own default profile.
+    - apparmor=${APPARMOR_PROFILE:-docker-default}
   healthcheck:
     test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health/ready >/dev/null"]
     interval: 5s

@@ -19,7 +19,8 @@
 # Optional: ARCHIVE_BUCKET, INTO_BUCKET (restore into a different bucket name), VERIFY (manifest|full|none),
 #           RESTORE_LOCKS, TRANSFERS, CHECKERS, WORK_DIR, DOCKER_NETWORK
 #
-# Exit codes: 0 ok, 1 usage or configuration, 2 rclone failed, 4 verification mismatch.
+# Exit codes: 0 ok, 1 usage or configuration, 2 rclone failed, 4 verification mismatch,
+#             5 verification could not run (rclone failed or did not confirm every key).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
@@ -194,6 +195,7 @@ filter_sums 32 < "$LOG_DIR/inv.md5sum" > "$LOG_DIR/v.md5sum"
 filter_sums 64 < "$LOG_DIR/inv.sha256sum" > "$LOG_DIR/v.sha256sum"
 sed 's/^.\{66\}//' "$LOG_DIR/v.sha256sum" > "$LOG_DIR/v.nohash"
 sed 's/^.\{34\}//' "$LOG_DIR/v.md5sum" > "$LOG_DIR/v.md5keys"
+VERIFY_TOOL_ERROR=0
 compare_md5_listing "$dest" "$LOG_DIR/v.md5sum" "$LOG_DIR/v.bad.md5"
 verify_sha256 "$dest" "v.sha256sum" "v.nohash" "$LOG_DIR/v.bad.sha"
 if [ "$VERIFY" = full ]; then
@@ -203,6 +205,9 @@ else
 fi
 sort -u "$LOG_DIR/v.bad.md5" "$LOG_DIR/v.bad.sha" "$LOG_DIR/v.bad.md5dl" > "$LOG_DIR/v.bad"
 nbad="$(grep -c '' "$LOG_DIR/v.bad" || true)"
-nchecked=$(( $(grep -c '' "$LOG_DIR/v.md5sum") + $(grep -c '' "$LOG_DIR/v.sha256sum") ))
+nmd5="$(grep -c '' "$LOG_DIR/v.md5sum" || true)"
+nsha="$(grep -c '' "$LOG_DIR/v.sha256sum" || true)"
+nchecked=$(( nmd5 + nsha ))
 log "manifest verification ($VERIFY): $nchecked object(s) checked, $nbad mismatch(es), $(elapsed_since "$t1")s"
+if [ "$VERIFY_TOOL_ERROR" = 1 ]; then log "VERIFICATION COULD NOT RUN (rclone failed or did not confirm every key), see $LOG_DIR/v.bad*"; exit 5; fi
 if [ "$nbad" -gt 0 ]; then log "MISMATCH, see $LOG_DIR/v.bad"; exit 4; fi

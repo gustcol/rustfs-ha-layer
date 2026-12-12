@@ -13,6 +13,6 @@ for b in "${buckets[@]}"; do
   py_run req PUT "/$b" | head -1
 done
 rm -rf "${MANIFESTS:?}/v0"
-timed seed py_run seed --buckets "$TENANTS" --objects "$OBJECTS" --manifest-dir /work/manifests/v0 \
+timed seed py_run seed --buckets "$TENANTS" --objects "$OBJECTS" --big-mb "${BIG_MB:-100}" --manifest-dir /work/manifests/v0 \
   | tee "$RESULTS/01-seed.json"
 du -sh "$MANIFESTS/v0" >&2

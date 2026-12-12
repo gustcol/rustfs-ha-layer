@@ -12,7 +12,7 @@ use_s3 primary
 py_run mutate --manifest-dir /work/manifests/v0 --out-dir /work/manifests/v1 --percent 1 --seed inc1 --tag inc1 | tee "$RESULTS/03a-mutate.json"
 
 log "3b: incremental backup (run inc1), request counting on"
-RUN_ID=inc1 COUNT_REQUESTS=1 VERIFY=hash timed incremental-backup "$run" || log "incremental backup returned non-zero"
+RUN_ID=inc1 COUNT_REQUESTS=1 VERIFY=manifest timed incremental-backup "$run"
 cp "$WORK_DIR/backup-logs/inc1/summary.tsv" "$RESULTS/03b-inc1.tsv"
 for b in tenant-a tenant-b tenant-c tenant-d; do { echo "bucket $b"; cat "$WORK_DIR/backup-logs/inc1/$b.requests.txt"; } >> "$RESULTS/03b-requests.txt"; done
 
@@ -47,7 +47,7 @@ define_root_remotes
 echo "tenant-x objects on target after x3: $(rclone_run size target:tenant-x --json | grep -o '"count":[0-9]*' | cut -d: -f2)" | tee -a "$RESULTS/03d-guard.txt"
 echo "tenant-x objects in archive x3: $(rclone_run size target:rustfs-backup-archive/tenant-x/x3 --json 2>/dev/null | grep -o '"count":[0-9]*' | cut -d: -f2)" | tee -a "$RESULTS/03d-guard.txt"
 
-rc=0; RUN_ID=x4 VERIFY=hash BUCKETS=tenant-x ALLOW_MASS_DELETE=1 MAX_DELETE_COUNT=100000 "$run" 2> "$RESULTS/03d-x4.log" || rc=$?
+rc=0; RUN_ID=x4 VERIFY=manifest BUCKETS=tenant-x ALLOW_MASS_DELETE=1 MAX_DELETE_COUNT=100000 "$run" 2> "$RESULTS/03d-x4.log" || rc=$?
 echo "x4 deliberate mass delete: exit=$rc (expect 0)" | tee -a "$RESULTS/03d-guard.txt"
 define_root_remotes
 echo "tenant-x objects on target after x4: $(rclone_run size target:tenant-x --json | grep -o '"count":[0-9]*' | cut -d: -f2)" | tee -a "$RESULTS/03d-guard.txt"

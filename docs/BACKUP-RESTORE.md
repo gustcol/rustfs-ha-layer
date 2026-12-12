@@ -57,7 +57,7 @@ The `lst` file is the key list of the copy after the run. `md5sum` and `sha256su
 
 1. Guard. List the objects the copy has but the source no longer has. If that is more than `MAX_DELETE_COUNT` (default 1000) or `MAX_DELETE_PERCENT` (default 10) of the copy, exit with code 3 before changing anything.
 2. Copy. `rclone copy` source to copy with `--checksum --metadata`. It never deletes.
-3. Verify. Record MD5 (from the listing) and SHA-256 (by reading the source, for objects without a usable MD5) and check the copy against them. A mismatch is re-copied once (`REPAIR=1`) and checked again. If it is still wrong, the run exits with code 4 and skips deletions for that bucket.
+3. Verify. Record MD5 (from the listing) and SHA-256 (by reading the source, for objects without a usable MD5) and check the copy against them. A mismatch is re-copied once (`REPAIR=1`) and checked again. If it is still wrong, the run exits with code 4 and skips deletions for that bucket. If rclone itself fails during verification (unreachable remote, refused credentials, a key that was not confirmed), the run exits with code 5, "verification could not run", and also skips deletions. Verification never reports success unless rclone exited 0 and confirmed every key.
 4. Delete. Only now remove the objects that disappeared from the source: `rclone delete` (a delete marker on the versioned copy) or `rclone move` into the archive area. The list was fixed and counted in phase 1, so the limit never takes effect halfway through.
 5. Record. Key list, hash manifests, lock settings, and end time go into the repository.
 
@@ -227,6 +227,8 @@ Test: overwrite a multipart-source object in the copy with different bytes of th
 
 The single-part object is also caught by the copy phase because rclone sees a different MD5 and copies it again.
 
+Fail-closed check (drill step 12, run on a second host with a small dataset): a clean run passed; a corrupted multipart-source object, a corrupted single-part object, a missing object of each kind, and an unreachable remote each made `verify.sh` fail (exit 4 for mismatches and missing objects, exit 5 for the unreachable remote), and the restore verification failed with exit 4 for a corrupted and a missing object. The first version of this check found that `verify.sh` exited 1 instead of 5 when the repository was down and that a corrupted zero-byte test object cannot be corrupted at the same size; both were fixed in the scripts and the test.
+
 ### 8.2 Interrupted backup
 
 rclone was killed (`docker kill`) after about 1,640 objects. The copy held 1,667 complete objects and no partial objects or incomplete multipart uploads were found. The next run transferred the remaining 3,344 objects, skipped the 1,667 that were fine, and the result matched the manifest.
@@ -292,7 +294,7 @@ A consistent view needs a versioned source bucket: syncing a view of the source 
 
 ### 11.2 Routine run and verification
 
-1. `backup.sh` after each change window or on a schedule. Exit 0 means the copy was verified. Exit 3 means the guard tripped: look at the source before setting `ALLOW_MASS_DELETE=1`. Exit 4 means a verification mismatch that repair did not fix: look at the `.bad` list in the run's log directory. Exit 2 means a system was unreachable or rclone failed.
+1. `backup.sh` after each change window or on a schedule. Exit 0 means the copy was verified. Exit 3 means the guard tripped: look at the source before setting `ALLOW_MASS_DELETE=1`. Exit 4 means a verification mismatch that repair did not fix: look at the `.bad` list in the run's log directory. Exit 5 means verification could not run: look at the `.bad.err` files next to it. Exit 2 means a system was unreachable or rclone failed.
 2. `verify.sh --mode quick` daily and `verify.sh --mode full` weekly or monthly. The full mode reads everything in the copy.
 3. Keep the log directory (`WORK_DIR/backup-logs`) for at least a few runs; it has the per-phase times and the lists of mismatches.
 

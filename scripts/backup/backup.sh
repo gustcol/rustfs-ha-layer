@@ -15,7 +15,8 @@
 #   5 check    Optional rclone check (--verify rclone-hash or rclone-download).
 #
 # Exit codes: 0 ok, 1 usage or configuration, 2 rclone or reachability failure,
-#             3 delete guard tripped, 4 verification found a mismatch that repair did not fix.
+#             3 delete guard tripped, 4 verification found a mismatch that repair did not fix,
+#             5 verification could not run (rclone failed or did not confirm every key).
 #
 # Source (always S3):  SRC_ENDPOINT SRC_ACCESS_KEY SRC_SECRET_KEY
 # Repository:          DST_TYPE=s3|local, then DST_ENDPOINT/DST_ACCESS_KEY/DST_SECRET_KEY or DST_LOCAL_DIR
@@ -113,7 +114,12 @@ if [ "$(side_type dst)" = local ] && [ "$PRESERVE_METADATA" = 1 ]; then
 fi
 
 if [ "$BUCKETS" = all ]; then
-  BUCKET_LIST="$(rclone_run lsf src: --dirs-only 2>/dev/null | sed 's:/$::')" || die "cannot list source buckets"
+  list_rc=0
+  BUCKET_LIST="$(rclone_run lsf src: --dirs-only 2>"$LOG_DIR/list-buckets.err" | sed 's:/$::')" || list_rc=$?
+  if [ "$list_rc" -ne 0 ]; then
+    log "ERROR: cannot list source buckets: $(tail -3 "$LOG_DIR/list-buckets.err" | tr '\n' ' ' | cut -c1-300)"
+    exit 2
+  fi
 else
   BUCKET_LIST="$(printf '%s' "$BUCKETS" | tr ',' '\n')"
 fi
@@ -134,7 +140,7 @@ summary="$LOG_DIR/summary.tsv"
 printf 'run\tbucket\tguard_s\tcopy_s\tcopy_rclone_s\tverify_s\tdelete_s\ttotal_s\tbytes\ttransfers\tchecks\tdeleted\trepaired\tstatus\n' >> "$summary"
 log "run $RUN_ID: archive mode $ARCHIVE_MODE, verify $VERIFY, dry-run $DRY_RUN"
 
-# Keep the most severe exit code seen (4 > 3 > 2).
+# Keep the most severe exit code seen (5 > 4 > 3 > 2).
 set_fail() { if [ "$1" -gt "$overall" ]; then overall="$1"; fi; }
 
 for b in "${bucket_array[@]}"; do
@@ -211,6 +217,7 @@ for b in "${bucket_array[@]}"; do
     log "bucket $b: could not build the hash manifest"; status=manifest-failed; row; set_fail 2; continue
   fi
   check_copy() { # leaves the keys that do not match in $LOG_DIR/$b.bad
+    VERIFY_TOOL_ERROR=0
     compare_md5_listing "$cur" "$LOG_DIR/$b.md5sum" "$LOG_DIR/$b.bad.md5"
     verify_sha256 "$cur" "$b.sha256sum" "$b.nohash" "$LOG_DIR/$b.bad.sha"
     if [ "$VERIFY" = full ]; then
@@ -225,6 +232,10 @@ for b in "${bucket_array[@]}"; do
     *)
       check_copy
       nbad="$(grep -c '' "$LOG_DIR/$b.bad" || true)"
+      if [ "$VERIFY_TOOL_ERROR" = 1 ]; then
+        log "bucket $b: VERIFICATION COULD NOT RUN (rclone failed or did not confirm every key), see $LOG_DIR/$b.bad*. Deletions are skipped for this bucket."
+        verify_s="$(elapsed_since "$t0")"; status=verify-error; row; set_fail 5; continue
+      fi
       if [ "$nbad" -gt 0 ]; then
         log "bucket $b: $nbad object(s) in the copy do not match the recorded hashes"
         if [ "$REPAIR" = 1 ]; then
@@ -233,6 +244,10 @@ for b in "${bucket_array[@]}"; do
           repaired="$nbad"
           check_copy
           nbad="$(grep -c '' "$LOG_DIR/$b.bad" || true)"
+          if [ "$VERIFY_TOOL_ERROR" = 1 ]; then
+            log "bucket $b: VERIFICATION COULD NOT RUN after repair, see $LOG_DIR/$b.bad*. Deletions are skipped for this bucket."
+            verify_s="$(elapsed_since "$t0")"; status=verify-error; row; set_fail 5; continue
+          fi
         fi
         if [ "$nbad" -gt 0 ]; then
           log "bucket $b: VERIFICATION MISMATCH for $nbad object(s), see $LOG_DIR/$b.bad. Deletions are skipped for this bucket."
