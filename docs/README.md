@@ -9,7 +9,7 @@
 | [MONITORING.md](MONITORING.md) | Metrics, alert rules and the dashboard for HAProxy-fronted RustFS |
 | [PBS-INTEGRATION.md](PBS-INTEGRATION.md) | Proxmox Backup Server with a RustFS bucket as datastore |
 | [PORTING-1.0.7.md](PORTING-1.0.7.md) | What changed when the layer moved from the alpha snapshot to 1.0.7 |
-| [HISTORY.md](HISTORY.md) | Where the project started and what the historical branch holds |
+| [HISTORY.md](HISTORY.md) | Where the project started and what happened to the alpha-era snapshot |
 | [CONTAINER-HARDENING.md](CONTAINER-HARDENING.md) | Container hardening profile: controls, threat model, test results, performance cost, image scans |
 | [TWO-SITE-REPLICATION.md](TWO-SITE-REPLICATION.md) | Asynchronous bucket replication between two sites: lag, failures, failover and failback runbooks |
 | [EXTERNAL-KMS.md](EXTERNAL-KMS.md) | AWS KMS, Azure Key Vault, Google Cloud KMS or an existing OpenBao or Vault as the root of the key hierarchy, with emulator test results |

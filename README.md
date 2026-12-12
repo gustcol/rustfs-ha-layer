@@ -229,8 +229,8 @@ Start at [docs/README.md](docs/README.md). The main pages:
 
 The project began on 2026-02-28 as a copy of an alpha-era RustFS snapshot with a benchmark study
 comparing read-only replicas with a distributed cluster. That snapshot carries known upstream
-advisories and is not suitable for real data. It is kept, clearly labeled, on a separate historical
-branch; see [docs/HISTORY.md](docs/HISTORY.md). The layer was then rebuilt on top of the official
+advisories and is not suitable for real data. It is kept in a private archive, unsupported and not
+to be deployed; see [docs/HISTORY.md](docs/HISTORY.md). The layer was then rebuilt on top of the official
 1.0.7 image.
 
 ## Working on this repository

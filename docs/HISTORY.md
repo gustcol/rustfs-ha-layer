@@ -23,11 +23,10 @@ Maintaining a fork to fix that would mean redoing upstream's work. The project b
 upstream RustFS 1.0.7 instead: no source tree, the official image pinned by digest, and only the
 files around it. [PORTING-1.0.7.md](PORTING-1.0.7.md) records what carried over and what was dropped.
 
-## The historical branch
+## The historical snapshot
 
-The snapshot, the study and its raw results are kept on the branch `study-alpha83`
-(TODO(import): the branch is added separately; update this line if the name changes). It is
-unsupported and must not be deployed. Its numbers describe that snapshot only.
+The snapshot, the study and its raw results are kept in a private archive and are not published
+here. The snapshot is unsupported and must not be deployed. Its numbers describe that snapshot only.
 
 ## What still holds and what does not
 

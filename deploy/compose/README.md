@@ -11,7 +11,7 @@ images pinned by digest and need no build. They are test stacks for one host, no
 | `moka-cache.yaml` | D: B + object data cache | `rustfs/rustfs:1.0.7` | Experimental. Does not start (see below). |
 
 HAProxy configs are in `../haproxy/`. `../../scripts/bench/benchmark.sh` runs one or more approaches and writes results to
-`benchmark-results/` in this directory. Results measured on an older snapshot stay on the historical branch
+`benchmark-results/` in this directory. Results measured on an older snapshot are not published
 (see [docs/HISTORY.md](../../docs/HISTORY.md)).
 
 ## Running a stack

@@ -22,6 +22,6 @@ say so.
 
 ## Supported versions
 
-Only the `main` branch. The historical branch with the alpha-era snapshot (see
-[docs/HISTORY.md](docs/HISTORY.md)) is unsupported and known to be affected by published upstream
+Only the `main` branch. The alpha-era snapshot and its study (see [docs/HISTORY.md](docs/HISTORY.md))
+are kept in a private archive, are unsupported and known to be affected by published upstream
 advisories. Do not deploy it.
