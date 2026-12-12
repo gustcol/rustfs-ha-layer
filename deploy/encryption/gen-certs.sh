@@ -99,7 +99,7 @@ rm -f "${OUT}/haproxy/leaf.crt" "${OUT}/haproxy/leaf.key"
 cp "${OUT}/ca/ca.crt" "${OUT}/haproxy/ca.crt"
 
 # OpenBao listener certificate.
-issue_leaf openbao "${OUT}/openbao"
+issue_leaf openbao "${OUT}/openbao" openbao1 openbao2 openbao3 openbao-seal
 mv "${OUT}/openbao/leaf.crt" "${OUT}/openbao/tls.crt"
 mv "${OUT}/openbao/leaf.key" "${OUT}/openbao/tls.key"
 cp "${OUT}/ca/ca.crt" "${OUT}/openbao/ca.crt"

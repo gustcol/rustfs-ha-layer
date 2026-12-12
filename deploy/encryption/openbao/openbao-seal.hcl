@@ -1,0 +1,26 @@
+# Separate OpenBao that only holds the Transit key used to auto-unseal the KMS cluster nodes.
+# Shamir-sealed: after a restart of this instance it needs a manual unseal; running nodes stay
+# unsealed, and a node that restarts while it is sealed cannot unseal itself.
+# OpenBao server for the encrypted RustFS test stacks (TLS listener, raft storage).
+# Sources: OpenBao docs, configuration/listener/tcp (tls_key_exchange_preferences),
+# configuration/storage/raft, and docs/operations/kms-openbao-compatibility.md in this repo
+# (OpenBao has no "file" storage; raft is used even for one node).
+ui            = false
+disable_mlock = true
+api_addr      = "https://openbao-seal:8200"
+cluster_addr  = "https://openbao-seal:8201"
+
+storage "raft" {
+  path    = "/openbao/file"
+  node_id = "rustfs-enc-seal"
+}
+
+listener "tcp" {
+  address       = "0.0.0.0:8200"
+  tls_cert_file = "/certs/tls.crt"
+  tls_key_file  = "/certs/tls.key"
+  tls_min_version = "tls12"
+  # Hybrid group first, classical fallback. Go has supported X25519MLKEM768 since 1.24;
+  # listing it here makes the intent explicit and survives a changed default.
+  tls_key_exchange_preferences = ["X25519MLKEM768", "X25519", "CurveP256"]
+}

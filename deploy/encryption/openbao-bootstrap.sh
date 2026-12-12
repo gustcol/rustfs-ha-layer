@@ -13,64 +13,136 @@ cd "${HERE}"
 # shellcheck disable=SC1091
 . ./.env
 case "${1:?topology}" in readonly) SUF=ro ;; distributed) SUF=dist ;; *) echo "bad topology" >&2; exit 2 ;; esac
+PHASE="${2:-single}"
 CNAME="${ENC_PROJECT_BASE}-${SUF}-openbao"
 KEY="${ENC_KMS_KEY:-rustfs-sse}"
 INIT="${HERE}/secrets/openbao-init-${SUF}.json"
 umask 027
-
-bao() { docker exec -i -e "BAO_TOKEN=${TOKEN:-}" "${CNAME}" bao "$@"; }
+bao() { docker exec -i -e BAO_TOKEN "${CNAME}" bao "$@"; }
 status_json() { docker exec "${CNAME}" bao status -format=json 2>/dev/null || true; }
-
-# Wait for the listener (status exits 2 when sealed, 1 when not reachable).
-for _ in $(seq 1 60); do
-  out="$(status_json)"
-  [ -n "${out}" ] && break
-  sleep 1
-done
-[ -n "${out:-}" ] || { echo "OpenBao did not answer" >&2; exit 1; }
 jget() { python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get(sys.argv[1], ""))' "$1"; }
-
-if [ "$(echo "${out}" | jget initialized)" != "True" ]; then
-  ( umask 077; docker exec "${CNAME}" bao operator init -key-shares=1 -key-threshold=1 -format=json >"${INIT}" )
-  echo "OpenBao initialized (secrets/$(basename "${INIT}"))"
-  out="$(status_json)"
-fi
-if [ "$(echo "${out}" | jget sealed)" = "True" ]; then
-  # Shamir seal. With seal "pkcs11" OpenBao unseals itself and never gets here.
-  unseal_key="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["unseal_keys_b64"][0])' "${INIT}")"
-  printf '%s' "${unseal_key}" | docker exec -i "${CNAME}" sh -c 'bao operator unseal "$(cat)"' >/dev/null
-  echo "OpenBao unsealed"
-fi
-TOKEN="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["root_token"])' "${INIT}")"
-
-have_mount() { bao secrets list -format=json | python3 -c 'import json,sys; sys.exit(0 if sys.argv[1] in json.load(sys.stdin) else 1)' "$1"; }
-have_auth() { bao auth list -format=json | python3 -c 'import json,sys; sys.exit(0 if sys.argv[1] in json.load(sys.stdin) else 1)' "$1"; }
-
-have_mount transit/ || bao secrets enable transit >/dev/null
-have_mount secret/ || bao secrets enable -path=secret -version=2 kv >/dev/null
-have_auth approle/ || bao auth enable approle >/dev/null
-if ! bao read "transit/keys/${KEY}" >/dev/null 2>&1; then
-  # AES-256-GCM key, not exportable (the default), deletion not allowed (the default).
-  bao write -f "transit/keys/${KEY}" type=aes256-gcm96 >/dev/null
-  echo "Transit key ${KEY} created (aes256-gcm96)"
-fi
-
-for role in writer reader; do
-  sed "s/@KEY@/${KEY}/g" "openbao/policies/rustfs-${role}.hcl" | bao policy write "rustfs-${role}" - >/dev/null
-  bao write "auth/approle/role/rustfs-${role}" token_policies="rustfs-${role}" \
-    token_ttl=1h token_max_ttl=24h secret_id_ttl=0 >/dev/null
-  dest="secrets/${SUF}/kms-${role}"
-  mkdir -p "${dest}"
-  if [ ! -s "${dest}/secret-id" ]; then
-    bao write -f -field=secret_id "auth/approle/role/rustfs-${role}/secret-id" | tr -d '\n' >"${dest}/secret-id"
-    chmod 640 "${dest}/secret-id"
+wait_api() {
+  out=""
+  for _ in $(seq 1 90); do
+    out="$(status_json)"
+    [ -n "${out}" ] && return 0
+    sleep 1
+  done
+  echo "OpenBao ${CNAME} did not answer" >&2
+  return 1
+}
+root_token() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["root_token"])' "$1"; }
+phase_single() {
+  wait_api
+  if [ "$(echo "${out}" | jget initialized)" != "True" ]; then
+    ( umask 077; docker exec "${CNAME}" bao operator init -key-shares=1 -key-threshold=1 -format=json >"${INIT}" )
+    echo "OpenBao initialized (secrets/$(basename "${INIT}"))"
+    out="$(status_json)"
   fi
-  rid="$(bao read -field=role_id "auth/approle/role/rustfs-${role}/role-id")"
-  var="ENC_KMS_$(echo "${role}" | tr "[:lower:]" "[:upper:]")_ROLE_ID_$(echo "${SUF}" | tr "[:lower:]" "[:upper:]")"
-  if ! grep -qx "${var}=${rid}" .env; then
-    grep -v "^${var}=" .env >.env.new || true
-    printf '%s=%s\n' "${var}" "${rid}" >>.env.new
-    chmod 600 .env.new && mv .env.new .env
+  if [ "$(echo "${out}" | jget sealed)" = "True" ]; then
+    # Shamir seal. With an auto-unseal seal OpenBao unseals itself and never gets here.
+    unseal_key="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["unseal_keys_b64"][0])' "${INIT}")"
+    printf '%s' "${unseal_key}" | docker exec -i "${CNAME}" bao write sys/unseal key=- >/dev/null
+    echo "OpenBao unsealed"
   fi
-done
-echo "OpenBao ready: transit key ${KEY}, policies rustfs-writer and rustfs-reader, AppRole identities"
+}
+
+# HA profile, step 1: the separate OpenBao that holds the auto-unseal Transit key.
+phase_seal() {
+  CNAME="${ENC_PROJECT_BASE}-${SUF}-openbao-seal"
+  INIT="${HERE}/secrets/openbao-seal-init-${SUF}.json"
+  phase_single
+  export BAO_TOKEN
+  BAO_TOKEN="$(root_token "${INIT}")"
+  if ! bao secrets list -format=json | python3 -c 'import json,sys; sys.exit(0 if "transit/" in json.load(sys.stdin) else 1)'; then
+    bao secrets enable transit >/dev/null
+  fi
+  bao read transit/keys/autounseal >/dev/null 2>&1 || bao write -f transit/keys/autounseal type=aes256-gcm96 >/dev/null
+  printf 'path "transit/encrypt/autounseal" {\n  capabilities = ["update"]\n}\npath "transit/decrypt/autounseal" {\n  capabilities = ["update"]\n}\n' | bao policy write autounseal - >/dev/null
+  mkdir -p "secrets/${SUF}/seal"
+  if [ ! -s "secrets/${SUF}/seal/token" ]; then
+    # Periodic, orphan token: the node renews it by itself (disable_renewal is false).
+    bao token create -orphan -policy=autounseal -period=768h -field=token | tr -d '\n' >"secrets/${SUF}/seal/token"
+  fi
+  chmod 750 "secrets/${SUF}/seal"; chmod 640 "secrets/${SUF}/seal/token"
+  echo "seal instance ready: Transit key autounseal, policy autounseal, node token"
+}
+
+# HA profile, step 2: initialize the first KMS node. The other nodes join through retry_join and
+# unseal themselves with the seal instance; no unseal key exists for them (recovery keys only).
+phase_node1() {
+  CNAME="${ENC_PROJECT_BASE}-${SUF}-openbao1"
+  wait_api
+  if [ "$(echo "${out}" | jget initialized)" != "True" ]; then
+    ( umask 077; docker exec "${CNAME}" bao operator init -recovery-shares=1 -recovery-threshold=1 -format=json >"${INIT}" )
+    echo "KMS node 1 initialized"
+  fi
+  for _ in $(seq 1 60); do
+    [ "$(status_json | jget sealed)" = "False" ] && return 0
+    sleep 1
+  done
+  echo "KMS node 1 did not unseal" >&2
+  return 1
+}
+
+# HA profile, step 3: wait until the raft cluster has three voting members.
+phase_join() {
+  CNAME="${ENC_PROJECT_BASE}-${SUF}-openbao1"
+  export BAO_TOKEN
+  BAO_TOKEN="$(root_token "${INIT}")"
+  for _ in $(seq 1 90); do
+    n="$(bao operator raft list-peers -format=json 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"]["config"]["servers"]))' 2>/dev/null || echo 0)"
+    [ "${n}" = 3 ] && { echo "raft cluster has 3 members"; return 0; }
+    sleep 2
+  done
+  echo "raft cluster did not reach 3 members" >&2
+  return 1
+}
+
+phase_configure() {
+  if [ "${ENC_KMS_HA:-0}" = 1 ]; then CNAME="${ENC_PROJECT_BASE}-${SUF}-openbao1"; fi
+  wait_api
+  export BAO_TOKEN
+  BAO_TOKEN="$(root_token "${INIT}")"
+
+  have_mount() { bao secrets list -format=json | python3 -c 'import json,sys; sys.exit(0 if sys.argv[1] in json.load(sys.stdin) else 1)' "$1"; }
+  have_auth() { bao auth list -format=json | python3 -c 'import json,sys; sys.exit(0 if sys.argv[1] in json.load(sys.stdin) else 1)' "$1"; }
+
+  have_mount transit/ || bao secrets enable transit >/dev/null
+  have_mount secret/ || bao secrets enable -path=secret -version=2 kv >/dev/null
+  have_auth approle/ || bao auth enable approle >/dev/null
+  if ! bao read "transit/keys/${KEY}" >/dev/null 2>&1; then
+    # AES-256-GCM key, not exportable (the default), deletion not allowed (the default).
+    bao write -f "transit/keys/${KEY}" type=aes256-gcm96 >/dev/null
+    echo "Transit key ${KEY} created (aes256-gcm96)"
+  fi
+
+  for role in writer reader; do
+    sed "s/@KEY@/${KEY}/g" "openbao/policies/rustfs-${role}.hcl" | bao policy write "rustfs-${role}" - >/dev/null
+    bao write "auth/approle/role/rustfs-${role}" token_policies="rustfs-${role}" \
+      token_ttl=1h token_max_ttl=24h secret_id_ttl=0 >/dev/null
+    dest="secrets/${SUF}/kms-${role}"
+    mkdir -p "${dest}"
+    if [ ! -s "${dest}/secret-id" ]; then
+      bao write -f -field=secret_id "auth/approle/role/rustfs-${role}/secret-id" | tr -d '\n' >"${dest}/secret-id"
+      chmod 640 "${dest}/secret-id"
+    fi
+    rid="$(bao read -field=role_id "auth/approle/role/rustfs-${role}/role-id")"
+    var="ENC_KMS_$(echo "${role}" | tr "[:lower:]" "[:upper:]")_ROLE_ID_$(echo "${SUF}" | tr "[:lower:]" "[:upper:]")"
+    if ! grep -qx "${var}=${rid}" .env; then
+      grep -v "^${var}=" .env >.env.new || true
+      printf '%s=%s\n' "${var}" "${rid}" >>.env.new
+      chmod 600 .env.new && mv .env.new .env
+    fi
+  done
+  echo "OpenBao ready: transit key ${KEY}, policies rustfs-writer and rustfs-reader, AppRole identities"
+}
+
+case "${PHASE}" in
+  single) phase_single; phase_configure ;;
+  seal) phase_seal ;;
+  node1) phase_node1 ;;
+  join) phase_join ;;
+  configure) phase_configure ;;
+  *) echo "unknown phase ${PHASE}" >&2; exit 2 ;;
+esac

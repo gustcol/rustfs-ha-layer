@@ -1,0 +1,6 @@
+# Select the confined AppArmor profile (set ENC_APPARMOR_PROFILE, e.g. rustfs-hardening-default).
+# See apparmor/rustfs-hardening-default for why a custom profile is needed on kernel 7 hosts.
+services:
+  openbao:
+    security_opt:
+      - apparmor=${ENC_APPARMOR_PROFILE}

@@ -1,0 +1,126 @@
+# HA KMS profile: three OpenBao nodes with integrated raft storage, Transit auto-unseal from a
+# separate instance, and a TCP load balancer named "openbao" that sends traffic to the active node.
+# Replaces docker-compose.openbao.yml (stack.sh picks one: ENC_KMS_HA=1 selects this file).
+# Profile "kmsha". Bring-up order is handled by openbao-bootstrap.sh.
+x-bao-node: &bao-node
+  image: "${OPENBAO_IMAGE:?run ./stack.sh init}"
+  profiles: ["kmsha"]
+  group_add:
+    - "${CERT_GID:-0}"
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+  # The seal token is read from a file and exported for this one process only.
+  entrypoint: ["/bin/sh", "-c"]
+  command:
+    - 'sed "s/@NODE@/$$NODE/g" /openbao/tpl.hcl >/tmp/bao.hcl; BAO_TOKEN="$$(cat /run/seal/token)" exec bao server -config=/tmp/bao.hcl'
+  healthcheck:
+    # Exit 0 when initialized and unsealed (active or standby).
+    test: ["CMD", "bao", "status"]
+    interval: 3s
+    timeout: 3s
+    retries: 60
+  deploy:
+    resources:
+      limits:
+        cpus: "1"
+        memory: 512M
+
+services:
+  openbao-seal:
+    image: "${OPENBAO_IMAGE:?run ./stack.sh init}"
+    profiles: ["kmsha"]
+    container_name: "${COMPOSE_PROJECT_NAME}-openbao-seal"
+    hostname: openbao-seal
+    security_opt:
+      - no-new-privileges:true
+    command: ["server", "-config=/openbao/config/openbao.hcl"]
+    group_add:
+      - "${CERT_GID:-0}"
+    environment:
+      BAO_ADDR: "https://127.0.0.1:8200"
+      BAO_CACERT: /certs/ca.crt
+    volumes:
+      - baoseal-data:/openbao/file
+      - ./openbao/openbao-seal.hcl:/openbao/config/openbao.hcl:ro
+      - ./certs/openbao:/certs:ro
+    healthcheck:
+      test: ["CMD", "bao", "status"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+
+  openbao1:
+    <<: *bao-node
+    container_name: "${COMPOSE_PROJECT_NAME}-openbao1"
+    hostname: openbao1
+    environment:
+      NODE: openbao1
+      BAO_ADDR: "https://127.0.0.1:8200"
+      BAO_CACERT: /certs/ca.crt
+    volumes:
+      - bao1-data:/openbao/file
+      - ./openbao/openbao-ha-node.hcl.tpl:/openbao/tpl.hcl:ro
+      - ./certs/openbao:/certs:ro
+      - ./secrets/${ENC_SUFFIX}/seal:/run/seal:ro
+
+  openbao2:
+    <<: *bao-node
+    container_name: "${COMPOSE_PROJECT_NAME}-openbao2"
+    hostname: openbao2
+    environment:
+      NODE: openbao2
+      BAO_ADDR: "https://127.0.0.1:8200"
+      BAO_CACERT: /certs/ca.crt
+    volumes:
+      - bao2-data:/openbao/file
+      - ./openbao/openbao-ha-node.hcl.tpl:/openbao/tpl.hcl:ro
+      - ./certs/openbao:/certs:ro
+      - ./secrets/${ENC_SUFFIX}/seal:/run/seal:ro
+
+  openbao3:
+    <<: *bao-node
+    container_name: "${COMPOSE_PROJECT_NAME}-openbao3"
+    hostname: openbao3
+    environment:
+      NODE: openbao3
+      BAO_ADDR: "https://127.0.0.1:8200"
+      BAO_CACERT: /certs/ca.crt
+    volumes:
+      - bao3-data:/openbao/file
+      - ./openbao/openbao-ha-node.hcl.tpl:/openbao/tpl.hcl:ro
+      - ./certs/openbao:/certs:ro
+      - ./secrets/${ENC_SUFFIX}/seal:/run/seal:ro
+
+  # The name RustFS connects to. Alias "openbao" comes from the service name.
+  openbao:
+    image: "${HAPROXY_IMAGE:?run ./stack.sh init}"
+    profiles: ["kmsha"]
+    container_name: "${COMPOSE_PROJECT_NAME}-openbao"
+    security_opt:
+      - no-new-privileges:true
+    group_add:
+      - "${CERT_GID:-0}"
+    ports:
+      - "${ENC_BIND_ADDR:-127.0.0.1}:${ENC_BAO_PORT:?}:8200"
+    volumes:
+      - ./haproxy/haproxy-kms.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./certs/openbao:/certs:ro
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+volumes:
+  baoseal-data:
+  bao1-data:
+  bao2-data:
+  bao3-data:

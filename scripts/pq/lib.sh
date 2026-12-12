@@ -146,7 +146,8 @@ sha256_of() { openssl dgst -sha256 -r "$1" | cut -d' ' -f1; }
 bao_exec() {
   local token="$1"
   shift
-  docker exec -e "BAO_TOKEN=${token}" "${ENC_PROJECT}-openbao" bao "$@"
+  # The token goes through the environment of the docker client, not through argv.
+  BAO_TOKEN="${token}" docker exec -e BAO_TOKEN "${BAO_EXEC_CONTAINER:-${ENC_PROJECT}-openbao}" bao "$@"
 }
 
 # s3 <host[:port]> <aws args...>: run the AWS CLI against host (default port 9000) on the stack

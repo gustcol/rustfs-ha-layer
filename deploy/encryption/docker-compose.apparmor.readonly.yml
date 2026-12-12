@@ -1,0 +1,21 @@
+# Select the confined AppArmor profile (set ENC_APPARMOR_PROFILE, e.g. rustfs-hardening-default).
+# See apparmor/rustfs-hardening-default for why a custom profile is needed on kernel 7 hosts.
+services:
+  haproxy:
+    security_opt:
+      - apparmor=${ENC_APPARMOR_PROFILE}
+  writer:
+    security_opt:
+      - apparmor=${ENC_APPARMOR_PROFILE}
+  replica0:
+    security_opt:
+      - apparmor=${ENC_APPARMOR_PROFILE}
+  replica1:
+    security_opt:
+      - apparmor=${ENC_APPARMOR_PROFILE}
+  replica2:
+    security_opt:
+      - apparmor=${ENC_APPARMOR_PROFILE}
+  replica3:
+    security_opt:
+      - apparmor=${ENC_APPARMOR_PROFILE}
