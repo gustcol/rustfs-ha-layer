@@ -158,6 +158,17 @@ run_hardened() {
   secrets="${work}/secrets"
   compose_tree 42 deploy/hardening scripts/hardening
   "${work}/tree/scripts/hardening/gen-secrets.sh" "${secrets}" >/dev/null
+  if [[ -n "${NET_PREFIX}" ]]; then
+    # The hardening override replaces the default network with backend and edge; give both a /24.
+    local hf="${work}/tree/deploy/hardening/docker-compose.hardening.distributed.yaml"
+    awk -v b="$(ipam_block '    ' 45)" -v e="$(ipam_block '    ' 46)" '
+      /^  backend:$/ { print; inb = 1; next }
+      inb && /^    internal: true$/ { print; print b; inb = 0; next }
+      /^  edge: \{\}$/ { print "  edge:"; print e; next }
+      { print }' "${hf}" >"${hf}.new" && mv "${hf}.new" "${hf}"
+    grep -q "subnet: ${NET_PREFIX}.45.0/24" "${hf}" && grep -q "subnet: ${NET_PREFIX}.46.0/24" "${hf}" ||
+      { echo "integration: could not set the networks of the hardened stack" >&2; return 1; }
+  fi
   export RUSTFS_SECRETS_DIR="${secrets}" RUSTFS_PROJECT_NAME="${RUSTFS_PROJECT_NAME:-${P}-hard}"
   export RUSTFS_PROXY_PORT="${RUSTFS_PROXY_PORT:-18092}"
   [[ -z "${APPARMOR}" ]] || export RUSTFS_APPARMOR_PROFILE="${APPARMOR}"
