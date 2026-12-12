@@ -15,7 +15,7 @@ RUSTFS_ACCESS_KEY="$(openssl rand -hex 12)"
 RUSTFS_SECRET_KEY="$(openssl rand -hex 24)"
 HAPROXY_STATS_PASSWORD="$(openssl rand -hex 16)"
 export RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY HAPROXY_STATS_PASSWORD
-dc() { docker compose -f distributed.yaml "$@"; }
+dc() { docker compose -f distributed.yaml -f "${here}/compose-haproxy-nofile.yaml" "$@"; }
 
 teardown() {
   local rc=$?
@@ -31,7 +31,9 @@ echo "stack healthy after $(( $(date +%s) - start ))s"
 
 # HAProxy must see all four nodes up before the test, not just one.
 for _ in $(seq 1 60); do
-  up="$(curl -fsS -u "admin:${HAPROXY_STATS_PASSWORD}" "http://127.0.0.1:${HAPROXY_STATS_PORT}/stats;csv" |
+  # Credentials go to curl on stdin as a config file, never on its command line.
+  up="$(printf 'user = "admin:%s"\n' "${HAPROXY_STATS_PASSWORD}" |
+    curl -fsS -K - "http://127.0.0.1:${HAPROXY_STATS_PORT}/stats;csv" |
     awk -F, '$1=="rustfs_distributed" && $2 ~ /^node/ && $18=="UP"' | wc -l | tr -d ' ')" || up=0
   [[ "${up}" == 4 ]] && break
   sleep 2
