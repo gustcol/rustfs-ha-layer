@@ -519,6 +519,25 @@ stays down) and with a PKCS#11 seal need the HSM present. `/health/ready` on a R
 200 during the outage in the test, so a load balancer health check on that path will not take a
 node out when only the KMS is down.
 
+**Restarts of OpenBao (sealed KMS at node start).** RustFS 1.0.7 exits with a fatal KMS error when the
+KMS is sealed or unreachable at its start; it does not retry inside the process (a server-side retry is a
+separate patch series). The layer therefore (a) keeps `restart: unless-stopped` on every RustFS service, so
+Docker restarts a node with a growing delay until the KMS answers, (b) makes Compose start the nodes only
+after OpenBao reports unsealed (`depends_on` on its healthcheck, or on the KMS load balancer's readiness in
+the HA profile), and (c) adds `./stack.sh unseal <topology>`. With the single-node Shamir seal a stopped or
+recreated OpenBao comes back sealed and needs that manual step; the stored unseal key makes this a
+one-command demo, not a production procedure. Use the HA profile with Transit auto-unseal beyond a demo.
+`kms-restart.sh` (Linux test host, distributed, 12/12): OpenBao recreated with `--force-recreate --no-deps` came back
+sealed and `stack.sh unseal` had encrypted reads working 3 s later. With OpenBao stopped, a restart of the four
+nodes made all four exit with a fatal KMS error and crash-loop; after OpenBao came back sealed, `stack.sh
+unseal` (which restarts the nodes together once the KMS is unsealed) had all four healthy in about 40 s, with
+encrypted PUT and GET working. Without that coordinated restart the nodes kept crash-looping for more than five
+minutes: each was restarted on its own delay and the start-up never found all peers. A recreated, sealed OpenBao
+followed by `stack.sh up` finished in 13 s. Two more things showed up: nodes that keep retrying with an
+invalid AppRole secret id trip OpenBao's user lockout, which then also refuses the correct secret id, so the
+bootstrap now checks stored secret ids against the running OpenBao and clears the lockout; and the bootstrap
+waits until the node reports itself active before writing.
+
 **Rotation.** Rotation is an operator action in OpenBao (`transit/keys/<key>/rotate`); the RustFS
 identities cannot do it. `rotation.sh` rotated the key twice with objects in place: objects
 written before the rotation still read back, new ones read back. Not tested here: the RustFS
@@ -596,6 +615,10 @@ TLS mode, SSE) come from a separate load-test run and are reported with that run
 - RustFS refuses a read-only data directory (section 5.3).
 - The KMS circuit breaker open time and threshold are constants (section 6.3); an unplanned KMS
   failover therefore costs about 30 seconds of failed requests whatever the load balancer does.
+- A node exits at start when the KMS is sealed or unreachable instead of retrying, and once peers
+  crash-loop on independent restart delays the distributed start-up does not converge (section 8). The
+  layer works around it (dependency on an unsealed KMS, coordinated restart in `stack.sh`); the
+  in-process retry belongs in RustFS.
 
 ## 11. Claims and the test behind each
 

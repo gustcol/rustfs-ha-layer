@@ -40,7 +40,14 @@ x-rustfs-env: &rustfs-env
 
 x-rustfs-base: &rustfs-base
   image: "${RUSTFS_IMAGE:?run ./stack.sh init}"
+  # RustFS 1.0.7 exits when the KMS is sealed or unreachable at its start; the restart policy
+  # brings it back (Docker backs off between attempts) and Compose starts it only once OpenBao is
+  # unsealed (its healthcheck). required: false because the KMS services exist only with SSE-S3.
   restart: unless-stopped
+  depends_on:
+    openbao:
+      condition: service_healthy
+      required: false
   group_add:
     - "${ENC_SECRET_GID:-10443}"
   networks: [edge, kms]

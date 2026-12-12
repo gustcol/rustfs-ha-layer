@@ -2,7 +2,8 @@
 # Secret material is not readable by other users, on the host and inside the containers.
 # Host: every file and directory under certs/ and secrets/, and .env, must have no bit for
 # "other"; group access is allowed only for the dedicated group ENC_SECRET_GID (default 10443);
-# the CA key, the OpenBao init files, the stats password and .env must be owner-only.
+# the CA key, the OpenBao init files, the stats password and .env must be owner-only, and the
+# top-level secrets/ directory must be 0700 or 0710 (nobody but the owner may list it).
 # Containers: no file under the secret mount points of any running container of the stack is
 # readable by "other".
 # Usage: ENC_TOPOLOGY=readonly|distributed perms-check.sh
@@ -36,6 +37,11 @@ for top in ("certs", "secrets"):
         for n in dns + fns:
             p = os.path.join(dp, n)
             check(p, os.path.relpath(p, root))
+top = os.path.join(root, "secrets")
+if os.path.isdir(top):
+    m = stat.S_IMODE(os.lstat(top).st_mode)
+    if m & 0o067:
+        problems.append(f"secrets: top-level directory mode {m:04o}, expected 0700 or 0710")
 env = os.path.join(root, ".env")
 if os.path.exists(env):
     check(env, ".env")

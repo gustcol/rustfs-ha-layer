@@ -4,6 +4,9 @@
 #   ./stack.sh init                      certificates, secrets, .env (idempotent)
 #   ./stack.sh up readonly|distributed   start a stack with the current switches
 #   ./stack.sh stop | down | ps | logs [service]
+#   ./stack.sh compose readonly|distributed <docker compose args>   docker compose with this stack's files
+#   ./stack.sh unseal readonly|distributed   unseal OpenBao after a restart or a recreate (demo: key from
+#                                        the stored init file; HA: the seal instance, nodes follow)
 #   ./stack.sh mode readonly|distributed classical|hybrid|strict   recreate only HAProxy with that TLS mode
 #   ./stack.sh env                       print endpoints and the client options for the current switches
 #   ./stack.sh reader-user                create a read-only IAM user (secrets/reader/) for clients of the replicas
@@ -18,6 +21,8 @@
 #   ENC_DEBUG_PUBLISH=1  publish the OpenBao API and the HAProxy stats page on the bind address (off by default)
 #   ENC_EXTRA_COMPOSE_FILES="a.yml b.yml"  extra compose files appended last, as -f (supported hook for overrides)
 #   ENC_PORT_BASE=N  first of 24 consecutive host ports (default: first free block found by init)
+#   ENC_SUBNET_BASE=N  second octet where the search for free 10.N.0.0/24 subnets starts (default 230);
+#                 init skips subnets of existing Docker networks, up re-checks and moves if one was taken
 #   ENC_KMS_HA=1  three-node OpenBao (raft, Transit auto-unseal, TCP load balancer) instead of one node
 #   ENC_APPARMOR_PROFILE=<name>  run every container under that loaded AppArmor profile
 # "down" keeps volumes. "destroy" removes them as well (this project's volumes only).
@@ -37,16 +42,23 @@ rand_hex() { openssl rand -hex "$1"; }
 
 # Free /24 subnets for the two edge networks (fixed so that the load balancer address can be
 # listed as the only trusted proxy). Existing docker networks are avoided. Adds only what is missing.
+used_subnets() { { docker network ls -q | xargs docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null || true; } | tr '\n' ' '; }
+
 ensure_subnets() {
   local used n key
-  used="$(docker network ls -q | xargs docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null || true)"
-  n=230
+  # Subnets of existing networks plus the ones already reserved in .env for the other topology.
+  used="$(used_subnets) $(sed -n 's/^ENC_SUBNET_[A-Z]*=//p' .env | tr '\n' ' ')"
+  # Second octet to start searching from (10.<n>.0.0/24). ENC_SUBNET_BASE moves the search, for
+  # example to keep two encrypted stacks on one host apart, or away from other projects.
+  n="${ENC_SUBNET_BASE:-230}"
+  case "${n}" in ''|*[!0-9]*) die "ENC_SUBNET_BASE must be a number from 1 to 250" ;; esac
   for key in RO DIST; do
     grep -q "^ENC_SUBNET_${key}=" .env && continue
     while [ "${n}" -le 250 ]; do
       case " ${used} " in *" 10.${n}."*) n=$((n + 1)); continue ;; esac
       break
     done
+    [ "${n}" -le 250 ] || die "no free 10.N.0.0/24 subnet from ENC_SUBNET_BASE (${ENC_SUBNET_BASE:-230}) to 250; set a lower ENC_SUBNET_BASE"
     printf 'ENC_SUBNET_%s=10.%s.0.0/24\n' "${key}" "${n}" >>.env
     n=$((n + 1))
   done
@@ -56,24 +68,68 @@ ensure_subnets() {
 # (ENC_SECRET_GID, default 10443) that the containers get through group_add; it does not need to
 # exist on the host. Nothing is readable by "other". On a Linux host without root, the chgrp runs
 # in a throwaway container (root inside the container).
+owner_only() {
+  local d
+  for d in certs secrets; do
+    [ -d "${d}" ] || continue
+    find "${d}" -type d -exec chmod 0700 {} +
+    find "${d}" -type f -exec chmod 0600 {} +
+  done
+}
+
+# Numeric group of a path (GNU stat, then BSD stat).
+gid_of() { stat -c %g "$1" 2>/dev/null || stat -f %g "$1"; }
+
+# Secrets and keys get group bits only after every path is verified to carry ENC_SECRET_GID.
+# Fails closed: if the group cannot be set, everything stays owner-only (0700/0600) and the
+# command stops, because opening group bits would expose the files to whatever group they already
+# had (often the operator's primary group). ENC_OPERATOR_UID_CONTAINERS=1 is the explicit opt-in for
+# setups where the containers run as the operator's uid and need no group access.
 fix_perms() {
-  local gid="${ENC_SECRET_GID:-10443}" d
+  local gid="${ENC_SECRET_GID:-10443}" d p bad=""
+  [ ! -f .env ] || chmod 0600 .env
+  if [ "${ENC_OPERATOR_UID_CONTAINERS:-0}" = 1 ]; then
+    owner_only
+    echo "ENC_OPERATOR_UID_CONTAINERS=1: certificates and secrets stay owner-only (0700/0600)" >&2
+    return 0
+  fi
   for d in certs secrets; do
     [ -d "${d}" ] || continue
     if [ "$(id -u)" = 0 ]; then
-      chgrp -R "${gid}" "${d}"
+      chgrp -R "${gid}" "${d}" 2>/dev/null || true
     else
-      docker run --rm --user 0:0 -v "${HERE}/${d}:/d" "${TOOLS_IMAGE}" chown -R "$(id -u):${gid}" /d >/dev/null 2>&1 \
-        || echo "warning: could not set group ${gid} on ${d} (not a Linux bind mount?); containers will not read it" >&2
+      docker run --rm --user 0:0 -v "${HERE}/${d}:/d" "${TOOLS_IMAGE}" chown -R "$(id -u):${gid}" /d >/dev/null 2>&1 || true
     fi
+    while IFS= read -r -d '' p; do
+      if [ "$(gid_of "${p}")" != "${gid}" ]; then bad="${p}"; break; fi
+    done < <(find "${d}" -print0)
+    [ -z "${bad}" ] || break
+  done
+  if [ -n "${bad}" ]; then
+    owner_only
+    cat >&2 <<MSG
+error: could not give ${bad} the group ${gid} (ENC_SECRET_GID).
+Certificates and secrets were left owner-only (0700/0600), so the containers cannot read them yet.
+Fix one of these, then run the command again:
+  - run stack.sh as root, or as a user that may run 'docker run --user 0:0' with bind mounts
+    (Docker Desktop and some rootless setups cannot change the group of a bind-mounted path);
+  - or run: sudo chgrp -R ${gid} ${HERE}/certs ${HERE}/secrets
+  - or, only if every container runs as your own uid, set ENC_OPERATOR_UID_CONTAINERS=1.
+MSG
+    return 1
+  fi
+  for d in certs secrets; do
+    [ -d "${d}" ] || continue
     find "${d}" -type d -exec chmod 0750 {} +
     find "${d}" -type f -exec chmod 0640 {} +
   done
-  # Owner-only: the CA key and the OpenBao init files (root token, unseal key).
+  # Owner-only: the CA key, the stats password and the OpenBao init files (root token, unseal key).
   [ ! -f certs/ca/ca.key ] || chmod 0600 certs/ca/ca.key
   [ ! -f secrets/stats-password ] || chmod 0600 secrets/stats-password
   find secrets -maxdepth 1 -name 'openbao-*init-*.json' -exec chmod 0600 {} + 2>/dev/null || true
-  [ ! -f .env ] || chmod 0600 .env
+  # The top-level secrets directory stays owner-only: every container mounts a subdirectory, so
+  # none needs to traverse it, and no other local user can list it.
+  [ ! -d secrets ] || chmod 0700 secrets
 }
 
 cmd_init() {
@@ -121,7 +177,7 @@ cmd_init() {
       printf 'userlist stats_users\n  user admin password %s\n' "$(openssl passwd -6 -stdin <secrets/stats-password)" >secrets/stats/userlist.cfg )
   fi
   chmod 700 secrets
-  fix_perms
+  fix_perms || exit 1
   echo "init done (.env and secrets/ are gitignored; nothing printed)"
 }
 
@@ -231,7 +287,7 @@ load() {
 dc() { docker compose "${COMPOSE_FILES[@]}" "$@"; }
 
 # Bootstrap phase, then tighten the group and modes of whatever it wrote.
-boot() { "${HERE}/openbao-bootstrap.sh" "$@"; fix_perms; }
+boot() { "${HERE}/openbao-bootstrap.sh" "$@"; fix_perms || exit 1; }
 
 # Start the stack. A host port that another project took between "init" and now is the usual
 # reason for a failure here: say which port and how to pick another block.
@@ -250,8 +306,55 @@ run_up() {
   return "${rc}"
 }
 
+# The subnet in .env was free at init; another project may have taken it since. If this project's
+# edge network does not exist yet and the subnet is in use, reserve a new one before starting.
+recheck_subnet() {
+  local key
+  key="$(echo "${ENC_SUFFIX}" | tr '[:lower:]' '[:upper:]')"
+  docker network inspect "${COMPOSE_PROJECT_NAME}_edge" >/dev/null 2>&1 && return 0
+  case " $(used_subnets) " in
+    *" ${ENC_SUBNET} "*)
+      echo "subnet ${ENC_SUBNET} is now used by another network; reserving a new one for ${TOPOLOGY}" >&2
+      grep -v "^ENC_SUBNET_${key}=" .env >.env.new || true
+      chmod 600 .env.new && mv .env.new .env
+      ensure_subnets
+      return 1 ;;
+  esac
+  return 0
+}
+
+# RustFS nodes that exited because the KMS was sealed or unreachable at their start come back
+# through their restart policy, but each restart is delayed independently and a restarting peer has
+# no DNS name, so the cluster's start-up (which needs every peer) does not converge on its own (seen
+# on the Linux test host: still crash-looping after several minutes). If any RustFS container of this project is not
+# running and healthy, restart all of them together, once, after the KMS is unsealed.
+recover_nodes() {
+  local names n bad=0
+  names="$(docker ps -a --format '{{.Names}}' --filter "name=^${COMPOSE_PROJECT_NAME}-(node|writer|replica)" | sort)"
+  [ -n "${names}" ] || return 0
+  for n in ${names}; do
+    [ "$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "${n}" 2>/dev/null)" = healthy ] || bad=1
+  done
+  [ "${bad}" = 1 ] || return 0
+  echo "restarting the RustFS nodes together (some were not healthy after a KMS outage)"
+  # shellcheck disable=SC2086  # container names, no spaces
+  docker restart ${names} >/dev/null
+}
+
+# Another copy of this directory on the same host with the same ENC_PROJECT_BASE would share
+# container, network and volume names, and its "down" or "destroy" would remove this stack's data.
+# Compose labels every container with the directory it was started from; refuse to act on a project
+# that another directory owns.
+check_owner() {
+  local d
+  d="$(docker ps -a --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME}" --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | sort -u | grep -vx "${HERE}" | head -1 || true)"
+  [ -z "${d}" ] || die "project ${COMPOSE_PROJECT_NAME} belongs to another directory (${d}); set a different ENC_PROJECT_BASE in .env for this copy"
+}
+
 cmd_up() {
   load "${1:-}"
+  check_owner
+  recheck_subnet || load "${1:-}"
   echo "${TOPOLOGY}" >"${STATE}"
   if [ "${ENC_SSE}" = sse-s3 ] && [ "${ENC_KMS_HA}" = 1 ]; then
     dc up -d openbao-seal
@@ -269,12 +372,15 @@ cmd_up() {
     load "${TOPOLOGY}"
   fi
   if [ "${ENC_SSE}" = sse-s3 ]; then
+    recover_nodes
     run_up
   else
     COMPOSE_PROFILES="" run_up
   fi
+  # cmd_reader_user re-reads .env, so keep the values this stack was started with for the message.
+  local banner="stack ${COMPOSE_PROJECT_NAME} is up: scheme=${ENC_SCHEME} tls_mode=${ENC_TLS_MODE} sse=${ENC_SSE}"
   cmd_reader_user >/dev/null
-  echo "stack ${COMPOSE_PROJECT_NAME} is up: scheme=${ENC_SCHEME} tls_mode=${ENC_TLS_MODE} sse=${ENC_SSE}"
+  echo "${banner}"
 }
 
 # Change only the TLS mode: recreates HAProxy and nothing else.
@@ -357,9 +463,11 @@ case "${1:-}" in
   reader-user) cmd_reader_user ;;
   init) cmd_init ;;
   up) cmd_up "${2:-}" ;;
-  stop) load "${2:-}"; dc stop ;;
-  down) load "${2:-}"; dc down ;;
-  destroy) load "${2:-}"; dc down -v ;;
+  unseal) load "${2:-}"; boot "${TOPOLOGY}" unseal; recover_nodes ;;
+  compose) load "${2:-}"; shift 2; dc "$@" ;;
+  stop) load "${2:-}"; check_owner; dc stop ;;
+  down) load "${2:-}"; check_owner; dc down ;;
+  destroy) load "${2:-}"; check_owner; dc down -v ;;
   ps) load "${2:-}"; dc ps ;;
   logs) load ""; shift; dc logs --no-color --tail 100 "$@" ;;
   env) cmd_env "${2:-}" ;;

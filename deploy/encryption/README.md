@@ -110,6 +110,32 @@ configuration docs and the 2.7.0 release notes). Compose: `profiles`, `group_add
    group `ENC_SECRET_GID` (default 10443, joined by the containers with `group_add`), nothing for "other".
    See "Token and secret handling".
 
+## KMS restarts and sealed OpenBao
+
+- The RustFS services have `restart: unless-stopped` and `depends_on: openbao` with
+  `condition: service_healthy` (`required: false`, since the KMS exists only with SSE-S3). RustFS 1.0.7
+  exits when the KMS is sealed or unreachable at its start; Docker restarts it with a growing delay, and
+  Compose does not start it at all until OpenBao reports unsealed. In the HA profile the dependency is
+  the KMS load balancer, which is healthy only while an active, unsealed node is behind it.
+- The restart policy alone does not bring a distributed cluster back after its nodes crashed on a
+  sealed KMS: each node is restarted on its own delay, a restarting peer has no DNS name, and the
+  start-up needs every peer ("local-host detection did not converge"), so the nodes keep crash-looping.
+  `./stack.sh unseal` and `./stack.sh up` therefore restart all RustFS containers of the project
+  together, once, after the KMS is unsealed, when any of them is not healthy.
+- The single-node profile uses a Shamir seal. After any OpenBao restart or recreate (including
+  `docker compose up --force-recreate`) it is sealed and stays sealed, and an `up --wait` waits for it.
+  `./stack.sh up <topology>` unseals it before starting the nodes, and `./stack.sh unseal <topology>`
+  does only that, from the key in `secrets/openbao-init-*.json`. That stored key is a demo shortcut. If
+  the init file is not there, the command prints the manual command
+  (`docker exec -it <project>-openbao bao operator unseal`, once per key holder).
+- For anything beyond a demo use the HA profile (`ENC_KMS_HA=1`): its nodes unseal themselves through
+  the Transit seal instance. That instance is itself Shamir sealed; `./stack.sh unseal` unseals it and
+  waits for the three nodes to follow.
+- `stack.sh up` also checks that the subnet reserved in `.env` for the topology is still free (another
+  project may have taken it since `init`) and reserves another one if not, and the bootstrap checks
+  stored AppRole secret ids against the running OpenBao (they become stale when the KMS profile or its
+  volume changes) and issues new ones when needed.
+
 ## High availability KMS profile
 
 `ENC_KMS_HA=1 ./stack.sh up distributed` starts three OpenBao nodes (raft storage), a separate
@@ -143,6 +169,7 @@ exits non-zero on failure. Set `ENC_TOPOLOGY=readonly` or `distributed` (default
 | `writer-policy.sh` | the writer OpenBao policy is the documented minimum and works |
 | `obs-check.sh` | metrics from nodes and HAProxy reach Prometheus, the server-down alert fires |
 | `client-matrix.sh` | which common clients work in hybrid and strict mode, and what they offer |
+| `kms-restart.sh` | Single-node KMS recreated (comes back sealed) and stopped while the nodes restart: `stack.sh unseal` and `stack.sh up` bring everything back without a manual node restart |
 | `hsm-seal.sh` | OpenBao sealed by a PKCS#11 token (SoftHSM2): no unseal without the token. `ENC_HSM_SEAL=plugin` (default) uses OpenBao 2.7.3 with the `kms-pkcs11` plugin, `builtin` the discontinued 2.6.6 HSM build |
 | `haproxy-image-matrix.sh` | which HAProxy images negotiate the hybrid group on both sides |
 
@@ -153,6 +180,8 @@ exits non-zero on failure. Set `ENC_TOPOLOGY=readonly` or `distributed` (default
 | `ENC_EXTRA_COMPOSE_FILES` | Space-separated compose files appended last, each as `-f`. This is the supported hook for site overrides (hardening, resource changes, extra services). It is applied by every `stack.sh` command (`up`, `stop`, `down`, `ps`, `mode`), so an override never needs a patched `stack.sh`. The variable and its behavior are kept stable. |
 | `ENC_OBS=1` | Adds an OpenTelemetry Collector and a Prometheus (`docker-compose.obs.yml` and `docker-compose.obs.<topology>.yml`). The nodes get `RUSTFS_OBS_ENDPOINT`, `RUSTFS_OBS_METER_INTERVAL`, `RUSTFS_OBS_TRACES_EXPORT_ENABLED=false`, `RUSTFS_OBS_LOGS_EXPORT_ENABLED=false` and `OTEL_RESOURCE_ATTRIBUTES=rustfs.cluster.id=<project>`. HAProxy's built-in exporter listens on 8405, internal only, not published. `ENC_OBS_RULES_DIR` points at the HA alert rules (`rustfs-ha-alerts.yml` of the observability layer); the backends are named `rustfs_distributed` and `rustfs_readonly` and the frontend `rustfs_frontend`, which is what those rules match. Prometheus and the collector are not published; query them from the `mon` network. |
 | `ENC_DEBUG_PUBLISH=1` | Publishes the OpenBao API (`ENC_BAO_PORT`) and the HAProxy stats page (`ENC_STATS_PORT`) on `ENC_BIND_ADDR`. Off by default: only the HAProxy edge (and the writer in the read-only topology, for uploads) is published. With `ENC_SCHEME=http` the switch is refused unless `ENC_BIND_ADDR` is loopback, because the stats page uses HTTP Basic authentication. |
+| `ENC_PROJECT_BASE` | Compose project prefix (default `rustfsha-enc`, suffix `-ro` or `-dist`). Two copies of this directory on one host must use different values: with the same names they share containers, networks and volumes, and one copy's `down` or `destroy` removes the other's data (seen on the test host). `stack.sh` refuses `up`, `stop`, `down` and `destroy` when the project's containers were started from another directory (Compose's `working_dir` label). |
+| `ENC_SUBNET_BASE` | Second octet where the search for the two stack subnets starts (`10.N.0.0/24`, default 230); set it in the environment of `init` or `up`. `init` skips every subnet an existing Docker network uses and the one reserved for the other topology, and writes `ENC_SUBNET_RO` and `ENC_SUBNET_DIST` to `.env`. `up` checks again: if the project's network does not exist yet and another network has taken the reserved subnet since `init` (another stack on the same host, for example), it reserves the next free one and says so. Two encrypted stacks on one host therefore get different subnets; give each its own `ENC_PORT_BASE` as well. |
 | `ENC_PORT_BASE` | First of 24 consecutive host ports. `init` picks the first free block from 19600 if you do not set it; set it in the environment or in `.env` to choose one. If `up` fails because a port was taken in the meantime, the message names the port and says to pick another block (edit `ENC_PORT_BASE` in `.env`, or run `ENC_PORT_BASE=<n> ./stack.sh up ...`). |
 | `ENC_APPARMOR_PROFILE` | Runs every container under the named AppArmor profile (`docker-compose.apparmor.<topology>.yml`, `...kms.yml` or `...kmsha.yml`, and `...obs.yml`). `apparmor/rustfs-hardening-default` is the stock Docker profile plus one `unix,` rule. Hosts whose stock `docker-default` profile blocks unix sockets (observed: kernel 7.0 with AppArmor 4.1, where RustFS exits with "failed to create UnixStream: Permission denied") need it: load it once as root with `apparmor_parser -r -W apparmor/rustfs-hardening-default` and set `ENC_APPARMOR_PROFILE=rustfs-hardening-default`. On other hosts the stock profile works and the variable can stay unset. Do not use `apparmor=unconfined` instead. |
 | `ENC_HSM_SEAL` | `hsm-seal.sh` only. `plugin` (default): `OPENBAO_IMAGE` plus the `kms-pkcs11` plugin pulled from ghcr.io on first start (`hsm/openbao-hsm-plugin.hcl`, `hsm/docker-compose.hsm-plugin.yml`); from OpenBao 2.7 the pkcs11 seal is not built in. `builtin`: `OPENBAO_HSM_IMAGE` (2.6.6), where it still is. The HSM test container also gets `ENC_APPARMOR_PROFILE` when set, because the plugin needs a unix socket. |
@@ -214,7 +243,12 @@ cannot connect in strict mode shows `SSLV3_ALERT_HANDSHAKE_FAILURE` or a similar
   two short-lived processes inside a throwaway container.
 - Files: certificates, keys and secrets are group `ENC_SECRET_GID` (default 10443), mode 0640 for
   files and 0750 for directories, nothing for "other"; the CA key, the OpenBao init files, the stats
-  password and `.env` are 0600. `stack.sh init` and `up` apply this (`fix_perms`); on a Linux host
-  without root the group is set from a throwaway container. On macOS Docker Desktop a bind mount does not
-  carry these owners, so do not rely on the group there. `scripts/pq/perms-check.sh` fails on any other
-  mode, on the host and inside the containers.
+  password and `.env` are 0600, and the top-level `secrets/` directory is always 0700 (every container
+  mounts a subdirectory, so none needs to list it). `stack.sh init` and `up` apply this (`fix_perms`); on a
+  Linux host without root the group is set from a throwaway container. The group bits are opened only
+  after every path is verified (with `stat`) to carry `ENC_SECRET_GID`. If setting the group fails (macOS
+  Docker Desktop bind mounts, some rootless setups, no permission), everything is left at 0700/0600 and
+  the command stops with instructions, instead of opening the files to whatever group they had before.
+  `ENC_OPERATOR_UID_CONTAINERS=1` is the explicit opt-in for setups where the containers run as the
+  operator's uid; it keeps everything owner-only and continues. `scripts/pq/perms-check.sh` fails on any
+  other mode, on the host and inside the containers.

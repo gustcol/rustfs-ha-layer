@@ -113,6 +113,12 @@ services:
     networks: [kms]
     volumes:
       - ./haproxy/haproxy-kms.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    # Healthy only while an active, unsealed KMS node is behind it.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8404/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
     restart: unless-stopped
     deploy:
       resources:
