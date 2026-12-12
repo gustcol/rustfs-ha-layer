@@ -12,6 +12,7 @@ root="$(cd "${here}/.." && pwd)"
 cd "${root}"
 names='ha-layer|encryption-layer|container-hardening|ha-observability|backup-drill|hsm-yubihsm|external-kms|fs-preflight|consumer-profile|ha-mitigations|two-site-replication|rustfs-1\.0\.7-fixes|perf-harness'
 export NAMES="${names}"
+# shellcheck disable=SC2016  # the perl program is single quoted on purpose
 hits="$(git ls-files -z -- . ':!tools/import' ':!tools/check-branch-names.sh' ':!.gitleaksignore' ':!docs/images' |
   xargs -0 perl -ne '
     BEGIN { $n = $ENV{NAMES}; }
