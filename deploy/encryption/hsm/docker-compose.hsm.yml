@@ -1,0 +1,36 @@
+# Throwaway OpenBao sealed by SoftHSM2 through the PKCS#11 seal. Driven by
+# scripts/pq/hsm-seal.sh; do not start it by hand. Own project, no published ports.
+services:
+  openbao-hsm:
+    build:
+      context: .
+      args:
+        OPENBAO_HSM_IMAGE: "${OPENBAO_HSM_IMAGE:?}"
+    image: "rustfsha-enc-openbao-softhsm:local"
+    container_name: "${COMPOSE_PROJECT_NAME}-openbao"
+    hostname: openbao
+    group_add:
+      - "${CERT_GID:-0}"
+    entrypoint: ["/bin/sh", "-c"]
+    # The PIN is read from a file mounted read-only, exported for this one process only.
+    command:
+      - 'BAO_HSM_PIN="$$(cat /run/hsm/pin)" exec bao server -config=/openbao/config/openbao.hcl'
+    environment:
+      SOFTHSM2_CONF: /softhsm/softhsm2.conf
+      BAO_ADDR: "https://127.0.0.1:8200"
+      BAO_CACERT: /certs/ca.crt
+    volumes:
+      - bao-data:/openbao/file
+      - softhsm:/softhsm
+      - ./openbao-hsm.hcl:/openbao/config/openbao.hcl:ro
+      - ../certs/openbao:/certs:ro
+      - ${HSM_PIN_DIR:?}:/run/hsm:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+
+volumes:
+  bao-data:
+  softhsm:

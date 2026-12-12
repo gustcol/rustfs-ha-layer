@@ -98,7 +98,7 @@ services:
       - shared-data:/data
       - ./certs/writer:/tls:ro
       - ./secrets/root:/run/secrets:ro
-      - ./secrets/kms-writer:/run/kms:ro
+      - ./secrets/${ENC_SUFFIX}/kms-writer:/run/kms:ro
     deploy:
       resources:
         limits:
@@ -114,7 +114,7 @@ services:
       - shared-data:/data
       - ./certs/replica0:/tls:ro
       - ./secrets/root:/run/secrets:ro
-      - ./secrets/kms-reader:/run/kms:ro
+      - ./secrets/${ENC_SUFFIX}/kms-reader:/run/kms:ro
     depends_on:
       writer:
         condition: service_healthy
@@ -133,7 +133,7 @@ services:
       - shared-data:/data
       - ./certs/replica1:/tls:ro
       - ./secrets/root:/run/secrets:ro
-      - ./secrets/kms-reader:/run/kms:ro
+      - ./secrets/${ENC_SUFFIX}/kms-reader:/run/kms:ro
     depends_on:
       writer:
         condition: service_healthy
@@ -152,7 +152,7 @@ services:
       - shared-data:/data
       - ./certs/replica2:/tls:ro
       - ./secrets/root:/run/secrets:ro
-      - ./secrets/kms-reader:/run/kms:ro
+      - ./secrets/${ENC_SUFFIX}/kms-reader:/run/kms:ro
     depends_on:
       writer:
         condition: service_healthy
@@ -171,7 +171,7 @@ services:
       - shared-data:/data
       - ./certs/replica3:/tls:ro
       - ./secrets/root:/run/secrets:ro
-      - ./secrets/kms-reader:/run/kms:ro
+      - ./secrets/${ENC_SUFFIX}/kms-reader:/run/kms:ro
     depends_on:
       writer:
         condition: service_healthy

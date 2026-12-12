@@ -5,6 +5,7 @@
 # root token are written to secrets/openbao-init.json (mode 600). For anything real use
 # auto-unseal (see hsm/ and docs/ENCRYPTION.md) and do not keep a root token around.
 #
+# Secrets go to secrets/<ro|dist>/kms-<role>/secret-id, role ids to .env as ENC_KMS_<ROLE>_ROLE_ID_<RO|DIST>.
 # Usage: openbao-bootstrap.sh readonly|distributed
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,16 +59,18 @@ for role in writer reader; do
   sed "s/@KEY@/${KEY}/g" "openbao/policies/rustfs-${role}.hcl" | bao policy write "rustfs-${role}" - >/dev/null
   bao write "auth/approle/role/rustfs-${role}" token_policies="rustfs-${role}" \
     token_ttl=1h token_max_ttl=24h secret_id_ttl=0 >/dev/null
-  dest="secrets/kms-${role}"
+  dest="secrets/${SUF}/kms-${role}"
   mkdir -p "${dest}"
   if [ ! -s "${dest}/secret-id" ]; then
     bao write -f -field=secret_id "auth/approle/role/rustfs-${role}/secret-id" | tr -d '\n' >"${dest}/secret-id"
     chmod 640 "${dest}/secret-id"
   fi
   rid="$(bao read -field=role_id "auth/approle/role/rustfs-${role}/role-id")"
-  var="ENC_KMS_$(echo "${role}" | tr "[:lower:]" "[:upper:]")_ROLE_ID"
-  grep -v "^${var}=" .env >.env.new || true
-  printf '%s=%s\n' "${var}" "${rid}" >>.env.new
-  chmod 600 .env.new && mv .env.new .env
+  var="ENC_KMS_$(echo "${role}" | tr "[:lower:]" "[:upper:]")_ROLE_ID_$(echo "${SUF}" | tr "[:lower:]" "[:upper:]")"
+  if ! grep -qx "${var}=${rid}" .env; then
+    grep -v "^${var}=" .env >.env.new || true
+    printf '%s=%s\n' "${var}" "${rid}" >>.env.new
+    chmod 600 .env.new && mv .env.new .env
+  fi
 done
 echo "OpenBao ready: transit key ${KEY}, policies rustfs-writer and rustfs-reader, AppRole identities"

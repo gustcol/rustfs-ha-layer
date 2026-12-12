@@ -4,6 +4,7 @@
 #   ./stack.sh init                      certificates, secrets, .env (idempotent)
 #   ./stack.sh up readonly|distributed   start a stack with the current switches
 #   ./stack.sh stop | down | ps | logs [service]
+#   ./stack.sh mode readonly|distributed classical|hybrid|strict   recreate only HAProxy with that TLS mode
 #   ./stack.sh env                       print endpoints and the client options for the current switches
 #   ./stack.sh bucket <name>             create a bucket and, for ENC_SSE=sse-s3, enable default encryption
 #
@@ -43,13 +44,13 @@ cmd_init() {
     )
     chmod 600 .env
   fi
-  mkdir -p secrets/root secrets/kms-writer secrets/kms-reader
+  mkdir -p secrets/root secrets/ro secrets/dist
   if [ ! -f secrets/root/root-access-key ]; then
     printf 'rfs%s' "$(rand_hex 8)" >secrets/root/root-access-key
     rand_hex 24 | tr -d '\n' >secrets/root/root-secret-key
   fi
   chmod 700 secrets
-  chmod 750 secrets/root secrets/kms-writer secrets/kms-reader
+  chmod 750 secrets/root secrets/ro secrets/dist
   chmod 640 secrets/root/*
   echo "init done (.env and secrets/ are gitignored; nothing printed)"
 }
@@ -77,6 +78,12 @@ load() {
     *) die "topology must be readonly or distributed" ;;
   esac
   export COMPOSE_PROJECT_NAME="${ENC_PROJECT_BASE}-${SUFFIX}"
+  export ENC_SUFFIX="${SUFFIX}"
+  local up_suffix
+  up_suffix="$(echo "${SUFFIX}" | tr '[:lower:]' '[:upper:]')"
+  eval "ENC_KMS_WRITER_ROLE_ID=\${ENC_KMS_WRITER_ROLE_ID_${up_suffix}:-}"
+  eval "ENC_KMS_READER_ROLE_ID=\${ENC_KMS_READER_ROLE_ID_${up_suffix}:-}"
+  export ENC_KMS_WRITER_ROLE_ID ENC_KMS_READER_ROLE_ID
   export ENC_EDGE_PORT=$((ENC_PORT_BASE + OFF))
   export ENC_STATS_PORT=$((ENC_PORT_BASE + OFF + 1))
   export ENC_WRITER_PORT=$((ENC_PORT_BASE + OFF + 2))
@@ -111,6 +118,14 @@ cmd_up() {
     COMPOSE_PROFILES="" dc up -d --wait
   fi
   echo "stack ${COMPOSE_PROJECT_NAME} is up: scheme=${ENC_SCHEME} tls_mode=${ENC_TLS_MODE} sse=${ENC_SSE}"
+}
+
+# Change only the TLS mode: recreates HAProxy and nothing else.
+cmd_mode() {
+  ENC_TLS_MODE="${2:?classical|hybrid|strict}"
+  load "${1:-}"
+  COMPOSE_PROFILES="" dc up -d --no-deps haproxy >/dev/null 2>&1
+  echo "${COMPOSE_PROJECT_NAME}: HAProxy now runs tls_mode=${ENC_TLS_MODE}"
 }
 
 cmd_env() {
@@ -162,6 +177,7 @@ case "${1:-}" in
   ps) load "${2:-}"; dc ps ;;
   logs) load ""; shift; dc logs --no-color --tail 100 "$@" ;;
   env) cmd_env "${2:-}" ;;
+  mode) cmd_mode "${2:-}" "${3:-}" ;;
   bucket) shift; cmd_bucket "$@" ;;
   *) sed -n 2,14p "$0"; exit 2 ;;
 esac

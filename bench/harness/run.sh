@@ -397,6 +397,7 @@ run_cell() {
     echo "server_mem_limit=$SERVER_MEM_LIMIT"
     echo "client_mem_limit=$CLIENT_MEM_LIMIT"
     echo "bg_max_busy_pct=$BG_MAX_BUSY"
+    echo "host_cpus=$(nproc)"
     echo "client_godebug=${CLIENT_GODEBUG:-none}"
 } > "$OUT_DIR/run.env"
 

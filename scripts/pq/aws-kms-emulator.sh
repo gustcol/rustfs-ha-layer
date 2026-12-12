@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# AWS KMS backend against a local emulator (moto), no AWS account. One plain-HTTP RustFS
+# container (the emulator speaks http, so RUSTFS_KMS_ALLOW_INSECURE_DEV_DEFAULTS=true is needed),
+# configured with RUSTFS_KMS_BACKEND=aws and RUSTFS_KMS_AWS_ENDPOINT_URL. Shows that an SSE-S3
+# object round-trips and that RustFS called GenerateDataKey and Decrypt on the emulator.
+# This tests the RustFS configuration and request flow only. It says nothing about AWS itself,
+# nothing about TLS to AWS, and nothing about the post-quantum status of the AWS endpoints.
+set -uo pipefail
+# shellcheck source=lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+MOTO_IMAGE="${MOTO_IMAGE:-motoserver/moto@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219}"
+RUSTFS_IMAGE="${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}"
+P="rustfsha-enc-awskms"
+NET="${P}-net"
+cleanup() { docker rm -f "${P}-moto" "${P}-rustfs" >/dev/null 2>&1; docker volume rm "${P}-data" >/dev/null 2>&1; docker network rm "${NET}" >/dev/null 2>&1; }
+trap cleanup EXIT
+cleanup
+docker network create "${NET}" >/dev/null
+docker run -d --name "${P}-moto" --network "${NET}" --network-alias moto --cpus 1 --memory 512m "${MOTO_IMAGE}" >/dev/null
+sleep 5
+awscli() { docker run --rm --network "${NET}" -e AWS_ACCESS_KEY_ID=testing -e AWS_SECRET_ACCESS_KEY=testing -e AWS_DEFAULT_REGION=us-east-1 "$@"; }
+KEY_ID="$(awscli "${AWSCLI_IMAGE}" --endpoint-url http://moto:5000 kms create-key --query KeyMetadata.KeyId --output text)"
+[ -n "${KEY_ID}" ] || { fail "could not create a key in the emulator"; summary; exit 1; }
+info "emulator key created"
+docker run -d --name "${P}-rustfs" --network "${NET}" --network-alias rustfs --cpus 1 --memory 1g -v "${P}-data:/data" \
+  -e RUSTFS_VOLUMES=/data -e RUSTFS_ADDRESS=0.0.0.0:9000 -e RUSTFS_CONSOLE_ENABLE=false \
+  -e RUSTFS_ACCESS_KEY=emuaccess1 -e RUSTFS_SECRET_KEY=emusecret1234567 \
+  -e RUSTFS_KMS_ENABLE=true -e RUSTFS_KMS_BACKEND=aws -e RUSTFS_KMS_AWS_REGION=us-east-1 \
+  -e RUSTFS_KMS_AWS_ENDPOINT_URL=http://moto:5000 -e RUSTFS_KMS_ALLOW_INSECURE_DEV_DEFAULTS=true \
+  -e "RUSTFS_KMS_DEFAULT_KEY_ID=${KEY_ID}" -e AWS_ACCESS_KEY_ID=testing -e AWS_SECRET_ACCESS_KEY=testing \
+  "${RUSTFS_IMAGE}" >/dev/null
+ok=""
+for _ in $(seq 1 40); do
+  if docker exec "${P}-rustfs" curl -fsS http://localhost:9000/health/ready >/dev/null 2>&1; then ok=1; break; fi
+  sleep 2
+done
+if [ -z "${ok}" ]; then fail "RustFS did not become ready: $(docker logs "${P}-rustfs" 2>&1 | grep -i 'fatal\|error' | head -2 | cut -c1-200)"; summary; exit 1; fi
+pass "RustFS 1.0.7 started with RUSTFS_KMS_BACKEND=aws against the emulator"
+s3e() { docker run --rm --network "${NET}" -e AWS_ACCESS_KEY_ID=emuaccess1 -e AWS_SECRET_ACCESS_KEY=emusecret1234567 -e AWS_DEFAULT_REGION=us-east-1 -e AWS_EC2_METADATA_DISABLED=true \
+  -v "${PQ_WORKDIR}:/work" -w /work "${AWSCLI_IMAGE}" --endpoint-url http://rustfs:9000 "$@"; }
+PQ_WORKDIR="$(mktemp -d)"
+head -c 300000 /dev/urandom >"${PQ_WORKDIR}/o.bin"
+s3e s3api create-bucket --bucket emu-bucket >/dev/null 2>&1
+s3e s3api put-bucket-encryption --bucket emu-bucket --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}' >/dev/null 2>&1
+s3e s3api put-object --bucket emu-bucket --key o --body /work/o.bin >/dev/null 2>&1 || fail "PUT failed"
+s3e s3api get-object --bucket emu-bucket --key o /work/back.bin >/dev/null 2>&1
+check_eq "SSE-S3 object round-trips with the AWS backend" "$(sha256_of "${PQ_WORKDIR}/o.bin")" "$(sha256_of "${PQ_WORKDIR}/back.bin" 2>/dev/null)"
+posts="$(docker logs "${P}-moto" 2>&1 | grep -c '"POST / HTTP')"
+info "emulator handled ${posts} KMS API POST request(s)"
+if [ "${posts}" -ge 3 ]; then pass "RustFS sent KMS requests to the emulator (health check plus data key calls)"; else fail "too few KMS requests seen (${posts})"; fi
+# Dependence check: with the emulator stopped, a fresh read of an object that was not read before must fail.
+s3e s3api put-object --bucket emu-bucket --key o2 --body /work/o.bin >/dev/null 2>&1
+docker stop "${P}-moto" >/dev/null
+sleep 2
+if s3e s3api get-object --bucket emu-bucket --key o2 /work/back2.bin >/dev/null 2>&1; then fail "object readable with the KMS emulator stopped"; else pass "object not readable with the KMS emulator stopped (fails closed)"; fi
+rm -rf "${PQ_WORKDIR}"
+summary

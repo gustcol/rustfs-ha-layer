@@ -84,7 +84,7 @@ services:
       - dist-node0-data:/data
       - ./certs/node0:/tls:ro
       - ./secrets/root:/run/secrets:ro
-      - ./secrets/kms-writer:/run/kms:ro
+      - ./secrets/${ENC_SUFFIX}/kms-writer:/run/kms:ro
     deploy:
       resources:
         limits:
@@ -100,7 +100,7 @@ services:
       - dist-node1-data:/data
       - ./certs/node1:/tls:ro
       - ./secrets/root:/run/secrets:ro
-      - ./secrets/kms-writer:/run/kms:ro
+      - ./secrets/${ENC_SUFFIX}/kms-writer:/run/kms:ro
     deploy:
       resources:
         limits:
@@ -116,7 +116,7 @@ services:
       - dist-node2-data:/data
       - ./certs/node2:/tls:ro
       - ./secrets/root:/run/secrets:ro
-      - ./secrets/kms-writer:/run/kms:ro
+      - ./secrets/${ENC_SUFFIX}/kms-writer:/run/kms:ro
     deploy:
       resources:
         limits:
@@ -132,7 +132,7 @@ services:
       - dist-node3-data:/data
       - ./certs/node3:/tls:ro
       - ./secrets/root:/run/secrets:ro
-      - ./secrets/kms-writer:/run/kms:ro
+      - ./secrets/${ENC_SUFFIX}/kms-writer:/run/kms:ro
     deploy:
       resources:
         limits:

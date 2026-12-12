@@ -17,6 +17,7 @@ from typing import Any
 
 CLIENT_CPU_LIMIT = 0.70
 NOISY_COV = 0.05
+HEAVY_LOAD_FRACTION = 0.75
 PCTS = [("p50", 50.0), ("p90", 90.0), ("p99", 99.0), ("p999", 99.9)]
 
 
@@ -202,6 +203,17 @@ def summarize_oha(cell_dir: str) -> dict[str, Any]:
     return out
 
 
+def _loads(meta: dict[str, str]) -> list[float]:
+    """Load average (1 min) before and after a cell."""
+    out: list[float] = []
+    for key in ("pre_load", "post_load"):
+        try:
+            out.append(float(meta.get(key, "0").split()[0]))
+        except (ValueError, IndexError):
+            out.append(0.0)
+    return out
+
+
 def summarize_cell(cell_dir: str) -> int:
     meta = read_env(os.path.join(cell_dir, "meta.env"))
     result: dict[str, Any]
@@ -284,6 +296,20 @@ def fmt(x: float | None, digits: int = 1) -> str:
 def summarize_run(run_dir: str) -> int:
     rng = random.Random(1)
     cells = load_cells(run_dir)
+    run_env0 = read_env(os.path.join(run_dir, "run.env"))
+    heavy = HEAVY_LOAD_FRACTION * float(run_env0.get("host_cpus", "128"))
+    ordered = sorted(cells, key=lambda c: float(c["meta"].get("pre_epoch", "0") or 0))
+    host_load = {}
+    if ordered:
+        allv = [v for c in cells for v in _loads(c["meta"])]
+        host_load = {
+            "load1_at_first_cell_start": _loads(ordered[0]["meta"])[0],
+            "load1_at_last_cell_end": _loads(ordered[-1]["meta"])[1],
+            "load1_min": min(allv), "load1_max": max(allv),
+            "heavy_threshold": heavy,
+            "cells_over_threshold": sum(1 for c in cells if max(_loads(c["meta"])) > heavy),
+            "cells_total": len(cells),
+        }
     groups: dict[tuple[str, int, int, str], list[dict[str, Any]]] = {}
     for c in cells:
         m = c["meta"]
@@ -315,6 +341,8 @@ def summarize_run(run_dir: str) -> int:
         flags: set[str] = set()
         for r in reps:
             flags.update(r["flags"])
+            if max(_loads(r["meta"])) > heavy:
+                flags.add("heavy_host_load")
         thr = entry["mib_per_s"] if key[0] in ("put", "get", "mpart", "range") and key[2] >= 1048576 else entry["ops_per_s"]
         if thr.get("n", 0) > 1 and thr.get("cov", 0) > NOISY_COV:
             flags.add("noisy_cov_over_5pct")
@@ -339,7 +367,7 @@ def summarize_run(run_dir: str) -> int:
                             "gain_pct": 100 * (b / a - 1)})
 
     run_env = read_env(os.path.join(run_dir, "run.env"))
-    out = {"run": run_env, "cases": agg, "concurrency_scaling": plateau,
+    out = {"run": run_env, "host_load": host_load, "cases": agg, "concurrency_scaling": plateau,
            "reps": [{"cell": c["meta"].get("workload"), "size": c["meta"].get("size"),
                      "concurrency": c["meta"].get("concurrency"), "rep": c["meta"].get("rep"),
                      "ops_per_s": c.get("ops_per_s"), "mib_per_s": c.get("mib_per_s"),
@@ -351,7 +379,7 @@ def summarize_run(run_dir: str) -> int:
         json.dump(out, fh, indent=1, sort_keys=True, default=str)
         fh.write("\n")
     write_csv(run_dir, agg)
-    write_markdown(run_dir, run_env, agg, plateau)
+    write_markdown(run_dir, run_env, agg, plateau, host_load)
     return 0
 
 
@@ -376,7 +404,7 @@ def write_csv(run_dir: str, agg: list[dict[str, Any]]) -> None:
 
 
 def write_markdown(run_dir: str, run_env: dict[str, str], agg: list[dict[str, Any]],
-                   plateau: list[dict[str, Any]]) -> None:
+                   plateau: list[dict[str, Any]], host_load: dict[str, Any]) -> None:
     L: list[str] = []
     L.append(f"# Benchmark summary: {run_env.get('image_label', '?')} on {run_env.get('host_label', '?')}")
     L.append("")
@@ -391,6 +419,14 @@ def write_markdown(run_dir: str, run_env: dict[str, str], agg: list[dict[str, An
              "coefficient of variation of throughput across repetitions. A case with any error in "
              "any repetition is marked INVALID and the failing repetitions are left out of the numbers.")
     L.append("")
+    if host_load:
+        L.append(f"Host load average (1 min) was {host_load['load1_at_first_cell_start']:.0f} when the first "
+                 f"cell started and {host_load['load1_at_last_cell_end']:.0f} when the last one ended; "
+                 f"range over all cells {host_load['load1_min']:.0f} to {host_load['load1_max']:.0f}. "
+                 f"{host_load['cells_over_threshold']} of {host_load['cells_total']} cell runs saw a load "
+                 f"above {host_load['heavy_threshold']:.0f} (flag `heavy_host_load`). The host is shared "
+                 "with production work, so treat every figure as measured under background load.")
+        L.append("")
     L.append("| workload | size | conc | ops/s | MiB/s [95% CI] | CoV | p50 ms | p90 ms | p99 ms | p99.9 ms "
              "| srv cores | core-s/GiB | srv RSS MiB | cli CPU max | errors | flags |")
     L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
