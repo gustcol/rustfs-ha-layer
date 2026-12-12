@@ -40,3 +40,4 @@ deny	*/secrets/*
 # Reviewed lines.
 allow	helm/rustfs-ha/values.yaml	loadBalancerSourceRanges: [] # Restrict client IPs (e.g. ["10.0.0.0/8"])
 allow	deploy/observability/scripts/check_ha_assets.py	if "/Users/" in raw or "/home/" in raw:
+allow	tools/import/rewrites.tsv	IP:10.0.0.5

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Run "haproxy -c" on every HAProxy config, in the HAProxy image and with the environment that
+# its compose stack gives it. The encryption stacks are checked in a temporary copy with
+# throwaway certificates, once per TLS mode.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "${here}/.." && pwd)"
+# shellcheck source=lib/stacks.sh
+. "${here}/lib/stacks.sh"
+
+work="$(mktemp -d)"
+trap 'rm -rf "${work}"' EXIT
+fail=0
+
+check_stack() { # check_stack LABEL DIR ENVFN FILES...
+  local label="$1" dir="$2" envfn="$3" json svc
+  shift 3
+  local args=()
+  for f in "$@"; do args+=(-f "${f}"); done
+  json="$(cd "${dir}" && "${envfn}" "${dir}" && docker compose "${args[@]}" config --format json)"
+  for svc in $(jq -r '.services | to_entries[] | select(.value.image | test("(^|/)haproxy[:@]")) | .key' <<<"${json}"); do
+    local image run=(docker run --rm --entrypoint haproxy)
+    image="$(jq -r --arg s "${svc}" '.services[$s].image' <<<"${json}")"
+    while IFS= read -r kv; do run+=(-e "${kv}"); done < <(jq -r --arg s "${svc}" '.services[$s].environment // {} | to_entries[] | "\(.key)=\(.value)"' <<<"${json}")
+    while IFS=$'\t' read -r src tgt; do run+=(-v "${src}:${tgt}:ro"); done < <(jq -r --arg s "${svc}" '.services[$s].volumes // [] | .[] | select(.type=="bind") | "\(.source)\t\(.target)"' <<<"${json}")
+    if out="$("${run[@]}" "${image}" -c -f /usr/local/etc/haproxy/haproxy.cfg 2>&1)"; then
+      echo "ok   ${label} ${svc} (${image%%@*})"
+    else
+      echo "FAIL ${label} ${svc} (${image%%@*})" >&2
+      printf '%s\n' "${out}" | grep -v -E '^\[NOTICE\]' >&2 || true
+      fail=1
+    fi
+  done
+}
+
+for entry in "${STACKS[@]}"; do
+  IFS='|' read -r id dir files envfn <<<"${entry}"
+  # shellcheck disable=SC2086  # files is a space separated list
+  if [[ "${envfn}" == env_encryption ]]; then
+    copy="${work}/${id}"
+    cp -R "${root}/${dir}" "${copy}"
+    rm -rf "${copy}/certs" "${copy}/secrets"
+    "${copy}/gen-certs.sh" >/dev/null
+    for mode in classical hybrid strict; do
+      ENC_SCHEME=https ENC_TLS_MODE="${mode}" check_stack "${id}/https-${mode}" "${copy}" "${envfn}" ${files}
+    done
+    ENC_SCHEME=http ENC_TLS_MODE=classical check_stack "${id}/http" "${copy}" "${envfn}" ${files}
+  else
+    check_stack "${id}" "${root}/${dir}" "${envfn}" ${files}
+  fi
+done
+exit "${fail}"

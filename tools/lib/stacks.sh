@@ -1,0 +1,57 @@
+# shellcheck shell=bash
+# Compose stacks known to the checks. Sourced by check-compose.sh and check-haproxy.sh.
+#
+# One entry per stack: id|directory|compose files|env setup function
+# Every compose file under deploy/ must belong to a stack, so a newly imported stack fails
+# the checks until it is added here.
+
+STACKS=(
+  "distributed|deploy/compose|distributed.yaml|env_base"
+  "readonly|deploy/compose|readonly.yaml|env_base"
+  "cached|deploy/compose|cached.yaml|env_base"
+  "moka-cache|deploy/compose|moka-cache.yaml|env_base"
+  "encryption-distributed|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml|env_encryption"
+  "encryption-readonly|deploy/encryption|docker-compose.readonly.yml docker-compose.openbao.yml|env_encryption"
+  "observability|deploy/observability/compose|docker-compose.yml|env_observability"
+)
+
+# Dummy values. They only have to satisfy interpolation; nothing is started with them.
+env_base() {
+  export RUSTFS_ACCESS_KEY=ci-access-key RUSTFS_SECRET_KEY=ci-secret-value HAPROXY_STATS_PASSWORD=ci-stats-value
+}
+
+env_observability() {
+  env_base
+  export GRAFANA_ADMIN_PASSWORD=ci-grafana-value
+}
+
+# Mirrors what deploy/encryption/stack.sh exports before it calls docker compose.
+env_encryption() {
+  local dir="$1"
+  set -a
+  # shellcheck disable=SC1091
+  . "${dir}/.env.example"
+  set +a
+  export HAPROXY_STATS_PASSWORD=ci-stats-value
+  export COMPOSE_PROJECT_NAME=rustfsha-enc-ci COMPOSE_PROFILES=kms
+  export ENC_EDGE_PORT=19600 ENC_STATS_PORT=19601 ENC_WRITER_PORT=19602 ENC_BAO_PORT=19603
+  export ENC_KMS_ADDRESS=https://openbao:8200 ENC_KMS_ENABLE=true
+  if [[ "${ENC_SCHEME:-https}" == https ]]; then
+    export ENC_TLS_PATH=/tls ENC_EDGE_CPORT=8443
+  else
+    export ENC_TLS_PATH="" ENC_EDGE_CPORT=8080
+  fi
+}
+
+# Print every compose file under deploy/ that no stack lists.
+unlisted_compose_files() {
+  local root="$1" f known=" " entry dir files x
+  for entry in "${STACKS[@]}"; do
+    IFS='|' read -r _ dir files _ <<<"${entry}"
+    for x in ${files}; do known+="${dir}/${x} "; done
+  done
+  while IFS= read -r f; do
+    grep -q -E '^services:' "${root}/${f}" || continue
+    [[ "${known}" == *" ${f} "* ]] || echo "${f}"
+  done < <(cd "${root}" && find deploy -type f \( -name '*.yml' -o -name '*.yaml' \) | LC_ALL=C sort)
+}

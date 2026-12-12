@@ -1,0 +1,2 @@
+# Warnings are printed but do not fail the check; errors do.
+failure-threshold: error
