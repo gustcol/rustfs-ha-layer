@@ -14,7 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SHELLCHECK_IMAGE: koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
   HELM_PLUGINS: /tmp/no-helm-plugins
 
 jobs:
@@ -26,25 +25,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: shellcheck
-        run: |
-          mapfile -t files < <(tools/list-shell-files.sh)
-          docker run --rm -v "$PWD:/mnt:ro" -w /mnt "$SHELLCHECK_IMAGE" "${files[@]}"
-          echo "shellcheck: ${#files[@]} files"
-      - name: Tool regression tests
-        run: make tests
-      - name: Imported files match import.lock
-        run: make import-lock
-      - name: actionlint
-        run: make actionlint
-      - name: hadolint
-        run: make hadolint
-      - name: Markdown links
-        run: make links
-      - name: ty
-        run: |
-          mapfile -t files < <(git ls-files '*.py')
-          pipx run ty==1.4.0 check "${files[@]}"
+      - name: lint
+        # One script for CI and for local runs (tools/lint/run.sh --help). Tool versions and image
+        # digests are in tools/lint/versions.conf. Runs, in this order: shellcheck, tool regression
+        # tests, import.lock check, actionlint, hadolint, Markdown links and ty.
+        run: tools/lint/run.sh --all --strict --only lint
 
   compose-haproxy:
     name: Compose config and haproxy -c
