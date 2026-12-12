@@ -20,13 +20,13 @@ end to end. "Documented only" means there is a write-up and nothing to run yet.
 | Distributed cluster behind HAProxy (4 nodes, erasure coded) | tested | [deploy/compose](deploy/compose/README.md) | CI starts the stack with the official image and runs an S3 smoke test through HAProxy |
 | Read-only replicas (writer plus read-only readers, with or without caches) | documented only | [docs/REPLICA-CONSISTENCY.md](docs/REPLICA-CONSISTENCY.md) | RustFS 1.0.7 does not start on a read-only data directory; the stacks are kept for when it does |
 | Helm chart `rustfs-ha` (derived from upstream's chart) | experimental | [helm](helm/README.md) | lint and render checks only, not installed on a cluster in CI |
-| TLS with hybrid post-quantum key exchange, SSE through OpenBao Transit | experimental | [deploy/encryption](deploy/encryption) | TODO(import): result summary from `docs/ENCRYPTION.md`, not committed on its branch yet |
-| HSM-backed key custody | documented only | | TODO(import): HSM files are not committed on `encryption-layer` yet |
+| TLS with hybrid post-quantum key exchange on every hop, SSE through OpenBao Transit | experimental | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | static checks in CI; the runtime tests in `scripts/pq` need a running stack and are run by hand (section 11 of the doc lists each claim and its test) |
+| HSM-sealed OpenBao | experimental | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | tested with SoftHSM2 only; the YubiHSM 2 procedure is documented, not executed |
 | Monitoring: alert rules, Grafana dashboard, PrometheusRule | tested | [docs/MONITORING.md](docs/MONITORING.md) | promtool unit tests in CI; alerts were also triggered live in the demo stack (see its README) |
 | Container hardening | documented only | | TODO(import): `container-hardening` has no commits yet |
 | Backup and restore drill | documented only | | TODO(import): `backup-drill` has no commits yet |
 | Two-site replication | documented only | | TODO(import): `two-site-replication` has no commits yet |
-| Performance harness | experimental | [bench/harness](bench/harness/README.md) | TODO(import): no results yet; numbers will be published per host label under `bench/results/` |
+| Performance harness | experimental | [bench/harness](bench/harness/README.md) | TODO(import): a baseline run is in progress and not imported; results will be published per host label under `bench/results/` |
 | S3 compatibility report | documented only | | TODO(import): report not imported yet |
 | Proxmox Backup Server as a client | documented only | [docs/PBS-INTEGRATION.md](docs/PBS-INTEGRATION.md) | verified on an earlier RustFS version, not on 1.0.7 |
 
