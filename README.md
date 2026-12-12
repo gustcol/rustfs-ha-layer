@@ -56,11 +56,12 @@ Where each number comes from: [PORTING-1.0.7.md](docs/PORTING-1.0.7.md) (cluster
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/topologies-dark.svg">
-  <img src="docs/images/topologies-light.svg" alt="Three topologies side by side. A, the distributed cluster: HAProxy in front of four erasure-coded nodes, tested. B, read-only replicas: HAProxy answering GET and HEAD only in front of replicas that read one writer's volume, tested with caveats and only with a 1.0.4 replica image. C, the HAProxy cache: B plus a 256 MB cache that can serve stale objects for up to five minutes, experimental.">
+  <img src="docs/images/topologies-light.svg" alt="Three topologies side by side. A, the distributed cluster: HAProxy in front of four erasure-coded nodes, tested. B, read-only replicas: HAProxy answering GET and HEAD only in front of replicas that read one writer's volume, tested with caveats and only with a 1.0.4 replica image. C, the HAProxy cache: B plus a 256 MB cache that stores presigned GETs and keeps serving them after the presign expires, a known defect, experimental.">
 </picture>
 
 The distributed cluster is the default and the best tested. The replica
-topology needs a 1.0.4 replica image, and the cache is for benchmarks. More in
+topology needs a 1.0.4 replica image. The cache is for benchmarks and has a known defect: it keeps
+serving presigned GETs after they expire. More in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#topologies).
 
 ## What happens when a node dies
@@ -115,10 +116,10 @@ the piece is not in this repository yet.
 |-----------|--------|-------|--------|
 | Distributed cluster behind HAProxy, 4 nodes, erasure coded | tested | [deploy/compose](deploy/compose/README.md) | CI runs an S3 smoke test through HAProxy. The compose stack bypasses the shared-disk check, so it tests behavior, not availability. |
 | Read-only replicas | tested with caveats | [docs/REPLICA-CONSISTENCY.md](docs/REPLICA-CONSISTENCY.md) | 1.0.4 replica image only. Bucket configuration on replicas can be stale. |
-| HAProxy response cache | experimental | [deploy/haproxy/cached.cfg](deploy/haproxy/cached.cfg) | Ran in a benchmark with 1.0.4 replicas. Serves stale objects for up to 5 minutes. |
+| HAProxy response cache | experimental | [deploy/haproxy/cached.cfg](deploy/haproxy/cached.cfg) | Known defect: it stores presigned GETs and keeps serving them after the presign expires or the key is revoked, up to 5 minutes (lines 58 to 74). Ran in a benchmark with 1.0.4 replicas. |
 | TLS with hybrid key exchange, SSE-S3 and SSE-C | tested with caveats | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | The runtime scripts in `scripts/pq` run by hand, CI runs static checks. Authentication is classical. Performance not measured. |
-| HSM-sealed OpenBao | experimental | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | SoftHSM2 only. The YubiHSM 2 procedure is written, not run. |
-| AWS KMS backend | experimental | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | Run against an emulator, not against AWS. |
+| HSM-sealed OpenBao | experimental | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | Tested with SoftHSM2. See the HSM section of the doc for the hardware run. |
+| AWS KMS backend | experimental | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | RustFS 1.0.7 has a native AWS KMS backend. Emulator tests so far, none against AWS; more in progress. |
 | Container hardening | tested with caveats | [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md) | Two hosts. One needs a custom AppArmor profile. Helm values not installed on a cluster. |
 | Backup and restore | tested with caveats | [scripts/backup](scripts/backup/backup.sh) | One drill. The scripts are being changed to verify against their own SHA-256 manifest. No write-up in this repository yet. |
 | Two-site replication | tested with caveats | [docs/TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md) | Single-node sites on one LAN. No WAN, SSE objects or Object Lock. |
@@ -187,6 +188,9 @@ Switches, requirements and what to do when a container exits at start are in
   says 200, so the load balancer will not notice.
 - RustFS 1.0.7 has no Prometheus endpoint. Metrics reach Prometheus through an OpenTelemetry
   Collector, and `up` describes the Collector, not a node.
+- The HAProxy cache (`deploy/haproxy/cached.cfg`) stores presigned GETs and serves them after the
+  presign expires or the key is revoked, for up to 5 minutes. Do not use it for data that needs
+  access control.
 - Replication is asynchronous. Plan for a recovery point of a few seconds. It copies mistakes and
   permanent version deletes too, so it is not a backup.
 - rclone cannot hash multipart objects, so backup verification falls back to size for them.

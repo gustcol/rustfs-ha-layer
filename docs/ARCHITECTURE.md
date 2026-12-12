@@ -27,7 +27,7 @@ Each one has its own section below.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/topologies-dark.svg">
-  <img src="images/topologies-light.svg" alt="Three topologies side by side. A, the distributed cluster: HAProxy in front of four erasure-coded nodes, tested. B, read-only replicas: HAProxy answering GET and HEAD only in front of replicas that read one writer's volume, tested with caveats and only with a 1.0.4 replica image. C, the HAProxy cache: B plus a 256 MB cache that can serve stale objects for up to five minutes, experimental.">
+  <img src="images/topologies-light.svg" alt="Three topologies side by side. A, the distributed cluster: HAProxy in front of four erasure-coded nodes, tested. B, read-only replicas: HAProxy answering GET and HEAD only in front of replicas that read one writer's volume, tested with caveats and only with a 1.0.4 replica image. C, the HAProxy cache: B plus a 256 MB cache that stores presigned GETs and keeps serving them after the presign expires, a known defect, experimental.">
 </picture>
 
 **A. Distributed cluster** (`deploy/compose/distributed.yaml`, the default). Four RustFS nodes form one
@@ -46,12 +46,17 @@ served old versions of overwritten and deleted objects and acknowledged writes i
 is not an option. Bucket configuration on replicas can be stale, so restart them after changing it.
 Status: tested with caveats. See [REPLICA-CONSISTENCY.md](REPLICA-CONSISTENCY.md) for every case.
 
-**C. HAProxy cache** (`deploy/compose/cached.yaml`). B plus HAProxy's response cache for presigned
-GETs: 256 MB, objects up to 10 MB, five minutes. There is no invalidation, so an overwrite or a delete
-keeps being served until the entry expires, and a cache hit never reaches RustFS, so it outlives a
-revoked key. It ran end to end in the benchmark with 1.0.4 replicas and nothing more. Status:
-experimental, for benchmarks. Keep it off when encryption is on, because the cache would hold
-decrypted bodies.
+**C. HAProxy cache** (`deploy/compose/cached.yaml`). B plus HAProxy's response cache: 256 MB, objects
+up to 10 MB, five minutes. What `deploy/haproxy/cached.cfg` does today (lines 58 to 74): it looks up
+and stores only GETs that carry a presigned signature in the URL (`X-Amz-Signature`), never a request
+with an `Authorization` header or a cookie, never `/rustfs/`, `/health` or `/minio/` paths, and it
+skips responses marked `private` or `no-store`. So it does cache signed requests, and the URL is the
+whole credential. There is no invalidation: a hit keeps being served after the presign expires, after
+the key is revoked and after the object changes, for up to five minutes. This is a known defect of
+the file, and its own comment says not to put it in front of data that needs access control. It has
+not been changed to cache only anonymous requests to public buckets. It ran end to end in the
+benchmark with 1.0.4 replicas and nothing more. Status: experimental, for benchmarks. Keep it off when
+encryption is on, because the cache would hold decrypted bodies.
 
 **D. Object data cache** (`deploy/compose/moka-cache.yaml`). B plus RustFS's own in-process cache. On a
 read-write 1.0.7 node it gets hits and showed no stale object after an overwrite or delete; on a
@@ -84,7 +89,8 @@ What the picture does not say, and the doc does:
 - Writers and readers get separate OpenBao roles. The read-only replica variant in this directory
   runs 1.0.7 replicas on a read-write mount, which is why it is marked experimental.
 
-The HSM seal was tested with SoftHSM2 only. The YubiHSM 2 procedure is written down, not run. The full
+The HSM seal was tested with SoftHSM2; the HSM section of the doc covers the hardware run. RustFS 1.0.7
+also has a native AWS KMS backend (`RUSTFS_KMS_BACKEND=aws`), with emulator tests in progress. The full
 threat model, the hop table and every claim with its test script are in
 [ENCRYPTION.md](ENCRYPTION.md).
 

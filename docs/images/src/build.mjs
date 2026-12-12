@@ -55,7 +55,7 @@ function topologies(t) {
   const c = new Canvas(t, 840, 612, 'Three topologies and their status',
     'Three columns. A, distributed cluster, is the default and is tested: HAProxy in front of four erasure-coded nodes. ' +
     'B, read-only replicas, is tested with caveats and works only with a 1.0.4 replica image: HAProxy answers GET and HEAD only, ' +
-    'replicas read a volume that one writer owns. C, the HAProxy cache, is experimental: B plus a 256 MB response cache that can serve stale objects for up to five minutes.');
+    'replicas read a volume that one writer owns. C, the HAProxy cache, is experimental: B plus a 256 MB cache that stores presigned GETs and keeps serving them after the presign expires, a known defect.');
   const cols = [
     { x: 20, name: 'A  Distributed cluster', chip: 'tested', kind: 'green' },
     { x: 300, name: 'B  Read-only replicas', chip: 'tested with caveats', kind: 'amber' },
@@ -93,7 +93,7 @@ function topologies(t) {
   const bullets = [
     ['Any node reads and writes.', 'HAProxy drops a node when', '/health/ready stops saying', '200.', 'Needs quorum: one node down', 'is survivable, two is not.', 'Smoke test runs in CI.', 'Failure runs: see the timeline.'],
     ['One writer, read-only readers', 'on the same volume.', 'Works with a 1.0.4 replica', 'image only. 1.0.7 exits on a', 'read-only data directory.', 'An overlay workaround served', 'stale and deleted objects.', 'Bucket config on replicas can', 'be stale: restart them.'],
-    ['B plus an HAProxy cache for', 'presigned GETs.', 'No invalidation: an overwrite', 'or delete is served stale for', 'up to 5 minutes.', 'A hit skips the server checks,', 'so it outlives revoked access.', 'Benchmark use. Keep it off', 'when encryption is on.'],
+    ['B plus an HAProxy cache.', 'Stores presigned GETs: the', 'URL signature is the only', 'credential. Not cached: auth', 'header, cookie, admin paths.', 'Known defect: a hit is served', 'after the presign expires or', 'the key is revoked, up to 5', 'minutes. Benchmark only.'],
   ];
   bullets.forEach((b, i) => c.text(cols[i].x + 16, 412, b, { size: 14, gap: 19 }));
   return c.render();
@@ -101,7 +101,7 @@ function topologies(t) {
 
 // ---------------------------------------------------------------- 3. encryption
 function encryption(t) {
-  const c = new Canvas(t, 760, 770, 'Encryption: every network hop and where the keys are',
+  const c = new Canvas(t, 760, 812, 'Encryption: every network hop and where the keys are',
     'A client connects to HAProxy, HAProxy to a RustFS node, nodes to each other, and a node to OpenBao Transit. ' +
     'Each hop is TLS 1.3 with the hybrid key exchange group X25519MLKEM768 when both ends offer it. ' +
     'RustFS generates the data key for each object and has OpenBao Transit wrap it; objects are AES-256-GCM ciphertext on disk. ' +
@@ -126,7 +126,7 @@ function encryption(t) {
   c.box({ x: 30, y: 574, w: 350, h: 90, kind: 'purple', title: 'On disk: ciphertext only', lines: ['SSE-S3 and SSE-C objects, including', 'small ones kept inside xl.meta'], lsize: 14 });
   c.arrow([[605, 574], [605, 524]], { dashed: true });
   c.text(617, 556, 'unseals', { size: 13, fill: t.muted });
-  c.box({ x: 480, y: 576, w: 250, h: 88, kind: 'box', dashed: true, title: 'HSM seal (optional)', lines: ['PKCS#11, tested with SoftHSM2', 'YubiHSM 2: written, not run'], lsize: 13 });
+  c.box({ x: 480, y: 576, w: 250, h: 88, kind: 'box', dashed: true, title: 'HSM seal (optional)', lines: ['PKCS#11, tested with SoftHSM2', 'hardware run: see the HSM doc'], lsize: 13 });
 
   c.frame({ x: 380, y: 24, w: 350, h: 214, label: '', kind: 'purple', fillOpacity: 0.25 });
   c.text(396, 52, 'Where the data key lives', { size: 17, weight: 700 });
@@ -142,6 +142,8 @@ function encryption(t) {
     `Every chip is TLS 1.3 with key exchange group ${grp} (hybrid: X25519 plus ML-KEM-768).`,
     'Default mode falls back to X25519 for clients that do not offer it; strict mode refuses them.',
     'Authentication stays classical: ECDSA P-256 certificates, SigV4, AppRole secrets.',
+    'RustFS 1.0.7 also has a native AWS KMS backend (RUSTFS_KMS_BACKEND=aws);',
+    'emulator tests are in progress.',
   ], { size: 14, fill: t.muted, gap: 20 });
   return c.render();
 }
