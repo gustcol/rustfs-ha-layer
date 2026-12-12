@@ -437,7 +437,8 @@ export PATH=\"\$root/tools/ci/bin:\$PATH\"
 (cd deploy/observability && scripts/promtool.sh test rules tests/ha-alerts.test.yml)
 python3 -I deploy/observability/scripts/gen_helm_rule.py --check
 python3 -I deploy/observability/scripts/check_ha_assets.py
-HELM_PLUGINS=/nonexistent deploy/observability/scripts/test-helm-rule.sh"
+HELM_PLUGINS=/nonexistent deploy/observability/scripts/test-helm-rule.sh
+if [ -f deploy/observability/preflight/tests/run.sh ]; then bash deploy/observability/preflight/tests/run.sh; fi"
 }
 
 check_helm() {
