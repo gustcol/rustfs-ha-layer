@@ -56,3 +56,5 @@ allow	deploy/encryption/haproxy/haproxy-distributed.cfg	{ src 127.0.0.0/8 10.0.0
 allow	deploy/encryption/haproxy/haproxy-readonly.cfg	{ src 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 }
 # A placeholder subnet in an error message.
 allow	deploy/encryption/stack.sh	for example ENC_SUBNET_${up_suffix}=10.231.0.0/24
+# The YubiHSM harness's own bridge network; a default the operator can change.
+allow	deploy/encryption/hsm/yubihsm/run.sh	RELAY_BIND="${HSM_GATEWAY:-172.31.77.1}" HSM_SUBNET="${HSM_SUBNET:-172.31.77.0/24}"

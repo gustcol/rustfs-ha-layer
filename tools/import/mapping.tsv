@@ -85,3 +85,19 @@ perf-harness	dir	perf-harness/	bench/harness/
 perf-results	dir	perf-results/	bench/results/	one directory per host label
 s3-compat	dir	s3-compat-20261212.md	docs/S3-COMPATIBILITY.md
 encryption-layer	changed	scripts/pq/riter-policy.sh	-	empty file in the source, reported to its owner
+
+# hsm-yubihsm: OpenBao sealed by a YubiHSM 2 (needs the device; no CI job). Its other changes are
+# older copies of encryption-layer files, which come from that source.
+hsm-yubihsm	changed	.docker/compose/encryption/hsm/yubihsm/	deploy/encryption/hsm/yubihsm/
+hsm-yubihsm	changed	docs/HSM-YUBIHSM.md	docs/HSM-YUBIHSM.md
+
+# external-kms: OpenBao sealed by a cloud KMS or an external OpenBao, emulators and real-account scripts.
+external-kms	changed	.docker/compose/encryption/external-kms/	deploy/encryption/external-kms/
+external-kms	changed	scripts/pq/external-kms/	scripts/pq/external-kms/
+external-kms	changed	docs/EXTERNAL-KMS.md	docs/EXTERNAL-KMS.md
+
+# consumer-profile: the profile an application team runs, with its acceptance record.
+consumer-profile	changed	.docker/compose/consumer/	deploy/consumer/
+consumer-profile	changed	scripts/consumer/	scripts/consumer/
+consumer-profile	changed	docs/CONSUMER-PROFILE.md	docs/CONSUMER-PROFILE.md
+consumer-profile	changed	docs/CONSUMER-ACCEPTANCE.md	docs/CONSUMER-ACCEPTANCE.md

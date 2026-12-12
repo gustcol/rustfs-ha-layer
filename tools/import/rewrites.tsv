@@ -106,3 +106,8 @@ deploy/compose/README.md	re	(?<![\w./-])docker-compose\.test-([a-z-]+)\.yaml	$1.
 deploy/compose/README.md	lit	cd .docker/compose	cd deploy/compose
 deploy/compose/README.md	lit	HAProxy configs are in `haproxy/`. `benchmark.sh` runs	HAProxy configs are in `../haproxy/`. `../../scripts/bench/benchmark.sh` runs
 deploy/compose/README.md	lit	`benchmark-results/`. The files in `benchmark-results/alpha83/` were measured on an older snapshot and say so.	`benchmark-results/` in this directory. Results measured on an older snapshot stay on the historical branch\n(see [docs/HISTORY.md](../../docs/HISTORY.md)).
+
+# 11. The YubiHSM and external-KMS harnesses stay on OpenBao 2.6.6, where the PKCS#11 and cloud
+# seals are built in; say so until their documents do.
+docs/HSM-YUBIHSM.md	lit	"Device result" below.\n	"Device result" below.\n\nOpenBao version: this harness is pinned to the OpenBao HSM image 2.6.6 (`OPENBAO_HSM_IMAGE` in\n`deploy/encryption/.env.example`). From OpenBao 2.7 the PKCS#11 seal is an external plugin\n(`kms-pkcs11`); the encrypted stack uses it that way, see [ENCRYPTION.md](ENCRYPTION.md) sections\n6.2 and 6.3. Moving this harness to 2.7 needs the same plugin setup.\n
+deploy/encryption/hsm/yubihsm/run.sh	lit	# Test driver: OpenBao with a PKCS#11 seal (RSA-OAEP) and RustFS SSE-S3 on top of it.\n	# Test driver: OpenBao with a PKCS#11 seal (RSA-OAEP) and RustFS SSE-S3 on top of it.\n# shellcheck disable=SC2015  # "A && pass || fail" is used on purpose: pass and fail never fail\n

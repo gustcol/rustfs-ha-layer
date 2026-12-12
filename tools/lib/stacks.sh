@@ -15,6 +15,7 @@ STACKS=(
   "encryption-hsm|deploy/encryption/hsm|docker-compose.hsm.yml|env_hsm"
   "encryption-hsm-plugin|deploy/encryption/hsm|docker-compose.hsm.yml docker-compose.hsm-plugin.yml|env_hsm"
   "encryption-hsm-apparmor|deploy/encryption/hsm|docker-compose.hsm.yml docker-compose.hsm-apparmor.yml|env_hsm_apparmor"
+  "encryption-hsm-yubihsm|deploy/encryption/hsm/yubihsm|docker-compose.yml|env_yubihsm"
   "encryption-distributed-kmsha|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao-ha.yml|env_encryption_kmsha"
   "encryption-distributed-apparmor|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml docker-compose.apparmor.distributed.yml docker-compose.apparmor.kms.yml|env_encryption_apparmor"
   "encryption-readonly-apparmor-kmsha|deploy/encryption|docker-compose.readonly.yml docker-compose.openbao-ha.yml docker-compose.apparmor.readonly.yml docker-compose.apparmor.kmsha.yml|env_encryption_apparmor_kmsha"
@@ -105,6 +106,12 @@ env_hardening_encryption() {
 env_hsm_apparmor() {
   env_hsm "$1"
   export ENC_APPARMOR_PROFILE=rustfs-hardening-default
+}
+
+# The YubiHSM harness: run.sh exports these; the device and the relay are not needed for config.
+env_yubihsm() {
+  export WORK=/nonexistent/yubihsm-work RUN_UID=10001 RUN_GID=10001 BAO_PORT=18277 S3_PORT=18278 \
+    RELAY_PORT=12346 RELAY_BIND=198.18.77.1 HSM_SUBNET=198.18.77.0/24 COMPOSE_PROFILES=rustfs,relay
 }
 
 # The SoftHSM-sealed OpenBao that scripts/pq/hsm-seal.sh starts in its own project.

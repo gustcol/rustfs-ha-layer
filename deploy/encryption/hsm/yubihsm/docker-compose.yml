@@ -1,0 +1,116 @@
+# OpenBao sealed by a PKCS#11 device (YubiHSM 2 through a relay, or SoftHSM2 for the dry run),
+# with a single RustFS node doing SSE-S3 through OpenBao Transit. Driven by run.sh, which sets
+# every variable used here; do not start it by hand. Own project and network, loopback ports only.
+#
+# The relay is the only thing that touches the host network. It listens on the gateway address of
+# this project's own bridge and forwards to the connector's loopback listener, so the connector
+# keeps its configuration. It is in a profile and runs only while a test needs the device.
+name: rustfsha-hsm
+
+services:
+  openbao:
+    image: "${HSM_IMAGE:-rustfsha-hsm-openbao:local}"
+    container_name: rustfsha-hsm-openbao
+    hostname: openbao
+    user: "${RUN_UID:?}:${RUN_GID:?}"
+    entrypoint: ["/bin/sh", "-c"]
+    # The PIN is read from a mode-600 file mounted read-only and exported for this process only.
+    command:
+      - 'BAO_HSM_PIN="$$(cat /run/hsm/pin)" exec bao server -config=/openbao/config/openbao.hcl'
+    environment:
+      SOFTHSM2_CONF: /softhsm/softhsm2.conf
+      YUBIHSM_PKCS11_CONF: /etc/yubihsm_pkcs11.conf
+      # musl's 128 KiB thread stacks are too small for the YubiHSM module, see stackshim.c.
+      LD_PRELOAD: /opt/yubihsm/lib/stackshim.so
+      BAO_ADDR: "https://127.0.0.1:8200"
+      BAO_CACERT: /certs/ca.crt
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    ports:
+      - "127.0.0.1:${BAO_PORT:?}:8200"
+    volumes:
+      - bao-data:/openbao/file
+      - softhsm:/softhsm
+      - "${WORK:?}/conf/openbao.hcl:/openbao/config/openbao.hcl:ro"
+      - "${WORK:?}/conf/yubihsm_pkcs11.conf:/etc/yubihsm_pkcs11.conf:ro"
+      - "${WORK:?}/secrets/hsm:/run/hsm:ro"
+      - "${WORK:?}/secrets/tls:/certs:ro"
+    restart: "no"
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+
+  rustfs:
+    image: "${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7}"
+    container_name: rustfsha-hsm-rustfs
+    hostname: rustfs
+    user: "${RUN_UID:?}:${RUN_GID:?}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    environment:
+      RUSTFS_ADDRESS: "0.0.0.0:9000"
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_OBS_LOGGER_LEVEL: "info"
+      RUSTFS_ACCESS_KEY_FILE: /run/secrets/root-access-key
+      RUSTFS_SECRET_KEY_FILE: /run/secrets/root-secret-key
+      RUSTFS_VOLUMES: "/data"
+      RUSTFS_SCANNER_ENABLED: "false"
+      RUSTFS_HEAL_ENABLED: "false"
+      RUSTFS_KMS_ENABLE: "true"
+      RUSTFS_KMS_BACKEND: "vault-transit"
+      RUSTFS_KMS_VAULT_ADDRESS: "https://openbao:8200"
+      RUSTFS_KMS_VAULT_CA_CERT: /certs/ca.crt
+      RUSTFS_KMS_DEFAULT_KEY_ID: "rustfs-sse"
+      RUSTFS_KMS_VAULT_APPROLE_ROLE_ID: "${KMS_ROLE_ID:-unset}"
+      RUSTFS_KMS_VAULT_APPROLE_SECRET_ID_FILE: /run/kms/secret-id
+    ports:
+      - "127.0.0.1:${S3_PORT:?}:9000"
+    volumes:
+      - rustfs-data:/data
+      - "${WORK:?}/secrets/rustfs:/run/secrets:ro"
+      - "${WORK:?}/secrets/kms:/run/kms:ro"
+      - "${WORK:?}/secrets/tls:/certs:ro"
+    restart: "no"
+    profiles: ["rustfs"]
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 1G
+
+  relay:
+    image: "${HSM_IMAGE:-rustfsha-hsm-openbao:local}"
+    container_name: rustfsha-hsm-relay
+    network_mode: host
+    user: "65534:65534"
+    entrypoint: ["socat"]
+    command:
+      - "TCP-LISTEN:${RELAY_PORT:?},bind=${RELAY_BIND:?},fork,reuseaddr,max-children=16"
+      - "TCP:127.0.0.1:12345"
+    cap_drop: [ALL]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+    profiles: ["relay"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: "${HSM_SUBNET:?}"
+          gateway: "${RELAY_BIND:?}"
+
+volumes:
+  bao-data:
+  softhsm:
+  rustfs-data:
