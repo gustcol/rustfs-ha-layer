@@ -285,6 +285,9 @@ while (my $l = <$rf>) {
   my ($glob, $kind, $from, $to) = split /\t/, $l, -1;
   $to = "" unless defined $to;
   die "rewrites.tsv line $ln: bad rule\n" unless defined $from && length $from;
+  # In lit rules "\n" stands for a newline on both sides; in re rules only in <to>.
+  $from =~ s/\\n/\n/g if $kind eq "lit";
+  $to =~ s/\\n/\n/g;
   (my $gre = quotemeta $glob) =~ s/\\\*/.*/g;
   $gre =~ s/\\\?/./g;
   push @rules, { line => $ln, glob => qr/^$gre$/, kind => $kind, from => $from, to => $to, hits => 0 };
@@ -383,7 +386,7 @@ awk -F'\t' '$1=="source"{print $2"\t"$3}' "${old_lock}" | LC_ALL=C sort >"${work
 awk -F'\t' '$1=="source"{print $2"\t"$3}' "${work}/import.lock" | LC_ALL=C sort >"${work}/new.src"
 join -t $'\t' -a 1 -a 2 -e '(none)' -o 0,1.2,2.2 "${work}/old.src" "${work}/new.src" |
   awk -F'\t' '$2!=$3{printf "  source %s: %s -> %s\n", $1, substr($2,1,20), substr($3,1,20)}'
-awk -F'\t' '$1=="file"{print $2"\t"$7}' "${old_lock}" | LC_ALL=C sort >"${work}/old.files"
+awk -F'\t' '$1=="file"{print $2"\t"$6}' "${old_lock}" | LC_ALL=C sort >"${work}/old.files"
 awk -F'\t' '$1=="file"{print $2"\t"$6}' "${work}/import.lock" | LC_ALL=C sort >"${work}/new.files"
 join -t $'\t' -a 1 -a 2 -e '-' -o 0,1.2,2.2 "${work}/old.files" "${work}/new.files" |
   awk -F'\t' '

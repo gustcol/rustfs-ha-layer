@@ -6,8 +6,8 @@
 # order, each on the output of the previous one, and always on a fresh export, so a rule is
 # applied exactly once per import.
 #
-# kind lit:      replace every occurrence of the literal <from> with <to>
-# kind re:       Perl regex <from>; <to> may use $1..$9
+# kind lit:      replace every occurrence of the literal <from> with <to>; "\n" is a newline
+# kind re:       Perl regex <from>; <to> may use $1..$9 and "\n"
 # kind dropline: delete lines matching the Perl regex <from>
 # kind dropsec:  delete the Markdown section whose "## " heading text equals <from>, up to the
 #                next "## " heading
@@ -54,3 +54,13 @@ docs/PORTING-1.0.7.md	lit	./benchmark.sh	../../scripts/bench/benchmark.sh
 
 # 6. Example addresses: use the documentation range (RFC 5737) instead of a private one.
 deploy/encryption/gen-certs.sh	lit	IP:10.0.0.5	IP:192.0.2.5
+
+# 7. Backend TLS verification in the Traefik ServersTransport (upstream ships it disabled, with a
+#    client certificate secret name that nothing creates and an SNI name that is not in the
+#    server certificate). Deviation from upstream, recorded in NOTICE and CHANGELOG.md.
+helm/rustfs-ha/templates/cert-manager-mtls/servers-transport.yaml	lit	  rootCAs:\n    - secret: {{ include "rustfs.fullname" . }}-root-ca-secret	  # ca.crt of the server TLS secret is the CA that issued the server certificate,\n  # with the chart's own CA and with mtls.existingIssuerRef alike.\n  rootCAs:\n    - secret: {{ include "rustfs.fullname" . }}-server-tls
+helm/rustfs-ha/templates/cert-manager-mtls/servers-transport.yaml	lit	    - {{ include "rustfs.fullname" . }}-mtls-secret	    - {{ include "rustfs.fullname" . }}-client-tls
+helm/rustfs-ha/templates/cert-manager-mtls/servers-transport.yaml	lit	  insecureSkipVerify: true\n	  {{- if .Values.mtls.insecureSkipVerify }}\n  insecureSkipVerify: true\n  {{- end }}\n
+helm/rustfs-ha/templates/cert-manager-mtls/servers-transport.yaml	lit	  {{- range .Values.ingress.hosts }}\n  serverName: {{ .host | quote }}\n  {{- end }}	  # Must be a DNS name in the server certificate (04-server-cert.yaml).\n  serverName: {{ printf "%s-svc.%s.svc.%s" (include "rustfs.fullname" .) .Release.Namespace (include "rustfs.clusterDomain" .) | quote }}
+helm/rustfs-ha/values.yaml	lit	  clientKeyPath: "/opt/tls/client_key.pem"\n	  clientKeyPath: "/opt/tls/client_key.pem"\n  # Traefik ServersTransport only. Leave false: true turns off verification of the backend\n  # certificate chain and name. Added by rustfs-ha; upstream's chart always set it to true.\n  insecureSkipVerify: false\n
+helm/rustfs-ha/templates/NOTES.txt	re	\z	{{- if and .Values.mtls.enabled .Values.mtls.insecureSkipVerify }}\nWARNING: mtls.insecureSkipVerify=true. Traefik does not verify the RustFS server\ncertificate, so anything that can intercept pod traffic can impersonate RustFS.\n{{- end }}\n
