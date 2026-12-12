@@ -24,6 +24,8 @@ start=$(date +%s)
 # shellcheck disable=SC2329  # redefined by each mode, called from teardown
 down() { :; }
 
+# Each mode's down() runs from the EXIT trap, after the mode function returned, so the paths it
+# uses are globals: a local would be unset there and "set -u" would end the trap early.
 teardown() {
   local rc=$?
   if [[ "${rc}" -ne 0 ]]; then echo "integration ${mode}: FAILED (status ${rc})" >&2; fi
@@ -118,7 +120,7 @@ run_hardened() {
 
 run_encryption() {
   copy_tree deploy/encryption scripts/pq
-  local enc="${work}/tree/deploy/encryption"
+  enc="${work}/tree/deploy/encryption"
   rm -rf "${enc}/certs" "${enc}/secrets" "${enc}/.env" "${enc}/.stack-state"
   export ENC_SCHEME=https ENC_TLS_MODE=hybrid ENC_SSE=sse-s3 ENC_TOPOLOGY=distributed
   down() { [[ "$1" -eq 0 ]] || "${enc}/stack.sh" logs >&2; "${enc}/stack.sh" destroy distributed; }
@@ -139,7 +141,7 @@ run_encryption() {
 run_backup() {
   local drill="${work}/drill" step cpus
   copy_tree scripts/backup
-  local bk="${work}/tree/scripts/backup"
+  bk="${work}/tree/scripts/backup"
   # The drill gives each instance 4 CPUs; Docker refuses a limit above the host's CPU count, and
   # GitHub runners have 2.
   cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
@@ -152,7 +154,7 @@ run_backup() {
   down() { "${bk}/drill/99-down.sh"; }
   # The drill seeds 20000 objects (about 5 GB); a smaller set keeps the run to a few minutes.
   export OBJECTS="${OBJECTS:-400}"
-  for step in 00-up 01-seed 02-full-backup 07-restore 09-consistency; do
+  for step in 00-up 01-seed 02-full-backup 03-incremental 07-restore 09-consistency; do
     echo "=== ${step}"
     (cd "${drill}" && "${bk}/drill/${step}.sh")
   done
