@@ -1,0 +1,72 @@
+# Shape (a): OpenBao auto-unseals with an Azure Key Vault key; RustFS uses vault-transit.
+# Emulator profile: Lowkey Vault answers as the vault (extkms.vault.azure.net on port 8443) and
+# as the managed identity token endpoint. For a real vault drop the lowkey service and the
+# emulator variables (AZURE_AD_RESOURCE, IDENTITY_ENDPOINT, IDENTITY_HEADER, SSL_CERT_FILE) and
+# configure real credentials as described in docs/EXTERNAL-KMS.md.
+services:
+  lowkey:
+    image: "${LOWKEY_IMAGE:?}"
+    container_name: "${COMPOSE_PROJECT_NAME:?}-lowkey"
+    hostname: lowkey
+    # The JDK in this image opens a unix domain socket at start-up; the stock Docker AppArmor
+    # profile on the test host refuses that. Use the same named profile as RustFS, never unconfined.
+    security_opt:
+      - "apparmor=${XK_APPARMOR_PROFILE:-rustfs-hardening-default}"
+    environment:
+      SERVER_SSL_KEY_STORE: file:/srv/lowkey.p12
+      SERVER_SSL_KEY_STORE_PASSWORD: "${XK_AZ_P12_PASS:-changeit}"
+      SERVER_SSL_KEY_STORE_TYPE: PKCS12
+      SERVER_SSL_KEY_ALIAS: lowkey
+      # Lowkey Vault keeps keys in memory. Export on every change, import on start, so that a
+      # restart of the emulator keeps the key and its version (the seal stores the version).
+      LOWKEY_ARGS: "${XK_AZ_LOWKEY_ARGS:---LOWKEY_VAULT_NAMES=extkms --LOWKEY_VAULT_ALIASES=extkms.localhost=extkms.vault.azure.net:8443 --LOWKEY_AUTH_RESOURCE=vault.azure.net:8443 --LOWKEY_EXPORT_LOCATION=/state/export.json}"
+    volumes:
+      - "${XK_STATE:?}/certs/azure:/srv:ro"
+      - "${XK_STATE:?}/azure-state:/state"
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 1G
+    restart: "no"
+
+  # Test profile only: adds the key version to versionless wrapKey/unwrapKey calls, which the
+  # real service accepts and Lowkey Vault does not. See keyvault-shim.py.
+  azshim:
+    image: "${PYTHON_IMAGE:-python:3.12-slim}"
+    container_name: "${COMPOSE_PROJECT_NAME:?}-azshim"
+    command: ["python", "-u", "/shim/keyvault-shim.py"]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - "${XK_EXT_DIR:?}/azure/keyvault-shim.py:/shim/keyvault-shim.py:ro"
+      - "${XK_STATE:?}/certs/azshim:/srv:ro"
+    networks:
+      default:
+        aliases:
+          - extkms.vault.azure.net
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    depends_on:
+      - lowkey
+    restart: "no"
+
+  openbao:
+    environment:
+      VAULT_AZUREKEYVAULT_VAULT_NAME: extkms
+      VAULT_AZUREKEYVAULT_KEY_NAME: "${XK_AZ_KEY_NAME:-openbao-seal}"
+      VAULT_AZUREKEYVAULT_AUTH_METHOD: managed_identity
+      AZURE_CLIENT_ID: "${XK_AZ_CLIENT_ID:-00000000-0000-0000-0000-000000000001}"
+      AZURE_AD_RESOURCE: vault.azure.net:8443
+      # Emulator: App Service style managed identity endpoint served by Lowkey Vault, and trust
+      # for the test CA that signed the emulator certificate.
+      IDENTITY_ENDPOINT: "${XK_AZ_IDENTITY_ENDPOINT:-http://lowkey:8080/metadata/identity/oauth2/token}"
+      IDENTITY_HEADER: emulator
+      SSL_CERT_FILE: /certs/ca.crt
+    volumes:
+      - "${XK_EXT_DIR:?}/azure/seal.hcl:/openbao/config/seal.hcl:ro"
+    depends_on:
+      - azshim

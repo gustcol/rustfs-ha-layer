@@ -1,0 +1,17 @@
+{
+  "_comment": "Same three data actions as the built-in role, as a custom role, for teams that do not want to depend on a built-in definition. Assignable scope: the resource group of the vault.",
+  "Name": "OpenBao seal key user",
+  "IsCustom": true,
+  "Description": "Read key metadata, wrap and unwrap with one Key Vault key.",
+  "Actions": [],
+  "NotActions": [],
+  "DataActions": [
+    "Microsoft.KeyVault/vaults/keys/read",
+    "Microsoft.KeyVault/vaults/keys/wrap/action",
+    "Microsoft.KeyVault/vaults/keys/unwrap/action"
+  ],
+  "NotDataActions": [],
+  "AssignableScopes": [
+    "/subscriptions/@SUBSCRIPTION_ID@/resourceGroups/@RESOURCE_GROUP@"
+  ]
+}

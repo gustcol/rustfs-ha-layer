@@ -1,0 +1,23 @@
+# RustFS 1.0.7 pointed at a Transit mount on a server outside this stack: TLS with CA
+# verification, AppRole login with the secret id read from a mounted file (re-read on every
+# login), automatic token renewal. Use together with common/docker-compose.rustfs.yml.
+services:
+  rustfs:
+    environment:
+      RUSTFS_KMS_BACKEND: vault-transit
+      RUSTFS_KMS_VAULT_ADDRESS: "${XK_VAULT_ADDRESS:-https://vault.external.test:8200}"
+      RUSTFS_KMS_VAULT_CA_CERT: /run/secrets/kms/ca.crt
+      RUSTFS_KMS_VAULT_APPROLE_ROLE_ID: "${XK_ROLE_ID:?}"
+      RUSTFS_KMS_VAULT_APPROLE_SECRET_ID_FILE: /run/secrets/kms/secret-id
+      # Only for a namespaced server (OpenBao namespaces, Vault Enterprise). Leave unset otherwise.
+      RUSTFS_KMS_VAULT_NAMESPACE: "${XK_VAULT_NAMESPACE:-}"
+    volumes:
+      - "${XK_STATE:?}/secrets/kms:/run/secrets/kms:ro"
+    networks:
+      default: {}
+      extnet: {}
+
+networks:
+  extnet:
+    external: true
+    name: "${XK_EXTNET:?}"

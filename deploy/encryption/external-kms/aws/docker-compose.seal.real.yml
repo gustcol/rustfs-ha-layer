@@ -1,0 +1,13 @@
+# Shape (a) against a real AWS account: no emulator. The credentials file is mounted read-only
+# (mode 600 on the host). On EC2, ECS or EKS drop AWS_SHARED_CREDENTIALS_FILE and the secret
+# mount and let the instance profile, task role or IRSA supply credentials.
+services:
+  openbao:
+    environment:
+      VAULT_AWSKMS_SEAL_KEY_ID: "${XK_AWS_KEY_ID:?}"
+      AWS_REGION: "${XK_AWS_REGION:?}"
+      AWS_SHARED_CREDENTIALS_FILE: /run/secrets/aws/credentials
+      AWS_EC2_METADATA_DISABLED: "true"
+    volumes:
+      - "${XK_EXT_DIR:?}/aws/seal.hcl:/openbao/config/seal.hcl:ro"
+      - "${XK_STATE:?}/secrets/aws:/run/secrets/aws:ro"

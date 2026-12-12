@@ -1,0 +1,83 @@
+# Shape (a): OpenBao auto-unseals with a Google Cloud KMS key; RustFS uses vault-transit.
+# Emulator profile: a community Cloud KMS emulator (gRPC, plain) behind a TLS terminating HAProxy
+# that answers to cloudkms.googleapis.com inside the compose network only. The seal has no
+# endpoint setting, so DNS and certificate trust are the only way to point it at an emulator.
+# For a real project drop kms, tlsfront and the SSL_CERT_FILE value, and use a real credential
+# (see docs/EXTERNAL-KMS.md).
+services:
+  kms:
+    image: "${GCPKMS_IMAGE:-ghcr.io/blackwell-systems/gcp-kms-emulator-dual:0.12.0}"
+    container_name: "${COMPOSE_PROJECT_NAME:?}-gcpkms"
+    hostname: gcpkms
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      GCP_KMS_DATA_DIR: /data
+    volumes:
+      - "${XK_STATE:?}/gcp-state:/data"
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+    restart: "no"
+
+  # Test profile only: answers google.iam.v1.IAMPolicy/TestIamPermissions, which the seal calls
+  # at start and the community emulator does not serve. See iam_stub.py.
+  iamstub:
+    image: "${PYTHON_IMAGE:-python:3.12-slim}"
+    container_name: "${COMPOSE_PROJECT_NAME:?}-iamstub"
+    command: ["sh", "-c", "pip install --quiet --no-cache-dir --disable-pip-version-check grpcio && exec python -u /stub/iam_stub.py"]
+    environment:
+      ALLOWED_FILE: /policy/allowed
+      PIP_ROOT_USER_ACTION: ignore
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - "${XK_EXT_DIR:?}/gcp/iam_stub.py:/stub/iam_stub.py:ro"
+      - "${XK_STATE:?}/gcp-policy:/policy:ro"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    restart: "no"
+
+  tlsfront:
+    image: "${HAPROXY_IMAGE:-haproxy:3.2.28-alpine}"
+    container_name: "${COMPOSE_PROJECT_NAME:?}-tlsfront"
+    # HAProxy opens a unix socketpair at start; the stock Docker AppArmor profile on the test
+    # host refuses that. Same named profile as RustFS, never unconfined.
+    security_opt:
+      - no-new-privileges:true
+      - "apparmor=${XK_APPARMOR_PROFILE:-rustfs-hardening-default}"
+    volumes:
+      - "${XK_EXT_DIR:?}/gcp/haproxy-grpc.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"
+      - "${XK_STATE:?}/certs/gcp:/certs:ro"
+    networks:
+      default:
+        aliases:
+          - cloudkms.googleapis.com
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 256M
+    depends_on:
+      - kms
+      - iamstub
+    restart: "no"
+
+  openbao:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/gcp/sa.json
+      GOOGLE_PROJECT: "${XK_GCP_PROJECT:-extkms-proj}"
+      GOOGLE_REGION: "${XK_GCP_REGION:-global}"
+      VAULT_GCPCKMS_SEAL_KEY_RING: "${XK_GCP_KEY_RING:-extkms-ring}"
+      VAULT_GCPCKMS_SEAL_CRYPTO_KEY: "${XK_GCP_CRYPTO_KEY:-openbao-seal}"
+      SSL_CERT_FILE: /certs/ca.crt
+    volumes:
+      - "${XK_EXT_DIR:?}/gcp/seal.hcl:/openbao/config/seal.hcl:ro"
+      - "${XK_STATE:?}/secrets/gcp:/run/secrets/gcp:ro"
+    depends_on:
+      - tlsfront

@@ -1,0 +1,50 @@
+# OpenBao with a TLS listener and raft storage, plus the RustFS settings that point the
+# vault-transit backend at it (AppRole, secret id from a file, CA verification).
+# The seal stanza is NOT in this file: each provider overlay mounts its own seal.hcl into
+# /openbao/config, and the server reads the whole directory. Without a seal file OpenBao
+# uses the Shamir seal.
+services:
+  openbao:
+    image: "${OPENBAO_IMAGE:?}"
+    container_name: "${COMPOSE_PROJECT_NAME:?}-openbao"
+    hostname: openbao
+    # The image entrypoint adds -config=/openbao/config by itself. Passing it again starts a
+    # second listener on the same port and the server exits.
+    command: ["server"]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      BAO_ADDR: "https://127.0.0.1:8200"
+      BAO_CACERT: /certs/ca.crt
+    volumes:
+      - openbao-data:/openbao/file
+      - "${XK_EXT_DIR:?}/common/openbao.hcl:/openbao/config/openbao.hcl:ro"
+      - "${XK_STATE:?}/certs/openbao:/certs:ro"
+    healthcheck:
+      # status exits 0 only when initialized and unsealed, 2 when sealed.
+      test: ["CMD", "bao", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+    # With an auto-unseal seal, OpenBao 2.6 exits when the cloud key cannot be reached at start
+    # (it does not stay sealed and retry). The restart policy is what makes it come back by
+    # itself once the key is reachable again.
+    restart: unless-stopped
+
+  rustfs:
+    environment:
+      RUSTFS_KMS_BACKEND: vault-transit
+      RUSTFS_KMS_VAULT_ADDRESS: "https://openbao:8200"
+      RUSTFS_KMS_VAULT_CA_CERT: /run/secrets/kms/ca.crt
+      RUSTFS_KMS_VAULT_APPROLE_ROLE_ID: "${XK_ROLE_ID:-}"
+      RUSTFS_KMS_VAULT_APPROLE_SECRET_ID_FILE: /run/secrets/kms/secret-id
+    volumes:
+      - "${XK_STATE:?}/secrets/kms:/run/secrets/kms:ro"
+
+volumes:
+  openbao-data:

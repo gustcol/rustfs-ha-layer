@@ -1,0 +1,9 @@
+{
+  "_comment": "IAM policy binding on the crypto key (resource: projects/PROJECT/locations/LOCATION/keyRings/RING/cryptoKeys/KEY). On GKE with Workload Identity Federation for GKE the member is the principal://iam.googleapis.com/... identifier of the Kubernetes service account instead of a service account.",
+  "bindings": [
+    {
+      "role": "projects/@PROJECT@/roles/openbaoSealKeyUser",
+      "members": ["serviceAccount:@SERVICE_ACCOUNT_EMAIL@"]
+    }
+  ]
+}

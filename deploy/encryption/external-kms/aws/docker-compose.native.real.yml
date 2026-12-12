@@ -1,0 +1,11 @@
+# Shape (c) against a real AWS account: RustFS calls KMS directly over TLS (default endpoints).
+services:
+  rustfs:
+    environment:
+      RUSTFS_KMS_BACKEND: aws
+      RUSTFS_KMS_AWS_REGION: "${XK_AWS_REGION:?}"
+      RUSTFS_KMS_DEFAULT_KEY_ID: "${XK_AWS_KEY_ID:?}"
+      AWS_SHARED_CREDENTIALS_FILE: /run/secrets/aws/credentials
+      AWS_EC2_METADATA_DISABLED: "true"
+    volumes:
+      - "${XK_STATE:?}/secrets/aws:/run/secrets/aws:ro"

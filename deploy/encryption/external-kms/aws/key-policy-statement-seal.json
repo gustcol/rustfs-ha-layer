@@ -1,0 +1,8 @@
+{
+  "_comment": "Optional statement for the KMS key policy, as an alternative or an addition to the IAM policy. Allows only the seal role to use the key. Keep the account root and your key administrators in the key policy as AWS requires.",
+  "Sid": "AllowOpenBaoSealToUseTheKey",
+  "Effect": "Allow",
+  "Principal": { "AWS": "arn:aws:iam::@ACCOUNT_ID@:role/@SEAL_ROLE_NAME@" },
+  "Action": ["kms:Encrypt", "kms:Decrypt", "kms:DescribeKey"],
+  "Resource": "*"
+}

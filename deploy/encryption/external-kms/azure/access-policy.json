@@ -1,0 +1,10 @@
+{
+  "_comment": "Legacy vault access policy model (not RBAC). Apply to the principal with the key permissions below and no secret or certificate permissions. The seal calls get (GetKey at start), wrapKey and unwrapKey.",
+  "objectId": "@PRINCIPAL_OBJECT_ID@",
+  "permissions": {
+    "keys": ["get", "wrapKey", "unwrapKey"],
+    "secrets": [],
+    "certificates": [],
+    "storage": []
+  }
+}

@@ -1,0 +1,12 @@
+# Custom role for the OpenBao seal on one Cloud KMS crypto key. The predefined role
+# roles/cloudkms.cryptoKeyEncrypterDecrypter has useToEncrypt and useToDecrypt but not
+# cloudkms.cryptoKeys.get, which the seal calls once at start to check the key
+# (Google Cloud IAM roles and permissions reference, checked 2026-12-12). Create the role in the
+# project, then bind it to the service account on the crypto key, not on the project.
+title: OpenBao seal key user
+description: Encrypt and decrypt with one crypto key and read its metadata.
+stage: GA
+includedPermissions:
+  - cloudkms.cryptoKeyVersions.useToEncrypt
+  - cloudkms.cryptoKeyVersions.useToDecrypt
+  - cloudkms.cryptoKeys.get

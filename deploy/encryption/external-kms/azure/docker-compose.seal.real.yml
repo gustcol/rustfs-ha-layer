@@ -1,0 +1,16 @@
+# Shape (a) against a real Azure Key Vault (or Managed HSM with AZURE_AD_RESOURCE=managedhsm.azure.net).
+# Certificate credential: client.pem holds the certificate and its private key, mode 600 on the
+# host. On AKS use workload identity instead (see docs/EXTERNAL-KMS.md).
+services:
+  openbao:
+    environment:
+      VAULT_AZUREKEYVAULT_VAULT_NAME: "${XK_AZ_VAULT_NAME:?}"
+      VAULT_AZUREKEYVAULT_KEY_NAME: "${XK_AZ_KEY_NAME:?}"
+      VAULT_AZUREKEYVAULT_AUTH_METHOD: certificate
+      VAULT_AZUREKEYVAULT_CERTIFICATE_PATH: /run/secrets/azure/client.pem
+      AZURE_TENANT_ID: "${XK_AZ_TENANT_ID:?}"
+      AZURE_CLIENT_ID: "${XK_AZ_CLIENT_ID:?}"
+      AZURE_AD_RESOURCE: "${XK_AZ_RESOURCE:-vault.azure.net}"
+    volumes:
+      - "${XK_EXT_DIR:?}/azure/seal.hcl:/openbao/config/seal.hcl:ro"
+      - "${XK_STATE:?}/secrets/azure:/run/secrets/azure:ro"

@@ -1,0 +1,44 @@
+# Single RustFS 1.0.7 node for the external KMS profiles. Plain HTTP on the client side (the
+# profiles are about the key hierarchy, not the S3 edge), every secret from a file, AppArmor
+# profile applied, CPU and memory limits set. Overlay one of the provider files on top.
+# Variables come from the compose.env written by scripts/pq/external-kms/lib.sh.
+services:
+  rustfs:
+    image: "${RUSTFS_IMAGE:?}"
+    container_name: "${COMPOSE_PROJECT_NAME:?}-rustfs"
+    hostname: rustfs
+    security_opt:
+      - no-new-privileges:true
+      - "apparmor=${XK_APPARMOR_PROFILE:-rustfs-hardening-default}"
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: "0.0.0.0:9000"
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY_FILE: /run/secrets/root/access-key
+      RUSTFS_SECRET_KEY_FILE: /run/secrets/root/secret-key
+      RUSTFS_KMS_ENABLE: "true"
+      RUSTFS_KMS_DEFAULT_KEY_ID: "${XK_KMS_KEY:?}"
+    volumes:
+      - rustfs-data:/data
+      - "${XK_STATE:?}/secrets/root:/run/secrets/root:ro"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 1G
+    restart: "no"
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: "${XK_SUBNET:?}"
+
+volumes:
+  rustfs-data:

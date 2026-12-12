@@ -1,0 +1,20 @@
+# Same, with a token file instead of AppRole: a sidecar, agent or operator writes the token to
+# the file and RustFS re-reads it (every 30 seconds by default). Exactly one auth method may be
+# configured, so no AppRole variable appears here.
+services:
+  rustfs:
+    environment:
+      RUSTFS_KMS_BACKEND: vault-transit
+      RUSTFS_KMS_VAULT_ADDRESS: "${XK_VAULT_ADDRESS:-https://vault.external.test:8200}"
+      RUSTFS_KMS_VAULT_CA_CERT: /run/secrets/kms/ca.crt
+      RUSTFS_KMS_VAULT_TOKEN_FILE: /run/secrets/kms/token
+    volumes:
+      - "${XK_STATE:?}/secrets/kms:/run/secrets/kms:ro"
+    networks:
+      default: {}
+      extnet: {}
+
+networks:
+  extnet:
+    external: true
+    name: "${XK_EXTNET:?}"

@@ -1,0 +1,7 @@
+{
+  "_comment": "Managed HSM uses its own local RBAC, separate from Azure RBAC. The role grants keys/read/action, keys/wrap/action and keys/unwrap/action (Microsoft Learn, Managed HSM local RBAC built-in roles). Set AZURE_AD_RESOURCE=managedhsm.azure.net for the seal. The key must be an RSA-HSM key.",
+  "roleName": "Managed HSM Crypto Service Encryption User",
+  "roleDefinitionId": "33413926-3206-4cdd-b39a-83574fe37a17",
+  "scope": "/keys/@KEY_NAME@",
+  "principalId": "@PRINCIPAL_OBJECT_ID@"
+}

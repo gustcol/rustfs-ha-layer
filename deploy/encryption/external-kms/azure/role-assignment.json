@@ -1,0 +1,7 @@
+{
+  "_comment": "Azure RBAC data-plane role for the OpenBao seal on a Key Vault that uses the Azure role-based access control permission model. The built-in role grants keys/read, keys/wrap/action and keys/unwrap/action and nothing else (Microsoft Learn, Azure built-in roles for Security). Scope it to the one key, not the vault.",
+  "roleDefinitionName": "Key Vault Crypto Service Encryption User",
+  "scope": "/subscriptions/@SUBSCRIPTION_ID@/resourceGroups/@RESOURCE_GROUP@/providers/Microsoft.KeyVault/vaults/@VAULT_NAME@/keys/@KEY_NAME@",
+  "principalId": "@PRINCIPAL_OBJECT_ID@",
+  "principalType": "ServicePrincipal"
+}

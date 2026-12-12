@@ -1,0 +1,29 @@
+# Shape (a): OpenBao auto-unseals with an AWS KMS key; RustFS uses the vault-transit backend.
+# Emulator profile: adds moto and points the seal at it. For a real account drop the moto
+# service and the AWS_KMS_ENDPOINT value, and supply credentials as described in
+# docs/EXTERNAL-KMS.md. Use together with common/docker-compose.rustfs.yml and
+# common/docker-compose.openbao.yml.
+services:
+  moto:
+    image: "${MOTO_IMAGE:?}"
+    container_name: "${COMPOSE_PROJECT_NAME:?}-moto"
+    hostname: moto
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+    restart: "no"
+
+  openbao:
+    environment:
+      VAULT_AWSKMS_SEAL_KEY_ID: "${XK_AWS_KEY_ID:-}"
+      AWS_REGION: "${XK_AWS_REGION:-us-east-1}"
+      AWS_KMS_ENDPOINT: "${XK_AWS_ENDPOINT:-}"
+      AWS_SHARED_CREDENTIALS_FILE: /run/secrets/aws/credentials
+      AWS_EC2_METADATA_DISABLED: "true"
+    volumes:
+      - "${XK_EXT_DIR:?}/aws/seal.hcl:/openbao/config/seal.hcl:ro"
+      - "${XK_STATE:?}/secrets/aws:/run/secrets/aws:ro"
+    depends_on:
+      - moto

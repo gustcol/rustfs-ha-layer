@@ -58,3 +58,5 @@ allow	deploy/encryption/haproxy/haproxy-readonly.cfg	{ src 127.0.0.0/8 10.0.0.0/
 allow	deploy/encryption/stack.sh	for example ENC_SUBNET_${up_suffix}=10.231.0.0/24
 # The YubiHSM harness's own bridge network; a default the operator can change.
 allow	deploy/encryption/hsm/yubihsm/run.sh	RELAY_BIND="${HSM_GATEWAY:-172.31.77.1}" HSM_SUBNET="${HSM_SUBNET:-172.31.77.0/24}"
+# A range named in a comment; the script picks a free /24 at run time.
+allow	scripts/pq/external-kms/lib.sh	# xk_pick_subnet <name>: a /24 in 10.247.0.0/16 that no existing Docker network uses.

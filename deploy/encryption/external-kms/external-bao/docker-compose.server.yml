@@ -1,0 +1,42 @@
+# The "existing" OpenBao or Vault server that the operator already runs, reduced to what the
+# test needs: TLS listener, raft storage, Shamir seal, reachable from other compose projects
+# through the external network under the name vault.external.test. In production this file
+# does not exist; you point RustFS at your server instead.
+services:
+  openbao:
+    image: "${OPENBAO_IMAGE:?}"
+    container_name: "${COMPOSE_PROJECT_NAME:?}-openbao"
+    hostname: vault
+    command: ["server"]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      BAO_ADDR: "https://127.0.0.1:8200"
+      BAO_CACERT: /certs/ca.crt
+    volumes:
+      - openbao-data:/openbao/file
+      - "${XK_EXT_DIR:?}/common/openbao.hcl:/openbao/config/openbao.hcl:ro"
+      - "${XK_STATE:?}/certs/openbao:/certs:ro"
+    networks:
+      default: {}
+      extnet:
+        aliases:
+          - vault.external.test
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+    restart: "no"
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: "${XK_SUBNET:?}"
+  extnet:
+    external: true
+    name: "${XK_EXTNET:?}"
+
+volumes:
+  openbao-data:

@@ -1,3 +1,11 @@
 # ty settings. Scripts that import a sibling module are run from their own directory.
 [environment]
 extra-paths = ["deploy/two-site/scripts"]
+
+# The GCP IAM stub runs in a python image that installs grpcio at start; it is not a dependency of
+# anything else here.
+[[overrides]]
+include = ["deploy/encryption/external-kms/gcp/iam_stub.py"]
+
+[overrides.analysis]
+allowed-unresolved-imports = ["grpc.**"]

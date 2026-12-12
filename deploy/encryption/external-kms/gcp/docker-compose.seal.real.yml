@@ -1,0 +1,13 @@
+# Shape (a) against a real Google Cloud KMS key. The service account key file is mounted
+# read-only (mode 600 on the host). On GKE use Workload Identity instead and drop the file.
+services:
+  openbao:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/gcp/sa.json
+      GOOGLE_PROJECT: "${XK_GCP_PROJECT:?}"
+      GOOGLE_REGION: "${XK_GCP_REGION:?}"
+      VAULT_GCPCKMS_SEAL_KEY_RING: "${XK_GCP_KEY_RING:?}"
+      VAULT_GCPCKMS_SEAL_CRYPTO_KEY: "${XK_GCP_CRYPTO_KEY:?}"
+    volumes:
+      - "${XK_EXT_DIR:?}/gcp/seal.hcl:/openbao/config/seal.hcl:ro"
+      - "${XK_STATE:?}/secrets/gcp:/run/secrets/gcp:ro"

@@ -63,6 +63,16 @@ for entry in "${STACKS[@]}"; do
       ENC_SCHEME=https ENC_TLS_MODE="${mode}" check_stack "${id}/https-${mode}" "${copy}" "${envfn}" ${files}
     done
     ENC_SCHEME=http ENC_TLS_MODE=classical check_stack "${id}/http" "${copy}" "${envfn}" ${files}
+  elif [[ "${envfn}" == env_extkms ]]; then
+    # The external-KMS scripts write the run state, the TLS front certificate among it, to
+    # XK_STATE. Give the check a throwaway one.
+    state="${work}/${id}-state"
+    mkdir -p "${state}/certs/gcp"
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=cloudkms.googleapis.com \
+      -keyout "${state}/key.pem" -out "${state}/crt.pem" 2>/dev/null
+    cat "${state}/crt.pem" "${state}/key.pem" >"${state}/certs/gcp/front.pem"
+    chmod -R a+rX "${state}"
+    XK_STATE_CI="${state}" check_stack "${id}" "${root}/${dir}" "${envfn}" ${files}
   elif [[ -x "${root}/${dir}/prepare.sh" ]]; then
     # prepare.sh writes the TLS certificates HAProxy loads. Run it on a copy; its chown of the data
     # directories needs root, and the checks only need the certificates.

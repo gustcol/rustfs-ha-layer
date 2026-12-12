@@ -1,0 +1,31 @@
+# Shape (c): RustFS 1.0.7 talks to AWS KMS directly (RUSTFS_KMS_BACKEND=aws). There is no
+# OpenBao in this profile. Emulator profile: adds moto, plain HTTP (needs the development
+# switch, which a real account never uses). Use together with common/docker-compose.rustfs.yml.
+services:
+  moto:
+    image: "${MOTO_IMAGE:?}"
+    container_name: "${COMPOSE_PROJECT_NAME:?}-moto"
+    hostname: moto
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+    restart: "no"
+
+  rustfs:
+    environment:
+      RUSTFS_KMS_BACKEND: aws
+      RUSTFS_KMS_AWS_REGION: "${XK_AWS_REGION:-us-east-1}"
+      # Emulator only. Leave both unset for a real account (default AWS endpoints, TLS).
+      RUSTFS_KMS_AWS_ENDPOINT_URL: "${XK_AWS_ENDPOINT:-}"
+      RUSTFS_KMS_ALLOW_INSECURE_DEV_DEFAULTS: "${XK_AWS_INSECURE:-false}"
+      RUSTFS_KMS_DEFAULT_KEY_ID: "${XK_AWS_KEY_ID:-}"
+      # Credentials: a mounted shared credentials file (mode 600). On AWS use an instance
+      # profile, ECS task role or IRSA instead and drop these two lines.
+      AWS_SHARED_CREDENTIALS_FILE: /run/secrets/aws/credentials
+      AWS_EC2_METADATA_DISABLED: "true"
+    volumes:
+      - "${XK_STATE:?}/secrets/aws:/run/secrets/aws:ro"
+    depends_on:
+      - moto

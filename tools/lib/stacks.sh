@@ -16,6 +16,17 @@ STACKS=(
   "encryption-hsm-plugin|deploy/encryption/hsm|docker-compose.hsm.yml docker-compose.hsm-plugin.yml|env_hsm"
   "encryption-hsm-apparmor|deploy/encryption/hsm|docker-compose.hsm.yml docker-compose.hsm-apparmor.yml|env_hsm_apparmor"
   "encryption-hsm-yubihsm|deploy/encryption/hsm/yubihsm|docker-compose.yml|env_yubihsm"
+  "extkms-aws-seal|deploy/encryption/external-kms|common/docker-compose.rustfs.yml common/docker-compose.openbao.yml aws/docker-compose.seal.yml|env_extkms"
+  "extkms-aws-seal-real|deploy/encryption/external-kms|common/docker-compose.rustfs.yml common/docker-compose.openbao.yml aws/docker-compose.seal.real.yml|env_extkms"
+  "extkms-aws-native|deploy/encryption/external-kms|common/docker-compose.rustfs.yml aws/docker-compose.native.yml|env_extkms"
+  "extkms-aws-native-real|deploy/encryption/external-kms|common/docker-compose.rustfs.yml aws/docker-compose.native.real.yml|env_extkms"
+  "extkms-azure-seal|deploy/encryption/external-kms|common/docker-compose.rustfs.yml common/docker-compose.openbao.yml azure/docker-compose.seal.yml|env_extkms"
+  "extkms-azure-seal-real|deploy/encryption/external-kms|common/docker-compose.rustfs.yml common/docker-compose.openbao.yml azure/docker-compose.seal.real.yml|env_extkms"
+  "extkms-gcp-seal|deploy/encryption/external-kms|common/docker-compose.rustfs.yml common/docker-compose.openbao.yml gcp/docker-compose.seal.yml|env_extkms"
+  "extkms-gcp-seal-real|deploy/encryption/external-kms|common/docker-compose.rustfs.yml common/docker-compose.openbao.yml gcp/docker-compose.seal.real.yml|env_extkms"
+  "extkms-external-bao-server|deploy/encryption/external-kms|external-bao/docker-compose.server.yml|env_extkms"
+  "extkms-external-bao-approle|deploy/encryption/external-kms|common/docker-compose.rustfs.yml external-bao/docker-compose.client-approle.yml|env_extkms"
+  "extkms-external-bao-tokenfile|deploy/encryption/external-kms|common/docker-compose.rustfs.yml external-bao/docker-compose.client-tokenfile.yml|env_extkms"
   "encryption-distributed-kmsha|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao-ha.yml|env_encryption_kmsha"
   "encryption-distributed-apparmor|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml docker-compose.apparmor.distributed.yml docker-compose.apparmor.kms.yml|env_encryption_apparmor"
   "encryption-readonly-apparmor-kmsha|deploy/encryption|docker-compose.readonly.yml docker-compose.openbao-ha.yml docker-compose.apparmor.readonly.yml docker-compose.apparmor.kmsha.yml|env_encryption_apparmor_kmsha"
@@ -112,6 +123,22 @@ env_hsm_apparmor() {
 env_yubihsm() {
   export WORK=/nonexistent/yubihsm-work RUN_UID=10001 RUN_GID=10001 BAO_PORT=18277 S3_PORT=18278 \
     RELAY_PORT=12346 RELAY_BIND=198.18.77.1 HSM_SUBNET=198.18.77.0/24 COMPOSE_PROFILES=rustfs,relay
+}
+
+# The external-KMS profiles: scripts/pq/external-kms/lib.sh writes these to a compose.env per run.
+env_extkms() {
+  env_base
+  export COMPOSE_PROJECT_NAME=extkms-ci XK_EXT_DIR="$1" XK_STATE="${XK_STATE_CI:-/nonexistent/extkms-state}" \
+    RUSTFS_IMAGE="rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c" \
+    XK_KMS_KEY=rustfs-ci XK_SUBNET=198.18.47.0/24 XK_EXTNET=extkms-ci-net XK_APPARMOR_PROFILE=rustfs-hardening-default \
+    OPENBAO_IMAGE="openbao/openbao:2.6.6@sha256:91f37e006ca5a1ea274b146c5406e2abfb67e5338267ce56c0874285879d9e2d" \
+    MOTO_IMAGE=motoserver/moto@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219 \
+    LOWKEY_IMAGE=nagyesta/lowkey-vault:7.3.37-ubi10-minimal \
+    XK_AWS_ENDPOINT=https://kms.example.invalid XK_AWS_INSECURE=false XK_AWS_KEY_ID=ci-key XK_AWS_REGION=eu-west-1 \
+    XK_AZ_CLIENT_ID=ci-client XK_AZ_IDENTITY_ENDPOINT=https://identity.example.invalid XK_AZ_KEY_NAME=ci-key \
+    XK_AZ_LOWKEY_ARGS='' XK_AZ_P12_PASS=ci-p12-value XK_AZ_RESOURCE=https://vault.example.invalid XK_AZ_TENANT_ID=ci-tenant \
+    XK_AZ_VAULT_NAME=ci-vault XK_GCP_CRYPTO_KEY=ci-key XK_GCP_KEY_RING=ci-ring XK_GCP_PROJECT=ci-project \
+    XK_GCP_REGION=europe-west4 XK_ROLE_ID=ci-role XK_VAULT_ADDRESS=https://bao.example.invalid:8200 XK_VAULT_NAMESPACE=''
 }
 
 # The SoftHSM-sealed OpenBao that scripts/pq/hsm-seal.sh starts in its own project.
