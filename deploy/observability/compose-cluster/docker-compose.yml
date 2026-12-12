@@ -1,0 +1,259 @@
+# Four-node distributed RustFS 1.0.7 behind HAProxy, with an OpenTelemetry
+# Collector, Prometheus and a blackbox exporter. Used to trigger the alerts in
+# ../rules/rustfs-ha-alerts.yml against a real cluster.
+#
+#   ./prepare.sh              creates data dirs (owned by uid 10001), .env, a test cert
+#   docker compose -p rustfsha-observ up -d
+#   docker compose -p rustfsha-observ --profile cap up -d   # small tmpfs cluster for capacity alerts
+#
+# Everything binds to loopback. RustFS runs as uid 10001, not root. Every service
+# drops all capabilities and has a read-only root filesystem. Prometheus has no
+# HTTP reload endpoint; reload with: docker compose -p rustfsha-observ kill -s HUP prometheus
+name: rustfsha-observ
+
+x-rustfs: &rustfs
+  image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+  user: "10001:10001"
+  mem_limit: 2g
+  cpus: 2.0
+  pids_limit: 2048
+  read_only: true
+  # apparmor=unconfined: the default docker AppArmor profile on some hosts denies
+  # socket creation to the Rust runtime (tokio signal handling panics at start).
+  # Remove it if your host does not need it.
+  security_opt: ["no-new-privileges:true", "apparmor=unconfined"]
+  cap_drop: [ALL]
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health >/dev/null || exit 1"]
+    interval: 5s
+    timeout: 3s
+    retries: 12
+    start_period: 20s
+
+x-env: &env
+  RUSTFS_ADDRESS: 0.0.0.0:9000
+  RUSTFS_CONSOLE_ENABLE: "false"
+  RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?run prepare.sh}
+  RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?run prepare.sh}
+  # Two drive directories per node on one device. Production must not do this;
+  # it lets a single test host stand in for four machines with two disks each.
+  RUSTFS_UNSAFE_BYPASS_DISK_CHECK: "true"
+  RUSTFS_OBS_ENDPOINT: http://otel-collector:4318
+  RUSTFS_OBS_METER_INTERVAL: "5"
+  RUSTFS_OBS_METRICS_SYSTEM_INTERVAL_MS: "5000"
+  RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
+  RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
+  RUSTFS_OBS_LOGGER_LEVEL: warn
+  RUSTFS_OBS_LOG_DIRECTORY: /tmp/logs
+  # Local KMS backend with a key directory shared by all nodes. Enables the KMS
+  # probe worker, whose metrics the KmsProbeFailing alert reads.
+  RUSTFS_KMS_ENABLE: "true"
+  RUSTFS_KMS_BACKEND: local
+  RUSTFS_KMS_KEY_DIR: /kms
+  RUSTFS_KMS_LOCAL_MASTER_KEY: ${KMS_LOCAL_MASTER_KEY:?run prepare.sh}
+  RUSTFS_KMS_DEFAULT_KEY_ID: ${KMS_DEFAULT_KEY_ID:-ha-observ-default}
+  RUSTFS_KMS_PROBE_INTERVAL_SECS: "10"
+
+services:
+  node1:
+    <<: *rustfs
+    hostname: node1
+    environment:
+      <<: *env
+      RUSTFS_VOLUMES: http://node{1...4}:9000/data/d{0...1}
+      OTEL_RESOURCE_ATTRIBUTES: rustfs.cluster.id=ha4
+    volumes:
+      - ./data/n1/d0:/data/d0
+      - ./data/n1/d1:/data/d1
+      - ./data/kms:/kms
+    tmpfs:
+      - /tmp:size=64m,uid=10001,gid=10001
+  node2:
+    <<: *rustfs
+    hostname: node2
+    environment:
+      <<: *env
+      RUSTFS_VOLUMES: http://node{1...4}:9000/data/d{0...1}
+      OTEL_RESOURCE_ATTRIBUTES: rustfs.cluster.id=ha4
+    volumes:
+      - ./data/n2/d0:/data/d0
+      - ./data/n2/d1:/data/d1
+      - ./data/kms:/kms
+    tmpfs:
+      - /tmp:size=64m,uid=10001,gid=10001
+  node3:
+    <<: *rustfs
+    hostname: node3
+    environment:
+      <<: *env
+      RUSTFS_VOLUMES: http://node{1...4}:9000/data/d{0...1}
+      OTEL_RESOURCE_ATTRIBUTES: rustfs.cluster.id=ha4
+    volumes:
+      - ./data/n3/d0:/data/d0
+      - ./data/n3/d1:/data/d1
+      - ./data/kms:/kms
+    tmpfs:
+      - /tmp:size=64m,uid=10001,gid=10001
+  node4:
+    <<: *rustfs
+    hostname: node4
+    environment:
+      <<: *env
+      RUSTFS_VOLUMES: http://node{1...4}:9000/data/d{0...1}
+      OTEL_RESOURCE_ATTRIBUTES: rustfs.cluster.id=ha4
+    volumes:
+      - ./data/n4/d0:/data/d0
+      - ./data/n4/d1:/data/d1
+      - ./data/kms:/kms
+    tmpfs:
+      - /tmp:size=64m,uid=10001,gid=10001
+
+  # Small cluster on RAM-backed drives, only for the capacity alerts.
+  cap1:
+    <<: *rustfs
+    profiles: [cap]
+    hostname: cap1
+    mem_limit: 1g
+    cpus: 1.0
+    environment:
+      RUSTFS_VOLUMES: http://cap{1...4}:9000/data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?run prepare.sh}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?run prepare.sh}
+      RUSTFS_OBS_ENDPOINT: http://otel-collector:4318
+      RUSTFS_OBS_METER_INTERVAL: "5"
+      RUSTFS_OBS_METRICS_SYSTEM_INTERVAL_MS: "5000"
+      RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGGER_LEVEL: warn
+      RUSTFS_OBS_LOG_DIRECTORY: /tmp/logs
+      OTEL_RESOURCE_ATTRIBUTES: rustfs.cluster.id=cap4
+    tmpfs:
+      - /data:size=${CAP_DRIVE_SIZE:-256m},uid=10001,gid=10001,mode=0755
+      - /tmp:size=64m,uid=10001,gid=10001
+  cap2:
+    <<: *rustfs
+    profiles: [cap]
+    hostname: cap2
+    mem_limit: 1g
+    cpus: 1.0
+    environment:
+      RUSTFS_VOLUMES: http://cap{1...4}:9000/data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?run prepare.sh}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?run prepare.sh}
+      RUSTFS_OBS_ENDPOINT: http://otel-collector:4318
+      RUSTFS_OBS_METER_INTERVAL: "5"
+      RUSTFS_OBS_METRICS_SYSTEM_INTERVAL_MS: "5000"
+      RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGGER_LEVEL: warn
+      RUSTFS_OBS_LOG_DIRECTORY: /tmp/logs
+      OTEL_RESOURCE_ATTRIBUTES: rustfs.cluster.id=cap4
+    tmpfs:
+      - /data:size=${CAP_DRIVE_SIZE:-256m},uid=10001,gid=10001,mode=0755
+      - /tmp:size=64m,uid=10001,gid=10001
+  cap3:
+    <<: *rustfs
+    profiles: [cap]
+    hostname: cap3
+    mem_limit: 1g
+    cpus: 1.0
+    environment:
+      RUSTFS_VOLUMES: http://cap{1...4}:9000/data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?run prepare.sh}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?run prepare.sh}
+      RUSTFS_OBS_ENDPOINT: http://otel-collector:4318
+      RUSTFS_OBS_METER_INTERVAL: "5"
+      RUSTFS_OBS_METRICS_SYSTEM_INTERVAL_MS: "5000"
+      RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGGER_LEVEL: warn
+      RUSTFS_OBS_LOG_DIRECTORY: /tmp/logs
+      OTEL_RESOURCE_ATTRIBUTES: rustfs.cluster.id=cap4
+    tmpfs:
+      - /data:size=${CAP_DRIVE_SIZE:-256m},uid=10001,gid=10001,mode=0755
+      - /tmp:size=64m,uid=10001,gid=10001
+  cap4:
+    <<: *rustfs
+    profiles: [cap]
+    hostname: cap4
+    mem_limit: 1g
+    cpus: 1.0
+    environment:
+      RUSTFS_VOLUMES: http://cap{1...4}:9000/data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?run prepare.sh}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?run prepare.sh}
+      RUSTFS_OBS_ENDPOINT: http://otel-collector:4318
+      RUSTFS_OBS_METER_INTERVAL: "5"
+      RUSTFS_OBS_METRICS_SYSTEM_INTERVAL_MS: "5000"
+      RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGGER_LEVEL: warn
+      RUSTFS_OBS_LOG_DIRECTORY: /tmp/logs
+      OTEL_RESOURCE_ATTRIBUTES: rustfs.cluster.id=cap4
+    tmpfs:
+      - /data:size=${CAP_DRIVE_SIZE:-256m},uid=10001,gid=10001,mode=0755
+      - /tmp:size=64m,uid=10001,gid=10001
+
+  otel-collector:
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true", "apparmor=unconfined"]
+    read_only: true
+    image: otel/opentelemetry-collector-contrib:0.140.1@sha256:5901567d6f684547bafee53f02403869b5655e13a4e0af65aa6ae9f6301075d9
+    volumes: ["./otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
+    ports: ["127.0.0.1:${COLLECTOR_PORT:-38889}:8889"]
+    mem_limit: 512m
+    cpus: 1.0
+
+  haproxy:
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true", "apparmor=unconfined"]
+    read_only: true
+    image: haproxy:3.0.30-alpine@sha256:d2b3567d836f3b7d174edb6d6f611ed5308e7966e53a9cd9a597e0415a298efd
+    user: "99:99"
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./certs:/certs:ro
+    ports:
+      - "127.0.0.1:${HAPROXY_A_PORT:-38080}:8080"
+      - "127.0.0.1:${HAPROXY_B_PORT:-38081}:8081"
+      - "127.0.0.1:${HAPROXY_METRICS_PORT:-38405}:8405"
+    mem_limit: 256m
+    cpus: 1.0
+
+  blackbox:
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true", "apparmor=unconfined"]
+    read_only: true
+    image: prom/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc
+    user: "65534:65534"
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes: ["./blackbox.yml:/etc/blackbox/blackbox.yml:ro"]
+    ports: ["127.0.0.1:${BLACKBOX_PORT:-39115}:9115"]
+    mem_limit: 128m
+    cpus: 0.5
+
+  prometheus:
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true", "apparmor=unconfined"]
+    read_only: true
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    user: "65534:65534"
+    tmpfs: ["/prometheus:size=1g,uid=65534,gid=65534"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=12h
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../rules:/etc/prometheus/rules:ro
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-39090}:9090"]
+    mem_limit: 1g
+    cpus: 1.0

@@ -5,8 +5,8 @@ Run from anywhere: python3 -I scripts/check_ha_assets.py
 
 1. Dashboard JSON is valid, uses a datasource variable everywhere, has no
    hardcoded datasource UIDs, hostnames or IP addresses, and has unique panel ids.
-2. Every rustfs_* and haproxy_* metric used by the rules or the dashboard exists in
-   the captured fixtures, or is on the short documented allowlist below.
+2. Every rustfs_*, haproxy_* and probe_* metric used by the rules or the dashboard
+   exists in the captured fixtures (RustFS and HAProxy scrapes, blackbox probe).
 3. Every alert in the rules has a unit test that expects it to fire and a runbook
    section in the README.
 """
@@ -25,16 +25,6 @@ TESTS = HA / "tests" / "ha-alerts.test.yml"
 DASH = HA / "dashboards" / "rustfs-ha.json"
 README = HA / "README.md"
 FIXTURES = HA / "tests" / "fixtures"
-
-# Metrics that are real but cannot appear in the demo fixtures. Each has a source.
-NOT_IN_FIXTURES = {
-    # KMS probe worker: crates/kms/src/probe.rs; needs a configured KMS backend.
-    "rustfs_kms_probe_consecutive_failures",
-}
-EXTERNAL = {
-    # Prometheus blackbox exporter, not shipped by RustFS or HAProxy.
-    "probe_ssl_earliest_cert_expiry",
-}
 
 errors: list[str] = []
 
@@ -55,9 +45,10 @@ def known_metrics() -> set[str]:
     for line in (FIXTURES / "rustfs-1.0.7-metric-names.txt").read_text().splitlines():
         if line.strip():
             names.add(line.split()[0])
-    for line in (FIXTURES / "haproxy-3.0-metric-names.txt").read_text().splitlines():
-        if line.strip():
-            names.add(line.split()[0])
+    for fixture in ("haproxy-3.0-metric-names.txt", "blackbox-0.28-metric-names.txt"):
+        for line in (FIXTURES / fixture).read_text().splitlines():
+            if line.strip():
+                names.add(line.split()[0])
     return names
 
 
@@ -74,14 +65,12 @@ NOT_METRICS = {
 
 def used_metrics(text: str) -> set[str]:
     # Recording rules look like rustfs_ha:name and are not source metrics.
-    found = set(re.findall(r"(?<![\w:])((?:rustfs|haproxy)_[a-z0-9_]+)(?![\w:])", text))
+    found = set(re.findall(r"(?<![\w:])((?:rustfs|haproxy|probe)_[a-z0-9_]+)(?![\w:])", text))
     return {m for m in found if not m.startswith("rustfs_ha") and m not in NOT_METRICS}
 
 
 def check_metrics(label: str, text: str, known: set[str]) -> None:
     for metric in sorted(used_metrics(text)):
-        if metric in NOT_IN_FIXTURES:
-            continue
         if metric in known or base_name(metric) in known:
             continue
         fail(f"{label}: metric {metric} not found in fixtures")
@@ -155,7 +144,7 @@ def check_dashboard(known: set[str]) -> None:
     if "/Users/" in raw or "/home/" in raw:
         fail("dashboard contains a local path")
 
-    check_metrics("dashboard", "\n".join(exprs), known | EXTERNAL)
+    check_metrics("dashboard", "\n".join(exprs), known)
 
 
 def check_alert_coverage() -> None:
@@ -181,7 +170,7 @@ def check_alert_coverage() -> None:
 
 def main() -> int:
     known = known_metrics()
-    check_metrics("rules", RULES.read_text(), known | EXTERNAL)
+    check_metrics("rules", RULES.read_text(), known)
     check_dashboard(known)
     check_alert_coverage()
     if errors:

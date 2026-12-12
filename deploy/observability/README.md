@@ -15,11 +15,12 @@ runbook.
 
 | Path | What it is |
 |---|---|
-| `rules/rustfs-ha-alerts.yml` | 13 recording rules and 29 alerts, plain Prometheus rule file |
+| `rules/rustfs-ha-alerts.yml` | 14 recording rules and 29 alerts, plain Prometheus rule file |
 | `tests/ha-alerts.test.yml` | `promtool test rules` unit tests, firing and non-firing case for every alert |
 | `tests/fixtures/` | Real scrapes of RustFS 1.0.7 and HAProxy 3.0 used to shape the test series |
 | `dashboards/rustfs-ha.json` | Grafana dashboard (classic JSON, `schemaVersion` 41) |
-| `compose/` | Small stack to try everything: Prometheus, Grafana, HAProxy, two RustFS, a Collector |
+| `compose/` | Small stack to try everything: Prometheus, Grafana, HAProxy, two independent RustFS, a Collector |
+| `compose-cluster/` | Four-node distributed RustFS behind HAProxy, a Collector, Prometheus, blackbox exporter, local KMS, plus a small RAM-backed cluster for the capacity alerts. Used for the live drills |
 | `scripts/` | `promtool.sh`, `check_ha_assets.py`, `gen_helm_rule.py`, `test-helm-rule.sh`, `capture-fixtures.sh`, `traffic.sh` |
 | `../../helm/rustfs-ha/templates/prometheusrule-ha.yaml` | Generated `PrometheusRule` for the Prometheus Operator |
 
@@ -55,8 +56,17 @@ Give every RustFS node `OTEL_RESOURCE_ATTRIBUTES=rustfs.cluster.id=<name>` so th
 `rustfs_node` and do not depend on the scrape job or instance labels of the RustFS
 series, which are the Collector's.
 
+Two kinds of HTTP metrics exist and they are not interchangeable. The generic
+`rustfs_http_server_*` family counts every request the server answers, including node to
+node RPC: on a four node cluster that is hundreds of POSTs per second, with their own
+failure class (`status_class="transport"`). Client traffic only is in
+`rustfs_s3_http_requests_total{method,op,outcome}`. The rules use the S3 counter for the 5xx
+ratio, and the GetObject histogram `rustfs_io_get_object_request_duration_seconds` for
+latency.
+
 The Prometheus `up` metric for the RustFS scrape job describes the **Collector**, not
-RustFS. A dead RustFS node does not make `up` drop. `RustFSNodeMetricsStale` and
+RustFS. A dead RustFS node does not make `up` drop. `rustfs_node` is the node's IP address
+on the networks tested (container IPs), so it changes when a container gets another IP. `RustFSNodeMetricsStale` and
 `HAProxyServerDown` exist for that reason.
 
 ### HAProxy exporter
@@ -125,7 +135,8 @@ scripts/promtool.sh test rules tests/ha-alerts.test.yml
 
 `scripts/promtool.sh` uses a local `promtool` if present, otherwise the pinned
 `prom/prometheus` image through Docker. Then `curl -X POST :9090/-/reload`
-(needs `--web.enable-lifecycle`) or send SIGHUP.
+or send SIGHUP (`kill -HUP`, or `docker compose kill -s HUP prometheus`). The demo stacks do
+not enable `--web.enable-lifecycle`: it opens an unauthenticated reload and quit endpoint.
 
 Route the alerts in Alertmanager by the `severity` label (`critical`, `warning`,
 `info`). To avoid a warning and a critical firing for the same thing, add an
@@ -248,7 +259,7 @@ are starting points chosen without a production baseline. Tune them.
 | `HAProxyBackendResponseSlow` | warning | 10m | `haproxy_backend_response_time_average_seconds > 1` | Average time to first response byte. Not an SLO burn, see below. |
 | `HAProxyBackendQueueing` | warning | 3m | `haproxy_backend_current_queue > 0` | Requests only queue when every server is saturated or gone. |
 | `HAProxyBackendConnectionErrors` | warning | 5m | more than 0.1 connect errors per second | A few errors are normal during restarts; sustained ones are not. |
-| `HAProxyServerFlapping` | warning | 0m | 3 or more UP to DOWN transitions in 15m | Seen under saturation in the earlier study. |
+| `HAProxyServerFlapping` | warning | 0m | 3 or more UP to DOWN transitions in 15m, ignored for 15 minutes after an HAProxy start | Seen under saturation in the earlier study; reproduced live. |
 | `HAProxyRestarted` | info | 0m | process started less than 5 minutes ago | Context for other alerts. |
 
 ### RustFS
@@ -256,14 +267,14 @@ are starting points chosen without a production baseline. Tune them.
 | Alert | Severity | For | Condition |
 |---|---|---|---|
 | `RustFSNodeNotReady` | warning | 2m | `rustfs_runtime_readiness_ready == 0` |
-| `RustFS5xxRatioHigh` | warning | 10m | 5xx failures over requests above 2% |
-| `RustFSLatencyBudgetBurnFast` | critical | 2m | over 14.4% of requests slower than 5s in both 5m and 1h |
-| `RustFSLatencyBudgetBurnSlow` | warning | 15m | over 6% slower than 5s in both 30m and 6h |
+| `RustFS5xxRatioHigh` | warning | 10m | S3 requests with `outcome="5xx"` over all S3 requests above 2% |
+| `RustFSLatencyBudgetBurnFast` | critical | 2m | over 14.4% of GetObject requests slower than 1s in both 5m and 1h |
+| `RustFSLatencyBudgetBurnSlow` | warning | 15m | over 6% slower than 1s in both 30m and 6h |
 | `RustFSCapacityHigh` | warning | 15m | used over 80% of usable capacity |
 | `RustFSCapacityCritical` | critical | 5m | over 90% |
 | `RustFSCapacityFillingFast` | warning | 30m | linear projection over 6h reaches 100% within 24h, and already above 50% |
 | `RustFSDrivesOffline` | warning | 5m | `rustfs_cluster_health_drives_offline_count > 0` |
-| `RustFSErasureSetWriteQuorumLost` | critical | 1m | `rustfs_cluster_erasure_set_health == 0` |
+| `RustFSErasureSetWriteQuorumLost` | critical | 3m | `rustfs_cluster_erasure_set_health == 0` |
 | `RustFSHealBacklog` | warning | 0m | `rustfs_heal_mrf_queue_depth` above zero for 30 minutes straight |
 | `RustFSKmsProbeFailing` | critical | 2m | `rustfs_kms_probe_consecutive_failures >= 3` |
 | `RustFSProcessRestarted` | warning | 0m | process start time less than 15 minutes ago |
@@ -291,8 +302,8 @@ All are in group `rustfs-ha-recording`, prefixed `rustfs_ha:`.
 | `haproxy_frontend_responses:rate5m`, `haproxy_frontend_requests:rate5m` | Client-visible responses per second by frontend and class |
 | `haproxy_frontend_5xx_ratio:rate5m`, `haproxy_frontend_4xx_ratio:rate5m` | Ratios, only while traffic exists |
 | `haproxy_backend_servers_up` | Servers in state UP per backend |
-| `rustfs_http_requests:rate5m`, `rustfs_http_5xx_ratio:rate5m` | RustFS request rate and 5xx ratio per cluster |
-| `rustfs_http_slow_ratio:rate5m`, `:rate30m`, `:rate1h`, `:rate6h` | Share of requests slower than 5 seconds |
+| `rustfs_s3_requests:rate5m`, `rustfs_s3_5xx_ratio:rate5m` | S3 client request rate and 5xx ratio per cluster |
+| `rustfs_get_slow_ratio:rate5m`, `:rate30m`, `:rate1h`, `:rate6h` | Share of GetObject requests slower than 1 second |
 | `capacity_used_ratio` | Worst node view of used over usable capacity per cluster |
 | `node_metrics_age_seconds` | Seconds since each node last reported |
 
@@ -302,13 +313,18 @@ All are in group `rustfs-ha-recording`, prefixed `rustfs_ha:`.
   1024 requests (`haproxy_backend_response_time_average_seconds`,
   `..._total_time_average_seconds`) and maxima. `HAProxyBackendResponseSlow` is a plain
   threshold on the average. There is no SLO burn alert on HAProxy response time.
-- RustFS 1.0.7 has `rustfs_http_server_request_duration_seconds`, a real histogram.
-  Its buckets are the OpenTelemetry defaults (0, 5, 10, 25, 50, 75, 100, 250, 500, 750,
-  1000, 2500, 5000, 7500, 10000), and the unit is seconds, so the first useful boundary
-  is 5 seconds. Every request faster than 5 seconds lands in one bucket. The burn alerts
-  therefore measure the share of requests slower than 5 seconds. That catches a stuck or
-  overloaded node but not a move from 10 ms to 800 ms. Large object transfers over 5
-  seconds also count as slow, so exclude or tune for batch workloads.
+- **RustFS GetObject has a real histogram**, `rustfs_io_get_object_request_duration_seconds`,
+  with buckets from 0.1 ms to 10 s. It measures the time until the response starts, so a
+  slow client reading a large body does not count. The burn alerts use "slower than 1
+  second" on that histogram. PutObject and the other operations have no histogram of their
+  own.
+- **The generic `rustfs_http_server_request_duration_seconds` histogram** has the default
+  OpenTelemetry boundaries (0, 5, 10, 25, ... seconds), counts node to node RPC, and has
+  only `status_class`. It is not used by the rules.
+- **`le` label values:** the Collector exports `le="1"`, Prometheus 3 stores `le="1.0"`.
+  The rules match both (`le=~"1|1.0"`). A rule written against `le="1"` silently matches
+  nothing on Prometheus 3, and promtool unit tests with hand-written series will not
+  catch it. This was found on the live cluster.
 
 ## Runbooks
 
@@ -391,7 +407,9 @@ between HAProxy and the node. A restart produces a short burst; a sustained rate
 
 A server went DOWN three or more times in 15 minutes (`haproxy_server_check_up_down_total`
 counts UP to DOWN transitions). Under saturation the readiness endpoint can miss the
-check timeout while the node is alive. Check CPU and disk saturation on the node and
+check timeout while the node is alive (reproduced by limiting nodes to 0.02 CPU). Counts
+in the first 15 minutes after an HAProxy start are ignored, because HAProxy starts its
+servers before RustFS is ready. Check CPU and disk saturation on the node and
 the `timeout check`, `fall` and `rise` settings. Raising the timeout hides the symptom;
 find the load first.
 
@@ -410,7 +428,8 @@ suspect the network between them or a shared dependency.
 
 ### RustFS5xxRatioHigh
 
-RustFS itself returns 5xx for more than 2% of requests. Check `RustFSDrivesOffline`,
+RustFS returns 5xx for more than 2% of S3 requests (`rustfs_s3_http_requests_total`,
+node to node traffic excluded). Check `RustFSDrivesOffline`,
 `RustFSErasureSetWriteQuorumLost` and `RustFSKmsProbeFailing` first, because they are
 common causes. Then node logs for internal errors, and whether a single node is the
 source (the failure counter has no per-node alert, but the dashboard shows rates per
@@ -418,10 +437,10 @@ status class).
 
 ### RustFSLatencyBudgetBurn
 
-Two alerts, fast (critical) and slow (warning). Too many requests take longer than 5
-seconds. Rule out a batch job or very large objects first. Then check disk latency,
-node CPU, network between nodes, and a heal or scanner backlog. The metric is coarse,
-see "Latency" above.
+Two alerts, fast (critical) and slow (warning). Too many GetObject requests take longer
+than 1 second to start answering. Check node CPU (a CPU limit or a noisy neighbor starves
+RustFS first), disk latency, network between nodes, and a heal or scanner backlog. The
+HAProxy response time and queue panels show whether the proxy sees the same slowness.
 
 ### RustFSCapacityHigh
 
@@ -455,8 +474,10 @@ erasure set to lose.
 
 The MRF heal queue never reached zero in 30 minutes. Healing is not keeping up or is
 blocked, often by an offline drive or peer. Check `rustfs_heal_mrf_queue_depth`,
-`rustfs_heal_mrf_queue_bytes`, offline drives, and heal logs. The queue refills while
-the cause persists.
+`rustfs_heal_mrf_queue_bytes`, offline drives, and heal logs. In the live run the queue
+filled while a node was down and did not shrink after the node came back: it stayed at
+the same values for more than 25 minutes, so the alert kept firing. Treat a queue that
+is not draining after all drives are back as a heal problem to investigate, not as noise.
 
 ### RustFSKmsProbeFailing
 
@@ -487,7 +508,9 @@ and this alert cannot see it; `RustFSProcessRestarted` still does.
 No sample from this node for more than 3 minutes while the Collector may be fine. Likely
 the RustFS process is down or cannot reach the OTLP endpoint. Check the process, then
 the endpoint and network. It resolves one hour after the node's last sample, so a node
-removed on purpose keeps this alert for an hour; silence it.
+removed on purpose keeps this alert for an hour; silence it. `rustfs_node` is an IP
+address on the tested networks: when containers get different IPs after a restart, the
+old IP shows up as a silent node for an hour. This happened in the live run.
 
 ### ScrapeTargetDown
 
@@ -521,8 +544,11 @@ scrape_configs:
 ```
 
 Renew the certificate on HAProxy (and on RustFS if it terminates TLS itself) and reload.
-The metric name and the series shape in the unit tests come from the blackbox exporter
-documentation; they were not captured live here.
+The metric exists only when the probe gets an HTTP response, so a probe that waits on a
+slow or dead backend has no `probe_ssl_earliest_cert_expiry` and the alert resets. The
+cluster stack therefore probes a path that HAProxy answers itself (`monitor-uri`). The
+metric name and its meaning (earliest NotAfter, in Unix seconds) match the blackbox
+exporter documentation and a live capture (`tests/fixtures/blackbox-0.28-probe-cluster.prom`).
 
 ## Placeholder: replica staleness (topology B)
 
@@ -551,70 +577,142 @@ expects it to fire, and that every alert has a runbook heading here.
 
 ## Fixtures
 
-`tests/fixtures/` holds scrapes from the demo stack (container IPs replaced by
-`node-1`, `node-2`):
+`tests/fixtures/` holds scrapes from the stacks (container IPs replaced by `node-N`):
 
 | File | Content |
 |---|---|
-| `rustfs-1.0.7-metric-names.txt` | Every metric name and type RustFS 1.0.7 exported (533) |
-| `haproxy-3.0-metric-names.txt` | Same for HAProxy 3.0.30 |
-| `rustfs-1.0.7-scrape.prom`, `haproxy-3.0-scrape.prom` | Healthy state, trimmed to the families used here |
-| `*-degraded.prom` | One backend stopped (server in MAINT, backend DOWN, 503s counted) |
-| `*-alldown.prom` | Both servers stopped, writer backend DOWN |
+| `rustfs-1.0.7-metric-names.txt` | Every metric name and type the four-node cluster exported (657, KMS included) |
+| `haproxy-3.0-metric-names.txt`, `blackbox-0.28-metric-names.txt` | Same for HAProxy 3.0.30 and the blackbox exporter |
+| `*-scrape.prom` | Two independent servers behind HAProxy (demo stack), trimmed to the families used |
+| `*-scrape-degraded.prom`, `*-scrape-alldown.prom` | Demo stack with one, then all servers stopped |
+| `*-scrape-cluster.prom` | Four-node cluster, healthy, with the KMS probe metrics |
+| `*-scrape-cluster-node4-down.prom` | Four-node cluster with one node stopped |
+| `blackbox-0.28-probe-cluster*.prom` | Blackbox probe of a TLS endpoint with a short-lived test certificate. These two captures hit a path RustFS answered with 403 and 503, so `probe_success` is 0; the point is that `probe_ssl_earliest_cert_expiry` is present with the certificate's NotAfter |
 
-Refresh with `scripts/capture-fixtures.sh [label]` against a running demo.
+The Collector exports histogram `le` as `5`; Prometheus 3 stores `5.0`. Refresh with
+`scripts/capture-fixtures.sh [label]` (set `STACK=compose-cluster` for the cluster stack).
+
+## Four-node cluster stack
+
+`compose-cluster/` runs what the drills below used: four RustFS nodes with two drive
+directories each (erasure set of 8, write quorum 5, read quorum 4), HAProxy with both
+topologies, the Collector, Prometheus with these rules, the blackbox exporter, a local
+KMS backend (shared key directory) and an optional four-node cluster on 256 MB RAM-backed
+drives for the capacity alerts.
+
+```bash
+cd compose-cluster
+sudo ./prepare.sh                  # data dirs for uid 10001, .env (0600), two test certificates
+docker compose -p rustfsha-observ up -d
+docker compose -p rustfsha-observ --profile cap up -d cap1 cap2 cap3 cap4   # capacity cluster
+```
+
+Notes for running it on a shared host:
+
+- Two drive directories on one device are refused by RustFS; the stack sets
+  `RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true`. Never do that in production.
+- `apparmor=unconfined` is set on RustFS and HAProxy because the default Docker AppArmor
+  profile on the test host denied socket creation (the Rust runtime panics at start). Remove
+  it if your host does not need it.
+- Every service runs non-root with all capabilities dropped, a read-only root filesystem,
+  CPU and memory limits, and loopback-only ports. Prometheus has no HTTP reload endpoint.
+- Images are pinned by tag and digest.
+
+Drills used (all with `docker`, no host changes):
+
+| Goal | How |
+|---|---|
+| Drives offline | stop or pause one node |
+| Write quorum lost | take two nodes away (4 of 8 drives left) |
+| Read quorum lost, node and replica not ready | leave one node running |
+| Heal backlog | write while a node is paused, keep it away over 30 minutes |
+| Restart loop | `docker restart` one node three times within 30 minutes |
+| Slow responses, queueing, burn rates | `docker update --cpus 0.02` on three nodes and about 80 parallel small GET clients |
+| Server flapping | the same CPU limit with 1 second health check timeouts |
+| KMS probe failing | `chmod 000` on the shared key directory, then restore it |
+| Capacity | write 30 MB objects into the RAM-backed cluster up to 84%, then 95% |
+| 4xx ratio | a loop of unsigned and signed GETs |
+| Scrape target down | stop the Collector for four minutes |
+| Certificate expiry | two HAProxy listeners with certificates valid 2 and 10 days |
 
 ## Not covered
 
-- **Replica staleness or lag** (placeholder above).
-- **Certificate expiry** from RustFS or HAProxy: no metric exists. Only the optional
-  blackbox probe.
-- **401 and 403 separated from 404**: both sources only expose the 4xx class.
-- **HAProxy latency SLO burn**: no histogram in the HAProxy exporter.
-- **Finer RustFS latency**: the 1.0.7 histogram has no bucket between 0 and 5 seconds.
-- **Per-bucket or per-S3-operation errors**: 1.0.7 HTTP metrics only have `method` and
-  `status_class`. `rustfs_api_requests_total{name="s3:GetObject"}` has no result label.
-- **A real multi-node cluster**: the demo uses two independent single-drive servers.
-  Erasure set, offline drive and quorum alerts are tested with series shaped like the
-  1.0.7 output and were not triggered live. Node IDs, drive labels and the cluster-scope
-  metrics are the real ones from a single-node scrape.
-- **KMS backend operation metrics**: covered by the upstream
-  `rustfs-kms-alerts.yml`. This work adds only the probe alert.
-- **Flapping under real saturation**: unit tested, not reproduced live.
-- **Alertmanager routing and receivers**: not included.
-- **TLS between HAProxy and RustFS**: the demo and the fixtures are plain HTTP.
+- **Replica lag or staleness** (placeholder above).
+- **Certificate expiry from RustFS or HAProxy:** no metric exists. Only the blackbox probe.
+- **401 and 403 separated from 404:** both sources only expose the 4xx class.
+- **HAProxy latency SLO burn:** no histogram in the HAProxy exporter.
+- **Latency of operations other than GetObject:** no histogram.
+- **Per-bucket error rates:** the S3 counter has `op` and `outcome`, not the bucket.
+- **Real multi-site or multi-host behavior:** all nodes of the test cluster share one host
+  and one kernel. Network partitions and slow disks were simulated only by stopping,
+  pausing and CPU limiting containers.
+- **KMS backend operation metrics:** covered by the upstream `rustfs-kms-alerts.yml`. This
+  work adds only the probe alert. Only the local backend was exercised, not Vault or AWS.
+- **Alertmanager routing and receivers:** not included.
+- **TLS between HAProxy and RustFS:** the stacks and fixtures are plain HTTP behind HAProxy.
 
-## Verified live in the demo stack
+## Live results
 
-Run with Prometheus 3.17.0, Grafana 13.0.2, HAProxy 3.0.30, RustFS 1.0.7 and
-OpenTelemetry Collector 0.140.1. See the end of this section for the result table.
+See the table in [docs/MONITORING.md](../../docs/MONITORING.md) for each alert and the
+detailed timings below. Test host: a shared server, four RustFS 1.0.7 nodes in containers,
+Prometheus 3.17.0 (evaluating every 5 seconds, real `for:` values), HAProxy 3.0.30,
+Collector 0.140.1, blackbox exporter 0.28.0, all on 2026-12-12. Times are UTC, taken from a
+poller that logs alert state changes every 3 seconds, so each time has about 3 seconds of
+error. "Resolved" is the first poll where the alert was gone.
 
-Times are local wall clock from one run (Prometheus evaluating every 5 seconds, real
-`for:` values). Traffic ran continuously through both HAProxy frontends.
+Drills, in order (every action was logged):
 
-| Time | Action | Observed |
-|---|---|---|
-| 14:16:31 | stop `rustfs-b` | `HAProxyBackendNoHealthyServer` (readonly backend, its only server) firing at 14:17:51 |
-| 14:21:10 | (same) | `HAProxyServerDown` for `node1` in the distributed backend, `RustFSNodeMetricsStale` at 14:21:16 |
-| 14:22:19 | (503s from HAProxy) | `HAProxy5xxRatioCritical` on the topology B frontend, then `HAProxyBackendConnectionErrors` |
-| 14:24:14 | stop `rustfs-a` | `RustFSWriterDown` and `HAProxyBackendNoHealthyServer` (distributed) at 14:25:27 |
-| 14:26:27 | start both | server, backend and writer alerts resolved within 45 seconds; `RustFSProcessRestarted` fired for both nodes |
-| 14:32:13 | traffic stopped earlier, windows drained | 5xx and connection error alerts resolved |
+| Time (UTC) | Action |
+|---|---|
+| 14:26:53 | stop node4 |
+| 14:33:00 | stop node3 (2 nodes down, write quorum lost expected) |
+| 14:38:01 | stop node1 (only node2 left: read quorum lost, writer down) |
+| 14:44:00 | start node1 node3 |
+| 14:47:29 | start node1 node3 node4 together (node1/node3 could not start alone: peer name node4 did not resolve) |
+| 14:48:55 | pause node4 (heal window start; steady writes continue) |
+| 14:51:22 | start 60 slow readers (20 MB at 3 MB/s, over 5 s each) + stop steady load |
+| 14:55:31 | haproxy drill config: check timeout 6s (throttled node must keep passing checks); reload |
+| 14:57:04 | throttle node1-3 to 0.02 CPU (was 2.0) + 80 parallel GET clients |
+| 14:57:19 | break KMS: chmod 000 on the shared key dir (probe must fail) |
+| 15:00:01 | restore KMS key dir permissions |
+| 15:00:56 | cap4: write two more 30 MB objects (to about 95 percent) |
+| 15:16:00 | stop GET load; restore node1-3 CPU to 2.0 |
+| 15:16:18 | resume throttle 0.02 CPU on node1-3 and 80 GET clients (slow burn needs for: 15m) |
+| 15:16:29 | stop GET load again; restore node1-3 CPU to 2.0 (burn fast and slow had already fired) |
+| 15:16:48 | unpause node4 (end of heal window) |
+| 15:18:41 | haproxy cfg: monitor-uri for TLS probes, check timeout back to 1s; prometheus reload (HUP) |
+| 15:19:32 | restart node2 (round 1 of 3) |
+| 15:20:53 | restart node2 (round 2 of 3) |
+| 15:22:21 | restart node2 (round 3 of 3) |
+| 15:25:28 | recreate haproxy with final repo config (hardened, monitor-uri, 1s checks) |
+| 15:26:22 | start unauthenticated GET mix (75 percent 4xx at about 8 req/s) for HAProxy4xxRatioHigh |
+| 15:26:22 | stop otel-collector for 4 minutes (ScrapeTargetDown) |
+| 15:30:31 | start otel-collector again |
+| 15:54:24 | stop 4xx mix |
+| 15:54:24 | cap4: delete 12 objects (resolve capacity alerts) |
 
-Findings from the run that shaped the rules:
+The per-alert result table, with first firing and clearing times, is in
+[docs/MONITORING.md](../../docs/MONITORING.md). No alert that exists in the rules was left
+unfired.
 
-- A stopped container does not become DOWN in HAProxy. With a `resolvers` section it
-  goes to MAINT ("DNS NX status"). The first version of `HAProxyServerDown` matched
-  `state="DOWN"` and stayed silent. It now matches "not UP".
-- HAProxy's own 503 responses (no server available) are counted in
-  `haproxy_frontend_http_responses_total{code="5xx"}`, so the ratio alert sees them.
-- `timestamp(last_over_time(x[1h]))` returns the evaluation time, not the sample time.
-  `RustFSNodeMetricsStale` uses `max_over_time(timestamp(x)[1h:1m])` instead.
-- The Collector keeps serving a stopped node's samples for `metric_expiration` (5m),
-  with their original timestamps, so a node that dies is visible as stale, not absent.
+### What the live run changed in the rules
 
-Not exercised live: `RustFSReplicaNotReady` (needs a replica that answers 503 on
-`/health/ready`), `HAProxyServerFlapping`, `HAProxyBackendQueueing`, `HAProxyBackendResponseSlow`,
-the latency burn alerts, capacity, drive, erasure set, heal, KMS and certificate alerts.
-Those have unit tests only. The dashboard was provisioned into Grafana 13.0.2 and every
-query was run through Grafana's query API with no errors. It was not inspected visually.
+- `le="5"` matched nothing on Prometheus 3 (`5.0`): rules now match both.
+- The generic HTTP metrics include node to node RPC. The 5xx ratio moved to the S3 counter
+  and the latency burn to the GetObject histogram (thresholds changed from "5 seconds" to
+  "1 second").
+- `HAProxyServerDown` now tests "not UP" (stopped containers become MAINT).
+- `RustFSErasureSetWriteQuorumLost`: `for` raised from 1m to 3m (the gauge is 0 for about two
+  minutes while a cluster starts).
+- `HAProxyServerFlapping` ignores the first 15 minutes after an HAProxy start.
+- The certificate probe in the cluster stack targets a path HAProxy answers itself.
+- `RustFSNodeMetricsStale` and `RustFSRestartLoop` identify a node by `rustfs_node`, which
+  is the container IP here: IP changes show up as a silent node, or hide restarts.
+
+### Earlier demo run (two independent servers)
+
+The first version of the rules was exercised on two independent single-drive servers (which
+is not a cluster) on a laptop. It fired the backend, server, writer, 5xx, connection error,
+stale and restart alerts, and found that a stopped container shows as MAINT, that
+`timestamp(last_over_time())` returns the evaluation time, and that HAProxy's own 503s count
+as 5xx.

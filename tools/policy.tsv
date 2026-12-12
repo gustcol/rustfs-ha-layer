@@ -48,3 +48,6 @@ allow	deploy/two-site/README.md	172.30.200.
 allow	deploy/two-site/scripts/leastpriv.py	172.30.200.
 allow	deploy/two-site/scripts/server/prepare-site.sh	172.30.200.
 allow	deploy/two-site/scripts/lib.sh	172.30.200.
+# The private address ranges as a class (RFC 1918), used to limit the stats page to internal clients.
+allow	deploy/observability/compose/haproxy.cfg	{ src 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 }
+allow	deploy/observability/compose-cluster/haproxy.cfg	{ src 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 }

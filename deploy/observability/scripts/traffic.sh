@@ -11,8 +11,17 @@ set +a
 mode="${1:-ok}"
 count="${2:-30}"
 base="http://127.0.0.1:${HAPROXY_A_PORT:-18080}"
-sign=(--aws-sigv4 "aws:amz:us-east-1:s3" --user "${RUSTFS_ACCESS_KEY}:${RUSTFS_SECRET_KEY}"
-      -H "x-amz-content-sha256: UNSIGNED-PAYLOAD")
+# Credentials go into a private curl config file, not into curl arguments, so
+# they never show up in the process list.
+umask 077
+cfg="$(mktemp)"
+trap 'rm -f "$cfg"' EXIT
+{
+  printf 'user = "%s:%s"\n' "${RUSTFS_ACCESS_KEY}" "${RUSTFS_SECRET_KEY}"
+  printf 'aws-sigv4 = "aws:amz:us-east-1:s3"\n'
+  printf 'header = "x-amz-content-sha256: UNSIGNED-PAYLOAD"\n'
+} > "$cfg"
+sign=(--config "$cfg")
 
 case "$mode" in
   ok)

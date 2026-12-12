@@ -8,10 +8,15 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 out="$here/../tests/fixtures"
 label="${1:-}"
+# STACK=cluster reads the four-node stack (compose-cluster) instead of the demo.
+stack="${STACK:-compose}"
 set -a
 # shellcheck source=/dev/null
-. "$here/../compose/.env"
+. "$here/../$stack/.env"
 set +a
+if [ "$stack" = "compose-cluster" ]; then
+  : "${COLLECTOR_PORT:=38889}" "${HAPROXY_METRICS_PORT:=38405}" "${BLACKBOX_PORT:=39115}"
+fi
 mkdir -p "$out"
 
 rfs_raw="$(curl -fsS "http://127.0.0.1:${COLLECTOR_PORT:-18889}/metrics")"
@@ -33,4 +38,9 @@ printf '%s\n' "$rfs_raw" | grep -E '^# TYPE' | awk '{print $3, $4}' | sort > "$o
 printf '%s\n' "$hap_raw" | grep -E '^# TYPE' | awk '{print $3, $4}' | sort > "$out/haproxy-3.0-metric-names.txt"
 sanitize "$rfs_raw" | grep -E "$keep" | sed -E 's/ [0-9]{13}$//' > "$out/rustfs-1.0.7-scrape${suffix}.prom"
 sanitize "$hap_raw" | grep -E '^(# (HELP|TYPE) )?haproxy_(backend|server|frontend)_(status|active_servers|backup_servers|check_status|check_code|check_up_down_total|check_failures_total|check_duration_seconds|http_responses_total|current_queue|max_queue|connection_errors_total|response_errors_total|response_time_average_seconds|total_time_average_seconds|queue_time_average_seconds|current_sessions|limit_sessions|sessions_total|retry_warnings_total|redispatch_warnings_total|request_errors_total|downtime_seconds_total)|^haproxy_process_(start_time|uptime)_seconds|^haproxy_process_build_info' > "$out/haproxy-3.0-scrape${suffix}.prom"
+if [ -n "${BLACKBOX_PORT:-}" ] && [ "$stack" = "compose-cluster" ]; then
+  bb="$(curl -fsS -G "http://127.0.0.1:${BLACKBOX_PORT}/probe" --data-urlencode "module=https_2xx_selfsigned" --data-urlencode "target=https://haproxy:8443/certcheck")"
+  printf '%s\n' "$bb" | grep -E '^# TYPE' | awk '{print $3, $4}' | sort > "$out/blackbox-0.28-metric-names.txt"
+  printf '%s\n' "$bb" | grep -E '^(# (HELP|TYPE) )?probe_(success|ssl_earliest_cert_expiry|http_status_code|http_ssl)' > "$out/blackbox-0.28-probe${suffix}.prom"
+fi
 wc -l "$out"/*"${suffix}".prom

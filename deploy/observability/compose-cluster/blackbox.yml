@@ -1,0 +1,9 @@
+modules:
+  https_2xx_selfsigned:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      valid_status_codes: [200]
+      tls_config:
+        insecure_skip_verify: true   # the test certificates are self-signed

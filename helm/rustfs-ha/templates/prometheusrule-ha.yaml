@@ -44,35 +44,35 @@ spec:
         - record: rustfs_ha:haproxy_backend_servers_up
           expr: |
             sum by (proxy) (haproxy_server_status{proxy=~"{{ default "rustfs_(distributed|writer|readonly)" $hp.backendRegex }}", state="UP"})
-        - record: rustfs_ha:rustfs_http_requests:rate5m
-          expr: sum by (rustfs_cluster_id) (rate(rustfs_http_server_requests_total[5m]))
-        - record: rustfs_ha:rustfs_http_5xx_ratio:rate5m
+        - record: rustfs_ha:rustfs_s3_requests:rate5m
+          expr: sum by (rustfs_cluster_id) (rate(rustfs_s3_http_requests_total[5m]))
+        - record: rustfs_ha:rustfs_s3_5xx_ratio:rate5m
           expr: |
-            sum by (rustfs_cluster_id) (rate(rustfs_http_server_failures_total{status_class="5xx"}[5m]))
-            / (rustfs_ha:rustfs_http_requests:rate5m > 0)
-        - record: rustfs_ha:rustfs_http_slow_ratio:rate5m
+            sum by (rustfs_cluster_id) (rate(rustfs_s3_http_requests_total{outcome="5xx"}[5m]))
+            / (rustfs_ha:rustfs_s3_requests:rate5m > 0)
+        - record: rustfs_ha:rustfs_get_slow_ratio:rate5m
           expr: |
             1 - (
-              sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_bucket{le="5"}[5m]))
-              / (sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_count[5m])) > 0)
+              sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_bucket{le=~"1|1.0"}[5m]))
+              / (sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_count[5m])) > 0)
             )
-        - record: rustfs_ha:rustfs_http_slow_ratio:rate30m
+        - record: rustfs_ha:rustfs_get_slow_ratio:rate30m
           expr: |
             1 - (
-              sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_bucket{le="5"}[30m]))
-              / (sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_count[30m])) > 0)
+              sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_bucket{le=~"1|1.0"}[30m]))
+              / (sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_count[30m])) > 0)
             )
-        - record: rustfs_ha:rustfs_http_slow_ratio:rate1h
+        - record: rustfs_ha:rustfs_get_slow_ratio:rate1h
           expr: |
             1 - (
-              sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_bucket{le="5"}[1h]))
-              / (sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_count[1h])) > 0)
+              sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_bucket{le=~"1|1.0"}[1h]))
+              / (sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_count[1h])) > 0)
             )
-        - record: rustfs_ha:rustfs_http_slow_ratio:rate6h
+        - record: rustfs_ha:rustfs_get_slow_ratio:rate6h
           expr: |
             1 - (
-              sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_bucket{le="5"}[6h]))
-              / (sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_count[6h])) > 0)
+              sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_bucket{le=~"1|1.0"}[6h]))
+              / (sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_count[6h])) > 0)
             )
         - record: rustfs_ha:capacity_used_ratio
           expr: |
@@ -261,6 +261,7 @@ spec:
         - alert: HAProxyServerFlapping
           expr: |
             increase(haproxy_server_check_up_down_total{proxy=~"{{ default "rustfs_(distributed|writer|readonly)" $hp.backendRegex }}"}[15m]) >= 3
+            unless on (job, instance) (time() - haproxy_process_start_time_seconds < 900)
           for: 0m
           labels:
             severity: warning
@@ -308,7 +309,7 @@ spec:
               out of rotation through /health/ready.
             runbook: "{{ $runbook }}#rustfsnodenotready"
         - alert: RustFS5xxRatioHigh
-          expr: rustfs_ha:rustfs_http_5xx_ratio:rate5m > 0.02
+          expr: rustfs_ha:rustfs_s3_5xx_ratio:rate5m > 0.02
           for: 10m
           labels:
             severity: warning
@@ -317,15 +318,15 @@ spec:
           annotations:
             summary: "{{ "{{" }} $value | humanizePercentage {{ "}}" }} of RustFS requests in {{ "{{" }} $labels.rustfs_cluster_id {{ "}}" }} fail with 5xx"
             description: >-
-              RustFS itself returns 5xx for more than 2% of requests (health
-              checks included in the denominator). Check drive and quorum
+              RustFS returns 5xx for more than 2% of S3 requests (counted from
+              rustfs_s3_http_requests_total, node to node traffic excluded). Check drive and quorum
               alerts, KMS availability for encrypted objects, node logs for
               internal errors, and whether one node is the source.
             runbook: "{{ $runbook }}#rustfs5xxratiohigh"
         - alert: RustFSLatencyBudgetBurnFast
           expr: |
-            rustfs_ha:rustfs_http_slow_ratio:rate1h > (14.4 * 0.01)
-            and rustfs_ha:rustfs_http_slow_ratio:rate5m > (14.4 * 0.01)
+            rustfs_ha:rustfs_get_slow_ratio:rate1h > (14.4 * 0.01)
+            and rustfs_ha:rustfs_get_slow_ratio:rate5m > (14.4 * 0.01)
           for: 2m
           labels:
             severity: critical
@@ -334,16 +335,15 @@ spec:
           annotations:
             summary: "RustFS latency budget burning fast in {{ "{{" }} $labels.rustfs_cluster_id {{ "}}" }}"
             description: >-
-              More than 14.4% of requests take longer than 5 seconds, over both 5
-              minutes and 1 hour. With a 99% target this spends the monthly
-              budget in about two days. Large object transfers count here, so
-              confirm it is not a batch job, then check disk latency, node load
-              and network.
+              More than 14.4% of GetObject requests take longer than 1 second to
+              start answering, over both 5 minutes and 1 hour. With a 99% target this spends the monthly
+              budget in about two days. Check disk latency, node CPU limits and
+              load, network between nodes, and heal or scanner work.
             runbook: "{{ $runbook }}#rustfslatencybudgetburn"
         - alert: RustFSLatencyBudgetBurnSlow
           expr: |
-            rustfs_ha:rustfs_http_slow_ratio:rate6h > (6 * 0.01)
-            and rustfs_ha:rustfs_http_slow_ratio:rate30m > (6 * 0.01)
+            rustfs_ha:rustfs_get_slow_ratio:rate6h > (6 * 0.01)
+            and rustfs_ha:rustfs_get_slow_ratio:rate30m > (6 * 0.01)
           for: 15m
           labels:
             severity: warning
@@ -352,8 +352,8 @@ spec:
           annotations:
             summary: "RustFS latency budget burning in {{ "{{" }} $labels.rustfs_cluster_id {{ "}}" }}"
             description: >-
-              More than 6% of requests take longer than 5 seconds over both 30
-              minutes and 6 hours. This is a slow leak of the latency budget. Look
+              More than 6% of GetObject requests take longer than 1 second over
+              both 30 minutes and 6 hours. This is a slow leak of the latency budget. Look
               for a gradual cause: growing load, a degrading disk, or a
               backlog of heal or scanner work.
             runbook: "{{ $runbook }}#rustfslatencybudgetburn"
@@ -419,7 +419,7 @@ spec:
             runbook: "{{ $runbook }}#rustfsdrivesoffline"
         - alert: RustFSErasureSetWriteQuorumLost
           expr: rustfs_cluster_erasure_set_health{collection_scope="cluster"} == 0
-          for: 1m
+          for: 3m
           labels:
             severity: critical
             component: rustfs
@@ -428,7 +428,8 @@ spec:
             summary: "Erasure set {{ "{{" }} $labels.pool_id {{ "}}" }}/{{ "{{" }} $labels.set_id {{ "}}" }} lost write quorum (seen by {{ "{{" }} $labels.rustfs_node {{ "}}" }})"
             description: >-
               Fewer drives are online than the write quorum needs, so writes to
-              this set fail. Reads may still work while read quorum holds
+              this set fail. Also true for about two minutes while a cluster is
+              starting. Reads may still work while read quorum holds
               (rustfs_cluster_erasure_set_read_health). Bring the missing drives
               or nodes back first, and do not restart healthy nodes meanwhile.
             runbook: "{{ $runbook }}#rustfserasuresetwritequorumlost"

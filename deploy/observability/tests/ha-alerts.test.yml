@@ -313,6 +313,14 @@ tests:
       # one transition only
       - series: 'haproxy_server_check_up_down_total{proxy="rustfs_distributed", server="node1", job="haproxy", instance="haproxy:8405"}'
         values: '0x6 1x10'
+      # HAProxy has been up for a long time (start time far in the past)
+      - series: 'haproxy_process_start_time_seconds{job="haproxy", instance="haproxy:8405"}'
+        values: '-3600x20'
+      # a second HAProxy that started 2 minutes before the test: its flaps are startup noise
+      - series: 'haproxy_server_check_up_down_total{proxy="rustfs_distributed", server="node0", job="haproxy", instance="haproxy-new:8405"}'
+        values: '0 0 0 1 1 1 2 2 2 3 3 3 3 3 3 3 3'
+      - series: 'haproxy_process_start_time_seconds{job="haproxy", instance="haproxy-new:8405"}'
+        values: '0x20'
     alert_rule_test:
       - eval_time: 3m
         alertname: HAProxyServerFlapping
@@ -373,21 +381,27 @@ tests:
   - name: RustFS5xxRatioHigh
     interval: 1m
     input_series:
-      # node 1: 6% 5xx of 100 req/min; node 2 healthy
-      - series: 'rustfs_http_server_requests_total{method="GET", job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-1"}'
-        values: '0+100x40'
-      - series: 'rustfs_http_server_failures_total{status_class="5xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-1"}'
+      # cluster "demo": 6% of S3 requests end in 5xx (summed over two nodes)
+      - series: 'rustfs_s3_http_requests_total{method="GET", op="s3:GetObject", outcome="2xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-1"}'
+        values: '0+94x40'
+      - series: 'rustfs_s3_http_requests_total{method="GET", op="s3:GetObject", outcome="5xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-1"}'
         values: '0+6x40'
-      # second cluster: 1%
-      - series: 'rustfs_http_server_requests_total{method="GET", job="rustfs", instance="collector:8889", rustfs_cluster_id="other", rustfs_node="node-9"}'
-        values: '0+100x40'
-      - series: 'rustfs_http_server_failures_total{status_class="5xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="other", rustfs_node="node-9"}'
+      - series: 'rustfs_s3_http_requests_total{method="PUT", op="s3:PutObject", outcome="2xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-2"}'
+        values: '0+94x40'
+      - series: 'rustfs_s3_http_requests_total{method="PUT", op="s3:PutObject", outcome="5xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="demo", rustfs_node="node-2"}'
+        values: '0+6x40'
+      # cluster "other": 1% 5xx
+      - series: 'rustfs_s3_http_requests_total{method="GET", op="s3:GetObject", outcome="2xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="other", rustfs_node="node-9"}'
+        values: '0+99x40'
+      - series: 'rustfs_s3_http_requests_total{method="GET", op="s3:GetObject", outcome="5xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="other", rustfs_node="node-9"}'
         values: '0+1x40'
-      # 4xx failures must not count
-      - series: 'rustfs_http_server_requests_total{method="GET", job="rustfs", instance="collector:8889", rustfs_cluster_id="quiet", rustfs_node="node-5"}'
+      # cluster "rpc": lots of failing node to node HTTP traffic (generic metrics) but clean S3 traffic
+      - series: 'rustfs_http_server_requests_total{method="POST", job="rustfs", instance="collector:8889", rustfs_cluster_id="rpc", rustfs_node="node-5"}'
+        values: '0+500x40'
+      - series: 'rustfs_http_server_failures_total{status_class="5xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="rpc", rustfs_node="node-5"}'
         values: '0+100x40'
-      - series: 'rustfs_http_server_failures_total{status_class="4xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="quiet", rustfs_node="node-5"}'
-        values: '0+50x40'
+      - series: 'rustfs_s3_http_requests_total{method="GET", op="s3:GetObject", outcome="2xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="rpc", rustfs_node="node-5"}'
+        values: '0+100x40'
     alert_rule_test:
       - eval_time: 5m
         alertname: RustFS5xxRatioHigh
@@ -399,28 +413,29 @@ tests:
               {alertname: RustFS5xxRatioHigh, rustfs_cluster_id: demo, severity: warning, component: rustfs, topology: both}
             exp_annotations:
               summary: "6% of RustFS requests in demo fail with 5xx"
-              description: "RustFS itself returns 5xx for more than 2% of requests (health checks included in the denominator). Check drive and quorum alerts, KMS availability for encrypted objects, node logs for internal errors, and whether one node is the source."
+              description: "RustFS returns 5xx for more than 2% of S3 requests (counted from rustfs_s3_http_requests_total, node to node traffic excluded). Check drive and quorum alerts, KMS availability for encrypted objects, node logs for internal errors, and whether one node is the source."
               runbook: "deploy/observability/README.md#rustfs5xxratiohigh"
 
   # ---------------------------------------------------------------------------
   - name: RustFSLatencyBudgetBurn
     interval: 1m
     input_series:
-      # cluster "slow": 40% of requests above 5s for the whole window
-      - series: 'rustfs_http_server_request_duration_seconds_count{status_class="2xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="slow", rustfs_node="node-1"}'
+      # cluster "slow": 40% of GetObject requests above 1s for the whole window. le is "1.0"
+      # as Prometheus 3 stores it; the "fine" cluster keeps "1" as Prometheus 2 does.
+      - series: 'rustfs_io_get_object_request_duration_seconds_count{status="ok", job="rustfs", instance="collector:8889", rustfs_cluster_id="slow", rustfs_node="node-1"}'
         values: '0+100x400'
-      - series: 'rustfs_http_server_request_duration_seconds_bucket{le="5", status_class="2xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="slow", rustfs_node="node-1"}'
+      - series: 'rustfs_io_get_object_request_duration_seconds_bucket{le="1.0", status="ok", job="rustfs", instance="collector:8889", rustfs_cluster_id="slow", rustfs_node="node-1"}'
         values: '0+60x400'
       # cluster "fine": 1% slow, exactly on budget
-      - series: 'rustfs_http_server_request_duration_seconds_count{status_class="2xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="fine", rustfs_node="node-2"}'
+      - series: 'rustfs_io_get_object_request_duration_seconds_count{status="ok", job="rustfs", instance="collector:8889", rustfs_cluster_id="fine", rustfs_node="node-2"}'
         values: '0+100x400'
-      - series: 'rustfs_http_server_request_duration_seconds_bucket{le="5", status_class="2xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="fine", rustfs_node="node-2"}'
+      - series: 'rustfs_io_get_object_request_duration_seconds_bucket{le="1", status="ok", job="rustfs", instance="collector:8889", rustfs_cluster_id="fine", rustfs_node="node-2"}'
         values: '0+99x400'
       # cluster "blip": 50% slow only in the last 10 minutes: the 5m window is over the
       # threshold but the 1h window (about 8%) is not, so the fast alert must stay quiet
-      - series: 'rustfs_http_server_request_duration_seconds_count{status_class="2xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="blip", rustfs_node="node-3"}'
+      - series: 'rustfs_io_get_object_request_duration_seconds_count{status="ok", job="rustfs", instance="collector:8889", rustfs_cluster_id="blip", rustfs_node="node-3"}'
         values: '0+100x400'
-      - series: 'rustfs_http_server_request_duration_seconds_bucket{le="5", status_class="2xx", job="rustfs", instance="collector:8889", rustfs_cluster_id="blip", rustfs_node="node-3"}'
+      - series: 'rustfs_io_get_object_request_duration_seconds_bucket{le="1.0", status="ok", job="rustfs", instance="collector:8889", rustfs_cluster_id="blip", rustfs_node="node-3"}'
         values: '0+100x384 38450+50x15'
     alert_rule_test:
       - eval_time: 30m
@@ -430,7 +445,7 @@ tests:
               {alertname: RustFSLatencyBudgetBurnFast, rustfs_cluster_id: slow, severity: critical, component: rustfs, topology: both}
             exp_annotations:
               summary: "RustFS latency budget burning fast in slow"
-              description: "More than 14.4% of requests take longer than 5 seconds, over both 5 minutes and 1 hour. With a 99% target this spends the monthly budget in about two days. Large object transfers count here, so confirm it is not a batch job, then check disk latency, node load and network."
+              description: "More than 14.4% of GetObject requests take longer than 1 second to start answering, over both 5 minutes and 1 hour. With a 99% target this spends the monthly budget in about two days. Check disk latency, node CPU limits and load, network between nodes, and heal or scanner work."
               runbook: "deploy/observability/README.md#rustfslatencybudgetburn"
       - eval_time: 395m
         alertname: RustFSLatencyBudgetBurnSlow
@@ -439,7 +454,7 @@ tests:
               {alertname: RustFSLatencyBudgetBurnSlow, rustfs_cluster_id: slow, severity: warning, component: rustfs, topology: both}
             exp_annotations:
               summary: "RustFS latency budget burning in slow"
-              description: "More than 6% of requests take longer than 5 seconds over both 30 minutes and 6 hours. This is a slow leak of the latency budget. Look for a gradual cause: growing load, a degrading disk, or a backlog of heal or scanner work."
+              description: "More than 6% of GetObject requests take longer than 1 second over both 30 minutes and 6 hours. This is a slow leak of the latency budget. Look for a gradual cause: growing load, a degrading disk, or a backlog of heal or scanner work."
               runbook: "deploy/observability/README.md#rustfslatencybudgetburn"
       # At 6h35m only "slow" fires the fast alert: "fine" is on budget, and "blip" is
       # over the threshold in the 5m window only, so the 1h window keeps it quiet.
@@ -450,7 +465,7 @@ tests:
               {alertname: RustFSLatencyBudgetBurnFast, rustfs_cluster_id: slow, severity: critical, component: rustfs, topology: both}
             exp_annotations:
               summary: "RustFS latency budget burning fast in slow"
-              description: "More than 14.4% of requests take longer than 5 seconds, over both 5 minutes and 1 hour. With a 99% target this spends the monthly budget in about two days. Large object transfers count here, so confirm it is not a batch job, then check disk latency, node load and network."
+              description: "More than 14.4% of GetObject requests take longer than 1 second to start answering, over both 5 minutes and 1 hour. With a 99% target this spends the monthly budget in about two days. Check disk latency, node CPU limits and load, network between nodes, and heal or scanner work."
               runbook: "deploy/observability/README.md#rustfslatencybudgetburn"
 
   # ---------------------------------------------------------------------------
@@ -572,7 +587,7 @@ tests:
               {alertname: RustFSErasureSetWriteQuorumLost, collection_scope: cluster, observer: node-1, pool_id: "0", set_id: "0", job: rustfs, instance: "collector:8889", rustfs_cluster_id: demo, rustfs_node: node-1, severity: critical, component: rustfs, topology: A}
             exp_annotations:
               summary: "Erasure set 0/0 lost write quorum (seen by node-1)"
-              description: "Fewer drives are online than the write quorum needs, so writes to this set fail. Reads may still work while read quorum holds (rustfs_cluster_erasure_set_read_health). Bring the missing drives or nodes back first, and do not restart healthy nodes meanwhile."
+              description: "Fewer drives are online than the write quorum needs, so writes to this set fail. Also true for about two minutes while a cluster is starting. Reads may still work while read quorum holds (rustfs_cluster_erasure_set_read_health). Bring the missing drives or nodes back first, and do not restart healthy nodes meanwhile."
               runbook: "deploy/observability/README.md#rustfserasuresetwritequorumlost"
 
   # ---------------------------------------------------------------------------
@@ -598,9 +613,9 @@ tests:
       # node-2 is the non-firing case: only node-1 appears above
 
   # ---------------------------------------------------------------------------
-  # rustfs_kms_* is not in the demo fixtures (no KMS backend configured); the
-  # metric name and type come from crates/kms/src/probe.rs and
-  # docs/operations/kms-observability-runbook.md.
+  # rustfs_kms_probe_consecutive_failures was captured from the four-node cluster with the
+  # local KMS backend (tests/fixtures/rustfs-1.0.7-scrape-cluster.prom) and driven to
+  # failure live by making the key directory unreadable.
   - name: RustFSKmsProbeFailing
     interval: 1m
     input_series:
@@ -714,9 +729,8 @@ tests:
               runbook: "deploy/observability/README.md#scrapetargetdown"
 
   # ---------------------------------------------------------------------------
-  # probe_ssl_earliest_cert_expiry comes from the Prometheus blackbox exporter,
-  # not from RustFS or HAProxy. The series shape below follows its documentation;
-  # it was not captured live in this work.
+  # probe_ssl_earliest_cert_expiry comes from the Prometheus blackbox exporter (Unix time of
+  # the earliest NotAfter). Captured live: tests/fixtures/blackbox-0.28-probe-cluster.prom.
   - name: CertificateExpiresSoon
     interval: 1m
     input_series:

@@ -364,7 +364,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "max(rustfs_ha:rustfs_http_5xx_ratio:rate5m{rustfs_cluster_id=~\"$cluster\"}) or vector(0)",
+          "expr": "max(rustfs_ha:rustfs_s3_5xx_ratio:rate5m{rustfs_cluster_id=~\"$cluster\"}) or vector(0)",
           "legendFormat": "",
           "editorMode": "code",
           "range": false,
@@ -1408,8 +1408,8 @@
     {
       "id": 22,
       "type": "timeseries",
-      "title": "Requests per second by method",
-      "description": "",
+      "title": "S3 requests per second by operation",
+      "description": "Client requests only. The generic rustfs_http_server_* metrics also count node to node RPC.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -1427,8 +1427,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum by (method) (rate(rustfs_http_server_requests_total{rustfs_cluster_id=~\"$cluster\"}[$__rate_interval]))",
-          "legendFormat": "{{method}}",
+          "expr": "sum by (op) (rate(rustfs_s3_http_requests_total{rustfs_cluster_id=~\"$cluster\"}[$__rate_interval]))",
+          "legendFormat": "{{op}}",
           "editorMode": "code",
           "range": true,
           "instant": false
@@ -1467,7 +1467,7 @@
     {
       "id": 23,
       "type": "timeseries",
-      "title": "Failures per second by status class",
+      "title": "S3 requests per second that did not return 2xx",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -1486,8 +1486,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum by (status_class) (rate(rustfs_http_server_failures_total{rustfs_cluster_id=~\"$cluster\"}[$__rate_interval]))",
-          "legendFormat": "{{status_class}}",
+          "expr": "sum by (outcome) (rate(rustfs_s3_http_requests_total{rustfs_cluster_id=~\"$cluster\",outcome!=\"2xx\"}[$__rate_interval]))",
+          "legendFormat": "{{outcome}}",
           "editorMode": "code",
           "range": true,
           "instant": false
@@ -1526,8 +1526,8 @@
     {
       "id": 24,
       "type": "timeseries",
-      "title": "Share of requests slower than 5 seconds",
-      "description": "Budget is 1%. Lines mark the slow (6%) and fast (14.4%) burn thresholds. The 1.0.7 histogram has no bucket between 0 and 5 seconds, so this is the only latency cut available.",
+      "title": "Share of GetObject requests slower than 1 second",
+      "description": "Budget is 1%. Lines mark the slow (6%) and fast (14.4%) burn thresholds. Time until the response starts, not the time a slow client needs to read the body.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -1545,7 +1545,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "rustfs_ha:rustfs_http_slow_ratio:rate5m{rustfs_cluster_id=~\"$cluster\"}",
+          "expr": "rustfs_ha:rustfs_get_slow_ratio:rate5m{rustfs_cluster_id=~\"$cluster\"}",
           "legendFormat": "5m {{rustfs_cluster_id}}",
           "editorMode": "code",
           "range": true,
@@ -1557,7 +1557,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "rustfs_ha:rustfs_http_slow_ratio:rate1h{rustfs_cluster_id=~\"$cluster\"}",
+          "expr": "rustfs_ha:rustfs_get_slow_ratio:rate1h{rustfs_cluster_id=~\"$cluster\"}",
           "legendFormat": "1h {{rustfs_cluster_id}}",
           "editorMode": "code",
           "range": true,
@@ -1569,7 +1569,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "rustfs_ha:rustfs_http_slow_ratio:rate6h{rustfs_cluster_id=~\"$cluster\"}",
+          "expr": "rustfs_ha:rustfs_get_slow_ratio:rate6h{rustfs_cluster_id=~\"$cluster\"}",
           "legendFormat": "6h {{rustfs_cluster_id}}",
           "editorMode": "code",
           "range": true,
@@ -1630,7 +1630,7 @@
     {
       "id": 25,
       "type": "timeseries",
-      "title": "Active requests per node",
+      "title": "GetObject latency",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -1649,8 +1649,20 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "rustfs_http_server_active_requests{rustfs_cluster_id=~\"$cluster\"}",
-          "legendFormat": "{{rustfs_node}}",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(rustfs_io_get_object_request_duration_seconds_bucket{rustfs_cluster_id=~\"$cluster\"}[$__rate_interval])))",
+          "legendFormat": "p50",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(rustfs_io_get_object_request_duration_seconds_bucket{rustfs_cluster_id=~\"$cluster\"}[$__rate_interval])))",
+          "legendFormat": "p99",
           "editorMode": "code",
           "range": true,
           "instant": false
@@ -1658,7 +1670,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "s",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,
@@ -1666,10 +1678,27 @@
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line"
             }
           },
           "color": {
             "mode": "palette-classic"
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
           }
         },
         "overrides": []

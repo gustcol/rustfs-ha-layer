@@ -1,0 +1,556 @@
+haproxy_process_uptime_seconds 1767
+haproxy_process_build_info{version="3.0.30-47d806b"} 1
+haproxy_process_start_time_seconds 1797085042
+# HELP haproxy_frontend_current_sessions Number of current sessions on the frontend, backend or server
+# TYPE haproxy_frontend_current_sessions gauge
+haproxy_frontend_current_sessions{proxy="rustfs_frontend_a"} 0
+haproxy_frontend_current_sessions{proxy="rustfs_frontend_b"} 0
+haproxy_frontend_current_sessions{proxy="tls_short"} 0
+haproxy_frontend_current_sessions{proxy="tls_medium"} 0
+haproxy_frontend_current_sessions{proxy="prometheus"} 2
+# HELP haproxy_frontend_limit_sessions Frontend/listener/server's maxconn, backend's fullconn
+# TYPE haproxy_frontend_limit_sessions gauge
+haproxy_frontend_limit_sessions{proxy="rustfs_frontend_a"} 5000
+haproxy_frontend_limit_sessions{proxy="rustfs_frontend_b"} 5000
+haproxy_frontend_limit_sessions{proxy="tls_short"} 5000
+haproxy_frontend_limit_sessions{proxy="tls_medium"} 5000
+haproxy_frontend_limit_sessions{proxy="prometheus"} 5000
+# HELP haproxy_frontend_sessions_total Total number of sessions since process started
+# TYPE haproxy_frontend_sessions_total counter
+haproxy_frontend_sessions_total{proxy="rustfs_frontend_a"} 8341
+haproxy_frontend_sessions_total{proxy="rustfs_frontend_b"} 8331
+haproxy_frontend_sessions_total{proxy="tls_short"} 356
+haproxy_frontend_sessions_total{proxy="tls_medium"} 356
+haproxy_frontend_sessions_total{proxy="prometheus"} 2
+# HELP haproxy_frontend_request_errors_total Total number of invalid requests since process started
+# TYPE haproxy_frontend_request_errors_total counter
+haproxy_frontend_request_errors_total{proxy="rustfs_frontend_a"} 0
+haproxy_frontend_request_errors_total{proxy="rustfs_frontend_b"} 0
+haproxy_frontend_request_errors_total{proxy="tls_short"} 0
+haproxy_frontend_request_errors_total{proxy="tls_medium"} 0
+haproxy_frontend_request_errors_total{proxy="prometheus"} 0
+# HELP haproxy_frontend_status Current status of the service, per state label value.
+# TYPE haproxy_frontend_status gauge
+haproxy_frontend_status{proxy="rustfs_frontend_a",state="DOWN"} 0
+haproxy_frontend_status{proxy="rustfs_frontend_a",state="UP"} 1
+haproxy_frontend_status{proxy="rustfs_frontend_b",state="DOWN"} 0
+haproxy_frontend_status{proxy="rustfs_frontend_b",state="UP"} 1
+haproxy_frontend_status{proxy="tls_short",state="DOWN"} 0
+haproxy_frontend_status{proxy="tls_short",state="UP"} 1
+haproxy_frontend_status{proxy="tls_medium",state="DOWN"} 0
+haproxy_frontend_status{proxy="tls_medium",state="UP"} 1
+haproxy_frontend_status{proxy="prometheus",state="DOWN"} 0
+haproxy_frontend_status{proxy="prometheus",state="UP"} 1
+# HELP haproxy_frontend_http_responses_total Total number of HTTP responses with status 100-199 returned by this object since the worker process started
+# TYPE haproxy_frontend_http_responses_total counter
+haproxy_frontend_http_responses_total{proxy="rustfs_frontend_a",code="1xx"} 0
+haproxy_frontend_http_responses_total{proxy="rustfs_frontend_b",code="1xx"} 0
+haproxy_frontend_http_responses_total{proxy="tls_short",code="1xx"} 0
+haproxy_frontend_http_responses_total{proxy="tls_medium",code="1xx"} 0
+haproxy_frontend_http_responses_total{proxy="prometheus",code="1xx"} 0
+haproxy_frontend_http_responses_total{proxy="rustfs_frontend_a",code="2xx"} 3066
+haproxy_frontend_http_responses_total{proxy="rustfs_frontend_b",code="2xx"} 3057
+haproxy_frontend_http_responses_total{proxy="tls_short",code="2xx"} 217
+haproxy_frontend_http_responses_total{proxy="tls_medium",code="2xx"} 217
+haproxy_frontend_http_responses_total{proxy="prometheus",code="2xx"} 354
+haproxy_frontend_http_responses_total{proxy="rustfs_frontend_a",code="3xx"} 0
+haproxy_frontend_http_responses_total{proxy="rustfs_frontend_b",code="3xx"} 0
+haproxy_frontend_http_responses_total{proxy="tls_short",code="3xx"} 0
+haproxy_frontend_http_responses_total{proxy="tls_medium",code="3xx"} 0
+haproxy_frontend_http_responses_total{proxy="prometheus",code="3xx"} 0
+haproxy_frontend_http_responses_total{proxy="rustfs_frontend_a",code="4xx"} 0
+haproxy_frontend_http_responses_total{proxy="rustfs_frontend_b",code="4xx"} 0
+haproxy_frontend_http_responses_total{proxy="tls_short",code="4xx"} 0
+haproxy_frontend_http_responses_total{proxy="tls_medium",code="4xx"} 0
+haproxy_frontend_http_responses_total{proxy="prometheus",code="4xx"} 0
+haproxy_frontend_http_responses_total{proxy="rustfs_frontend_a",code="5xx"} 5275
+haproxy_frontend_http_responses_total{proxy="rustfs_frontend_b",code="5xx"} 5274
+haproxy_frontend_http_responses_total{proxy="tls_short",code="5xx"} 138
+haproxy_frontend_http_responses_total{proxy="tls_medium",code="5xx"} 138
+haproxy_frontend_http_responses_total{proxy="prometheus",code="5xx"} 0
+haproxy_frontend_http_responses_total{proxy="rustfs_frontend_a",code="other"} 0
+haproxy_frontend_http_responses_total{proxy="rustfs_frontend_b",code="other"} 0
+haproxy_frontend_http_responses_total{proxy="tls_short",code="other"} 1
+haproxy_frontend_http_responses_total{proxy="tls_medium",code="other"} 1
+haproxy_frontend_http_responses_total{proxy="prometheus",code="other"} 0
+# HELP haproxy_backend_current_queue Number of current queued connections
+# TYPE haproxy_backend_current_queue gauge
+haproxy_backend_current_queue{proxy="rustfs_distributed"} 0
+haproxy_backend_current_queue{proxy="rustfs_writer"} 0
+haproxy_backend_current_queue{proxy="rustfs_readonly"} 0
+# HELP haproxy_backend_max_queue Highest value of queued connections encountered since process started
+# TYPE haproxy_backend_max_queue gauge
+haproxy_backend_max_queue{proxy="rustfs_distributed"} 0
+haproxy_backend_max_queue{proxy="rustfs_writer"} 0
+haproxy_backend_max_queue{proxy="rustfs_readonly"} 0
+# HELP haproxy_backend_current_sessions Number of current sessions on the frontend, backend or server
+# TYPE haproxy_backend_current_sessions gauge
+haproxy_backend_current_sessions{proxy="rustfs_distributed"} 0
+haproxy_backend_current_sessions{proxy="rustfs_writer"} 0
+haproxy_backend_current_sessions{proxy="rustfs_readonly"} 0
+# HELP haproxy_backend_limit_sessions Frontend/listener/server's maxconn, backend's fullconn
+# TYPE haproxy_backend_limit_sessions gauge
+haproxy_backend_limit_sessions{proxy="rustfs_distributed"} 1500
+haproxy_backend_limit_sessions{proxy="rustfs_writer"} 500
+haproxy_backend_limit_sessions{proxy="rustfs_readonly"} 500
+# HELP haproxy_backend_sessions_total Total number of sessions since process started
+# TYPE haproxy_backend_sessions_total counter
+haproxy_backend_sessions_total{proxy="rustfs_distributed"} 9053
+haproxy_backend_sessions_total{proxy="rustfs_writer"} 4165
+haproxy_backend_sessions_total{proxy="rustfs_readonly"} 4166
+# HELP haproxy_backend_connection_errors_total Total number of failed connections to server since the worker process started
+# TYPE haproxy_backend_connection_errors_total counter
+haproxy_backend_connection_errors_total{proxy="rustfs_distributed"} 4415
+haproxy_backend_connection_errors_total{proxy="rustfs_writer"} 2070
+haproxy_backend_connection_errors_total{proxy="rustfs_readonly"} 2071
+# HELP haproxy_backend_response_errors_total Total number of invalid responses since the worker process started
+# TYPE haproxy_backend_response_errors_total counter
+haproxy_backend_response_errors_total{proxy="rustfs_distributed"} 0
+haproxy_backend_response_errors_total{proxy="rustfs_writer"} 0
+haproxy_backend_response_errors_total{proxy="rustfs_readonly"} 0
+# HELP haproxy_backend_retry_warnings_total Total number of server connection retries since the worker process started
+# TYPE haproxy_backend_retry_warnings_total counter
+haproxy_backend_retry_warnings_total{proxy="rustfs_distributed"} 7
+haproxy_backend_retry_warnings_total{proxy="rustfs_writer"} 0
+haproxy_backend_retry_warnings_total{proxy="rustfs_readonly"} 0
+# HELP haproxy_backend_redispatch_warnings_total Total number of server redispatches due to connection failures since the worker process started
+# TYPE haproxy_backend_redispatch_warnings_total counter
+haproxy_backend_redispatch_warnings_total{proxy="rustfs_distributed"} 12
+haproxy_backend_redispatch_warnings_total{proxy="rustfs_writer"} 1
+haproxy_backend_redispatch_warnings_total{proxy="rustfs_readonly"} 2
+# HELP haproxy_backend_status Current status of the service, per state label value.
+# TYPE haproxy_backend_status gauge
+haproxy_backend_status{proxy="rustfs_distributed",state="DOWN"} 1
+haproxy_backend_status{proxy="rustfs_distributed",state="UP"} 0
+haproxy_backend_status{proxy="rustfs_writer",state="DOWN"} 1
+haproxy_backend_status{proxy="rustfs_writer",state="UP"} 0
+haproxy_backend_status{proxy="rustfs_readonly",state="DOWN"} 1
+haproxy_backend_status{proxy="rustfs_readonly",state="UP"} 0
+# HELP haproxy_backend_active_servers Total number of active UP servers with a non-zero weight
+# TYPE haproxy_backend_active_servers gauge
+haproxy_backend_active_servers{proxy="rustfs_distributed"} 0
+haproxy_backend_active_servers{proxy="rustfs_writer"} 0
+haproxy_backend_active_servers{proxy="rustfs_readonly"} 0
+# HELP haproxy_backend_backup_servers Total number of backup UP servers with a non-zero weight
+# TYPE haproxy_backend_backup_servers gauge
+haproxy_backend_backup_servers{proxy="rustfs_distributed"} 0
+haproxy_backend_backup_servers{proxy="rustfs_writer"} 0
+haproxy_backend_backup_servers{proxy="rustfs_readonly"} 0
+# HELP haproxy_backend_check_up_down_total Total number of failed checks causing UP to DOWN server transitions, per server/backend, since the worker process started
+# TYPE haproxy_backend_check_up_down_total counter
+haproxy_backend_check_up_down_total{proxy="rustfs_distributed"} 6
+haproxy_backend_check_up_down_total{proxy="rustfs_writer"} 4
+haproxy_backend_check_up_down_total{proxy="rustfs_readonly"} 4
+# HELP haproxy_backend_downtime_seconds_total Total time spent in DOWN state, for server or backend
+# TYPE haproxy_backend_downtime_seconds_total counter
+haproxy_backend_downtime_seconds_total{proxy="rustfs_distributed"} 662
+haproxy_backend_downtime_seconds_total{proxy="rustfs_writer"} 668
+haproxy_backend_downtime_seconds_total{proxy="rustfs_readonly"} 673
+# HELP haproxy_backend_http_responses_total Total number of HTTP responses with status 100-199 returned by this object since the worker process started
+# TYPE haproxy_backend_http_responses_total counter
+haproxy_backend_http_responses_total{proxy="rustfs_distributed",code="1xx"} 0
+haproxy_backend_http_responses_total{proxy="rustfs_writer",code="1xx"} 0
+haproxy_backend_http_responses_total{proxy="rustfs_readonly",code="1xx"} 0
+haproxy_backend_http_responses_total{proxy="rustfs_distributed",code="2xx"} 3500
+haproxy_backend_http_responses_total{proxy="rustfs_writer",code="2xx"} 962
+haproxy_backend_http_responses_total{proxy="rustfs_readonly",code="2xx"} 2095
+haproxy_backend_http_responses_total{proxy="rustfs_distributed",code="3xx"} 0
+haproxy_backend_http_responses_total{proxy="rustfs_writer",code="3xx"} 0
+haproxy_backend_http_responses_total{proxy="rustfs_readonly",code="3xx"} 0
+haproxy_backend_http_responses_total{proxy="rustfs_distributed",code="4xx"} 0
+haproxy_backend_http_responses_total{proxy="rustfs_writer",code="4xx"} 0
+haproxy_backend_http_responses_total{proxy="rustfs_readonly",code="4xx"} 0
+haproxy_backend_http_responses_total{proxy="rustfs_distributed",code="5xx"} 5551
+haproxy_backend_http_responses_total{proxy="rustfs_writer",code="5xx"} 3203
+haproxy_backend_http_responses_total{proxy="rustfs_readonly",code="5xx"} 2071
+haproxy_backend_http_responses_total{proxy="rustfs_distributed",code="other"} 2
+haproxy_backend_http_responses_total{proxy="rustfs_writer",code="other"} 0
+haproxy_backend_http_responses_total{proxy="rustfs_readonly",code="other"} 0
+# HELP haproxy_backend_queue_time_average_seconds Avg. queue time for last 1024 successful connections.
+# TYPE haproxy_backend_queue_time_average_seconds gauge
+haproxy_backend_queue_time_average_seconds{proxy="rustfs_distributed"} 0.000000
+haproxy_backend_queue_time_average_seconds{proxy="rustfs_writer"} 0.000000
+haproxy_backend_queue_time_average_seconds{proxy="rustfs_readonly"} 0.001000
+# HELP haproxy_backend_response_time_average_seconds Avg. response time for last 1024 successful connections.
+# TYPE haproxy_backend_response_time_average_seconds gauge
+haproxy_backend_response_time_average_seconds{proxy="rustfs_distributed"} 0.013000
+haproxy_backend_response_time_average_seconds{proxy="rustfs_writer"} 0.029000
+haproxy_backend_response_time_average_seconds{proxy="rustfs_readonly"} 0.002000
+# HELP haproxy_backend_total_time_average_seconds Avg. total time for last 1024 successful connections.
+# TYPE haproxy_backend_total_time_average_seconds gauge
+haproxy_backend_total_time_average_seconds{proxy="rustfs_distributed"} 0.014000
+haproxy_backend_total_time_average_seconds{proxy="rustfs_writer"} 0.029000
+haproxy_backend_total_time_average_seconds{proxy="rustfs_readonly"} 0.002000
+# HELP haproxy_backend_max_queue_time_seconds Maximum observed time spent in the queue
+# TYPE haproxy_backend_max_queue_time_seconds gauge
+haproxy_backend_max_queue_time_seconds{proxy="rustfs_distributed"} 2.001000
+haproxy_backend_max_queue_time_seconds{proxy="rustfs_writer"} 0.000000
+haproxy_backend_max_queue_time_seconds{proxy="rustfs_readonly"} 2.003000
+# HELP haproxy_server_current_queue Number of current queued connections
+# TYPE haproxy_server_current_queue gauge
+haproxy_server_current_queue{proxy="rustfs_distributed",server="node1"} 0
+haproxy_server_current_queue{proxy="rustfs_distributed",server="node2"} 0
+haproxy_server_current_queue{proxy="rustfs_distributed",server="node3"} 0
+haproxy_server_current_queue{proxy="rustfs_distributed",server="node4"} 0
+haproxy_server_current_queue{proxy="rustfs_writer",server="writer"} 0
+haproxy_server_current_queue{proxy="rustfs_readonly",server="replica1"} 0
+haproxy_server_current_queue{proxy="rustfs_readonly",server="replica2"} 0
+haproxy_server_current_queue{proxy="rustfs_readonly",server="replica3"} 0
+# HELP haproxy_server_max_queue Highest value of queued connections encountered since process started
+# TYPE haproxy_server_max_queue gauge
+haproxy_server_max_queue{proxy="rustfs_distributed",server="node1"} 0
+haproxy_server_max_queue{proxy="rustfs_distributed",server="node2"} 0
+haproxy_server_max_queue{proxy="rustfs_distributed",server="node3"} 0
+haproxy_server_max_queue{proxy="rustfs_distributed",server="node4"} 0
+haproxy_server_max_queue{proxy="rustfs_writer",server="writer"} 0
+haproxy_server_max_queue{proxy="rustfs_readonly",server="replica1"} 0
+haproxy_server_max_queue{proxy="rustfs_readonly",server="replica2"} 0
+haproxy_server_max_queue{proxy="rustfs_readonly",server="replica3"} 0
+# HELP haproxy_server_current_sessions Number of current sessions on the frontend, backend or server
+# TYPE haproxy_server_current_sessions gauge
+haproxy_server_current_sessions{proxy="rustfs_distributed",server="node1"} 0
+haproxy_server_current_sessions{proxy="rustfs_distributed",server="node2"} 0
+haproxy_server_current_sessions{proxy="rustfs_distributed",server="node3"} 0
+haproxy_server_current_sessions{proxy="rustfs_distributed",server="node4"} 0
+haproxy_server_current_sessions{proxy="rustfs_writer",server="writer"} 0
+haproxy_server_current_sessions{proxy="rustfs_readonly",server="replica1"} 0
+haproxy_server_current_sessions{proxy="rustfs_readonly",server="replica2"} 0
+haproxy_server_current_sessions{proxy="rustfs_readonly",server="replica3"} 0
+# HELP haproxy_server_limit_sessions Frontend/listener/server's maxconn, backend's fullconn
+# TYPE haproxy_server_limit_sessions gauge
+haproxy_server_limit_sessions{proxy="rustfs_distributed",server="node1"} 16
+haproxy_server_limit_sessions{proxy="rustfs_distributed",server="node2"} 16
+haproxy_server_limit_sessions{proxy="rustfs_distributed",server="node3"} 16
+haproxy_server_limit_sessions{proxy="rustfs_distributed",server="node4"} 16
+haproxy_server_limit_sessions{proxy="rustfs_writer",server="writer"} 16
+haproxy_server_limit_sessions{proxy="rustfs_readonly",server="replica1"} 16
+haproxy_server_limit_sessions{proxy="rustfs_readonly",server="replica2"} 16
+haproxy_server_limit_sessions{proxy="rustfs_readonly",server="replica3"} 16
+# HELP haproxy_server_sessions_total Total number of sessions since process started
+# TYPE haproxy_server_sessions_total counter
+haproxy_server_sessions_total{proxy="rustfs_distributed",server="node1"} 1849
+haproxy_server_sessions_total{proxy="rustfs_distributed",server="node2"} 1837
+haproxy_server_sessions_total{proxy="rustfs_distributed",server="node3"} 649
+haproxy_server_sessions_total{proxy="rustfs_distributed",server="node4"} 325
+haproxy_server_sessions_total{proxy="rustfs_writer",server="writer"} 2096
+haproxy_server_sessions_total{proxy="rustfs_readonly",server="replica1"} 1521
+haproxy_server_sessions_total{proxy="rustfs_readonly",server="replica2"} 390
+haproxy_server_sessions_total{proxy="rustfs_readonly",server="replica3"} 186
+# HELP haproxy_server_connection_errors_total Total number of failed connections to server since the worker process started
+# TYPE haproxy_server_connection_errors_total counter
+haproxy_server_connection_errors_total{proxy="rustfs_distributed",server="node1"} 0
+haproxy_server_connection_errors_total{proxy="rustfs_distributed",server="node2"} 0
+haproxy_server_connection_errors_total{proxy="rustfs_distributed",server="node3"} 3
+haproxy_server_connection_errors_total{proxy="rustfs_distributed",server="node4"} 0
+haproxy_server_connection_errors_total{proxy="rustfs_writer",server="writer"} 0
+haproxy_server_connection_errors_total{proxy="rustfs_readonly",server="replica1"} 0
+haproxy_server_connection_errors_total{proxy="rustfs_readonly",server="replica2"} 0
+haproxy_server_connection_errors_total{proxy="rustfs_readonly",server="replica3"} 0
+# HELP haproxy_server_response_errors_total Total number of invalid responses since the worker process started
+# TYPE haproxy_server_response_errors_total counter
+haproxy_server_response_errors_total{proxy="rustfs_distributed",server="node1"} 0
+haproxy_server_response_errors_total{proxy="rustfs_distributed",server="node2"} 0
+haproxy_server_response_errors_total{proxy="rustfs_distributed",server="node3"} 0
+haproxy_server_response_errors_total{proxy="rustfs_distributed",server="node4"} 0
+haproxy_server_response_errors_total{proxy="rustfs_writer",server="writer"} 0
+haproxy_server_response_errors_total{proxy="rustfs_readonly",server="replica1"} 0
+haproxy_server_response_errors_total{proxy="rustfs_readonly",server="replica2"} 0
+haproxy_server_response_errors_total{proxy="rustfs_readonly",server="replica3"} 0
+# HELP haproxy_server_retry_warnings_total Total number of server connection retries since the worker process started
+# TYPE haproxy_server_retry_warnings_total counter
+haproxy_server_retry_warnings_total{proxy="rustfs_distributed",server="node1"} 6
+haproxy_server_retry_warnings_total{proxy="rustfs_distributed",server="node2"} 0
+haproxy_server_retry_warnings_total{proxy="rustfs_distributed",server="node3"} 1
+haproxy_server_retry_warnings_total{proxy="rustfs_distributed",server="node4"} 0
+haproxy_server_retry_warnings_total{proxy="rustfs_writer",server="writer"} 0
+haproxy_server_retry_warnings_total{proxy="rustfs_readonly",server="replica1"} 0
+haproxy_server_retry_warnings_total{proxy="rustfs_readonly",server="replica2"} 0
+haproxy_server_retry_warnings_total{proxy="rustfs_readonly",server="replica3"} 0
+# HELP haproxy_server_redispatch_warnings_total Total number of server redispatches due to connection failures since the worker process started
+# TYPE haproxy_server_redispatch_warnings_total counter
+haproxy_server_redispatch_warnings_total{proxy="rustfs_distributed",server="node1"} 5
+haproxy_server_redispatch_warnings_total{proxy="rustfs_distributed",server="node2"} 0
+haproxy_server_redispatch_warnings_total{proxy="rustfs_distributed",server="node3"} 4
+haproxy_server_redispatch_warnings_total{proxy="rustfs_distributed",server="node4"} 3
+haproxy_server_redispatch_warnings_total{proxy="rustfs_writer",server="writer"} 1
+haproxy_server_redispatch_warnings_total{proxy="rustfs_readonly",server="replica1"} 0
+haproxy_server_redispatch_warnings_total{proxy="rustfs_readonly",server="replica2"} 1
+haproxy_server_redispatch_warnings_total{proxy="rustfs_readonly",server="replica3"} 1
+# HELP haproxy_server_status Current status of the service, per state label value.
+# TYPE haproxy_server_status gauge
+haproxy_server_status{proxy="rustfs_distributed",server="node1",state="DOWN"} 1
+haproxy_server_status{proxy="rustfs_distributed",server="node1",state="UP"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node1",state="MAINT"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node1",state="DRAIN"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node1",state="NOLB"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node2",state="DOWN"} 1
+haproxy_server_status{proxy="rustfs_distributed",server="node2",state="UP"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node2",state="MAINT"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node2",state="DRAIN"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node2",state="NOLB"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node3",state="DOWN"} 1
+haproxy_server_status{proxy="rustfs_distributed",server="node3",state="UP"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node3",state="MAINT"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node3",state="DRAIN"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node3",state="NOLB"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node4",state="DOWN"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node4",state="UP"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node4",state="MAINT"} 1
+haproxy_server_status{proxy="rustfs_distributed",server="node4",state="DRAIN"} 0
+haproxy_server_status{proxy="rustfs_distributed",server="node4",state="NOLB"} 0
+haproxy_server_status{proxy="rustfs_writer",server="writer",state="DOWN"} 1
+haproxy_server_status{proxy="rustfs_writer",server="writer",state="UP"} 0
+haproxy_server_status{proxy="rustfs_writer",server="writer",state="MAINT"} 0
+haproxy_server_status{proxy="rustfs_writer",server="writer",state="DRAIN"} 0
+haproxy_server_status{proxy="rustfs_writer",server="writer",state="NOLB"} 0
+haproxy_server_status{proxy="rustfs_readonly",server="replica1",state="DOWN"} 1
+haproxy_server_status{proxy="rustfs_readonly",server="replica1",state="UP"} 0
+haproxy_server_status{proxy="rustfs_readonly",server="replica1",state="MAINT"} 0
+haproxy_server_status{proxy="rustfs_readonly",server="replica1",state="DRAIN"} 0
+haproxy_server_status{proxy="rustfs_readonly",server="replica1",state="NOLB"} 0
+haproxy_server_status{proxy="rustfs_readonly",server="replica2",state="DOWN"} 1
+haproxy_server_status{proxy="rustfs_readonly",server="replica2",state="UP"} 0
+haproxy_server_status{proxy="rustfs_readonly",server="replica2",state="MAINT"} 0
+haproxy_server_status{proxy="rustfs_readonly",server="replica2",state="DRAIN"} 0
+haproxy_server_status{proxy="rustfs_readonly",server="replica2",state="NOLB"} 0
+haproxy_server_status{proxy="rustfs_readonly",server="replica3",state="DOWN"} 0
+haproxy_server_status{proxy="rustfs_readonly",server="replica3",state="UP"} 0
+haproxy_server_status{proxy="rustfs_readonly",server="replica3",state="MAINT"} 1
+haproxy_server_status{proxy="rustfs_readonly",server="replica3",state="DRAIN"} 0
+haproxy_server_status{proxy="rustfs_readonly",server="replica3",state="NOLB"} 0
+# HELP haproxy_server_check_failures_total Total number of failed individual health checks per server/backend, since the worker process started
+# TYPE haproxy_server_check_failures_total counter
+haproxy_server_check_failures_total{proxy="rustfs_distributed",server="node1"} 7
+haproxy_server_check_failures_total{proxy="rustfs_distributed",server="node2"} 3
+haproxy_server_check_failures_total{proxy="rustfs_distributed",server="node3"} 6
+haproxy_server_check_failures_total{proxy="rustfs_distributed",server="node4"} 4
+haproxy_server_check_failures_total{proxy="rustfs_writer",server="writer"} 6
+haproxy_server_check_failures_total{proxy="rustfs_readonly",server="replica1"} 4
+haproxy_server_check_failures_total{proxy="rustfs_readonly",server="replica2"} 5
+haproxy_server_check_failures_total{proxy="rustfs_readonly",server="replica3"} 4
+# HELP haproxy_server_check_up_down_total Total number of failed checks causing UP to DOWN server transitions, per server/backend, since the worker process started
+# TYPE haproxy_server_check_up_down_total counter
+haproxy_server_check_up_down_total{proxy="rustfs_distributed",server="node1"} 5
+haproxy_server_check_up_down_total{proxy="rustfs_distributed",server="node2"} 3
+haproxy_server_check_up_down_total{proxy="rustfs_distributed",server="node3"} 5
+haproxy_server_check_up_down_total{proxy="rustfs_distributed",server="node4"} 3
+haproxy_server_check_up_down_total{proxy="rustfs_writer",server="writer"} 4
+haproxy_server_check_up_down_total{proxy="rustfs_readonly",server="replica1"} 3
+haproxy_server_check_up_down_total{proxy="rustfs_readonly",server="replica2"} 4
+haproxy_server_check_up_down_total{proxy="rustfs_readonly",server="replica3"} 3
+# HELP haproxy_server_downtime_seconds_total Total time spent in DOWN state, for server or backend
+# TYPE haproxy_server_downtime_seconds_total counter
+haproxy_server_downtime_seconds_total{proxy="rustfs_distributed",server="node1"} 672
+haproxy_server_downtime_seconds_total{proxy="rustfs_distributed",server="node2"} 677
+haproxy_server_downtime_seconds_total{proxy="rustfs_distributed",server="node3"} 974
+haproxy_server_downtime_seconds_total{proxy="rustfs_distributed",server="node4"} 1334
+haproxy_server_downtime_seconds_total{proxy="rustfs_writer",server="writer"} 668
+haproxy_server_downtime_seconds_total{proxy="rustfs_readonly",server="replica1"} 677
+haproxy_server_downtime_seconds_total{proxy="rustfs_readonly",server="replica2"} 971
+haproxy_server_downtime_seconds_total{proxy="rustfs_readonly",server="replica3"} 1336
+# HELP haproxy_server_check_status Status of last health check, per state label value.
+# TYPE haproxy_server_check_status gauge
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="HANA"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="SOCKERR"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="L4OK"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="L4TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="L4CON"} 1
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="L6OK"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="L6TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="L6RSP"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="L7TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="L7RSP"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="L7OK"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="L7OKC"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="L7STS"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="PROCERR"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="PROCTOUT"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node1",state="PROCOK"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="HANA"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="SOCKERR"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="L4OK"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="L4TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="L4CON"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="L6OK"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="L6TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="L6RSP"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="L7TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="L7RSP"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="L7OK"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="L7OKC"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="L7STS"} 1
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="PROCERR"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="PROCTOUT"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node2",state="PROCOK"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="HANA"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="SOCKERR"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="L4OK"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="L4TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="L4CON"} 1
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="L6OK"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="L6TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="L6RSP"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="L7TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="L7RSP"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="L7OK"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="L7OKC"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="L7STS"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="PROCERR"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="PROCTOUT"} 0
+haproxy_server_check_status{proxy="rustfs_distributed",server="node3",state="PROCOK"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="HANA"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="SOCKERR"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="L4OK"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="L4TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="L4CON"} 1
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="L6OK"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="L6TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="L6RSP"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="L7TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="L7RSP"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="L7OK"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="L7OKC"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="L7STS"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="PROCERR"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="PROCTOUT"} 0
+haproxy_server_check_status{proxy="rustfs_writer",server="writer",state="PROCOK"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="HANA"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="SOCKERR"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="L4OK"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="L4TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="L4CON"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="L6OK"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="L6TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="L6RSP"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="L7TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="L7RSP"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="L7OK"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="L7OKC"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="L7STS"} 1
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="PROCERR"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="PROCTOUT"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica1",state="PROCOK"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="HANA"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="SOCKERR"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="L4OK"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="L4TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="L4CON"} 1
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="L6OK"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="L6TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="L6RSP"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="L7TOUT"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="L7RSP"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="L7OK"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="L7OKC"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="L7STS"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="PROCERR"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="PROCTOUT"} 0
+haproxy_server_check_status{proxy="rustfs_readonly",server="replica2",state="PROCOK"} 0
+# HELP haproxy_server_check_code layer5-7 code, if available of the last health check.
+# TYPE haproxy_server_check_code gauge
+haproxy_server_check_code{proxy="rustfs_distributed",server="node1"} 0
+haproxy_server_check_code{proxy="rustfs_distributed",server="node2"} 503
+haproxy_server_check_code{proxy="rustfs_distributed",server="node3"} 0
+haproxy_server_check_code{proxy="rustfs_writer",server="writer"} 0
+haproxy_server_check_code{proxy="rustfs_readonly",server="replica1"} 503
+haproxy_server_check_code{proxy="rustfs_readonly",server="replica2"} 0
+# HELP haproxy_server_check_duration_seconds Total duration of the latest server health check, in seconds.
+# TYPE haproxy_server_check_duration_seconds gauge
+haproxy_server_check_duration_seconds{proxy="rustfs_distributed",server="node1"} 0.000000
+haproxy_server_check_duration_seconds{proxy="rustfs_distributed",server="node2"} 0.004000
+haproxy_server_check_duration_seconds{proxy="rustfs_distributed",server="node3"} 0.000000
+haproxy_server_check_duration_seconds{proxy="rustfs_distributed",server="node4"} 2.001000
+haproxy_server_check_duration_seconds{proxy="rustfs_writer",server="writer"} 0.000000
+haproxy_server_check_duration_seconds{proxy="rustfs_readonly",server="replica1"} 0.011000
+haproxy_server_check_duration_seconds{proxy="rustfs_readonly",server="replica2"} 0.000000
+haproxy_server_check_duration_seconds{proxy="rustfs_readonly",server="replica3"} 2.001000
+# HELP haproxy_server_http_responses_total Total number of HTTP responses with status 100-199 returned by this object since the worker process started
+# TYPE haproxy_server_http_responses_total counter
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node1",code="1xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node2",code="1xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node3",code="1xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node4",code="1xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_writer",server="writer",code="1xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica1",code="1xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica2",code="1xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica3",code="1xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node1",code="2xx"} 1011
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node2",code="2xx"} 1526
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node3",code="2xx"} 641
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node4",code="2xx"} 322
+haproxy_server_http_responses_total{proxy="rustfs_writer",server="writer",code="2xx"} 962
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica1",code="2xx"} 1521
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica2",code="2xx"} 389
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica3",code="2xx"} 185
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node1",code="3xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node2",code="3xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node3",code="3xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node4",code="3xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_writer",server="writer",code="3xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica1",code="3xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica2",code="3xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica3",code="3xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node1",code="4xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node2",code="4xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node3",code="4xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node4",code="4xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_writer",server="writer",code="4xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica1",code="4xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica2",code="4xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica3",code="4xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node1",code="5xx"} 825
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node2",code="5xx"} 311
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node3",code="5xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node4",code="5xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_writer",server="writer",code="5xx"} 1133
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica1",code="5xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica2",code="5xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica3",code="5xx"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node1",code="other"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node2",code="other"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node3",code="other"} 0
+haproxy_server_http_responses_total{proxy="rustfs_distributed",server="node4",code="other"} 0
+haproxy_server_http_responses_total{proxy="rustfs_writer",server="writer",code="other"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica1",code="other"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica2",code="other"} 0
+haproxy_server_http_responses_total{proxy="rustfs_readonly",server="replica3",code="other"} 0
+# HELP haproxy_server_queue_time_average_seconds Avg. queue time for last 1024 successful connections.
+# TYPE haproxy_server_queue_time_average_seconds gauge
+haproxy_server_queue_time_average_seconds{proxy="rustfs_distributed",server="node1"} 0.000000
+haproxy_server_queue_time_average_seconds{proxy="rustfs_distributed",server="node2"} 0.000000
+haproxy_server_queue_time_average_seconds{proxy="rustfs_distributed",server="node3"} 0.000000
+haproxy_server_queue_time_average_seconds{proxy="rustfs_distributed",server="node4"} 0.000000
+haproxy_server_queue_time_average_seconds{proxy="rustfs_writer",server="writer"} 0.000000
+haproxy_server_queue_time_average_seconds{proxy="rustfs_readonly",server="replica1"} 0.001000
+haproxy_server_queue_time_average_seconds{proxy="rustfs_readonly",server="replica2"} 0.000000
+haproxy_server_queue_time_average_seconds{proxy="rustfs_readonly",server="replica3"} 0.000000
+# HELP haproxy_server_response_time_average_seconds Avg. response time for last 1024 successful connections.
+# TYPE haproxy_server_response_time_average_seconds gauge
+haproxy_server_response_time_average_seconds{proxy="rustfs_distributed",server="node1"} 0.010000
+haproxy_server_response_time_average_seconds{proxy="rustfs_distributed",server="node2"} 0.020000
+haproxy_server_response_time_average_seconds{proxy="rustfs_distributed",server="node3"} 0.131000
+haproxy_server_response_time_average_seconds{proxy="rustfs_distributed",server="node4"} 0.071000
+haproxy_server_response_time_average_seconds{proxy="rustfs_writer",server="writer"} 0.029000
+haproxy_server_response_time_average_seconds{proxy="rustfs_readonly",server="replica1"} 0.002000
+haproxy_server_response_time_average_seconds{proxy="rustfs_readonly",server="replica2"} 0.002000
+haproxy_server_response_time_average_seconds{proxy="rustfs_readonly",server="replica3"} 0.001000
+# HELP haproxy_server_total_time_average_seconds Avg. total time for last 1024 successful connections.
+# TYPE haproxy_server_total_time_average_seconds gauge
+haproxy_server_total_time_average_seconds{proxy="rustfs_distributed",server="node1"} 0.010000
+haproxy_server_total_time_average_seconds{proxy="rustfs_distributed",server="node2"} 0.020000
+haproxy_server_total_time_average_seconds{proxy="rustfs_distributed",server="node3"} 0.131000
+haproxy_server_total_time_average_seconds{proxy="rustfs_distributed",server="node4"} 0.071000
+haproxy_server_total_time_average_seconds{proxy="rustfs_writer",server="writer"} 0.029000
+haproxy_server_total_time_average_seconds{proxy="rustfs_readonly",server="replica1"} 0.003000
+haproxy_server_total_time_average_seconds{proxy="rustfs_readonly",server="replica2"} 0.002000
+haproxy_server_total_time_average_seconds{proxy="rustfs_readonly",server="replica3"} 0.001000
+# HELP haproxy_server_max_queue_time_seconds Maximum observed time spent in the queue
+# TYPE haproxy_server_max_queue_time_seconds gauge
+haproxy_server_max_queue_time_seconds{proxy="rustfs_distributed",server="node1"} 2.001000
+haproxy_server_max_queue_time_seconds{proxy="rustfs_distributed",server="node2"} 2.001000
+haproxy_server_max_queue_time_seconds{proxy="rustfs_distributed",server="node3"} 0.000000
+haproxy_server_max_queue_time_seconds{proxy="rustfs_distributed",server="node4"} 0.000000
+haproxy_server_max_queue_time_seconds{proxy="rustfs_writer",server="writer"} 0.000000
+haproxy_server_max_queue_time_seconds{proxy="rustfs_readonly",server="replica1"} 2.003000
+haproxy_server_max_queue_time_seconds{proxy="rustfs_readonly",server="replica2"} 0.000000
+haproxy_server_max_queue_time_seconds{proxy="rustfs_readonly",server="replica3"} 0.000000

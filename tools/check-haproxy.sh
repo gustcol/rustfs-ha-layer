@@ -49,6 +49,16 @@ for entry in "${STACKS[@]}"; do
       ENC_SCHEME=https ENC_TLS_MODE="${mode}" check_stack "${id}/https-${mode}" "${copy}" "${envfn}" ${files}
     done
     ENC_SCHEME=http ENC_TLS_MODE=classical check_stack "${id}/http" "${copy}" "${envfn}" ${files}
+  elif [[ -x "${root}/${dir}/prepare.sh" ]]; then
+    # prepare.sh writes the TLS certificates HAProxy loads. Run it on a copy; its chown of the data
+    # directories needs root, and the checks only need the certificates.
+    copy="${work}/${id}"
+    cp -R "${root}/${dir}" "${copy}"
+    rm -rf "${copy}/certs" "${copy}/data" "${copy}/.env"
+    sed -i.bak 's/^chown /: chown /' "${copy}/prepare.sh" && rm -f "${copy}/prepare.sh.bak"
+    "${copy}/prepare.sh" >/dev/null
+    chmod -R a+rX "${copy}"
+    check_stack "${id}" "${copy}" "${envfn}" ${files}
   else
     check_stack "${id}" "${root}/${dir}" "${envfn}" ${files}
   fi

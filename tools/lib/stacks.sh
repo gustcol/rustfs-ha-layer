@@ -17,6 +17,7 @@ STACKS=(
   "encryption-distributed-apparmor|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml docker-compose.apparmor.distributed.yml docker-compose.apparmor.kms.yml|env_encryption_apparmor"
   "encryption-readonly-apparmor-kmsha|deploy/encryption|docker-compose.readonly.yml docker-compose.openbao-ha.yml docker-compose.apparmor.readonly.yml docker-compose.apparmor.kmsha.yml|env_encryption_apparmor_kmsha"
   "observability|deploy/observability/compose|docker-compose.yml|env_observability"
+  "observability-cluster|deploy/observability/compose-cluster|docker-compose.yml|env_observability_cluster"
   "hardening-distributed|deploy/compose|distributed.yaml ../hardening/docker-compose.hardening.distributed.yaml|env_hardening"
   "hardening-distributed-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.hardening.distributed.yaml ../hardening/docker-compose.hardening.apparmor.distributed.yaml|env_hardening_apparmor"
   "baseline-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.baseline.apparmor.yaml|env_hardening_apparmor"
@@ -40,6 +41,12 @@ env_base() {
 env_observability() {
   env_base
   export GRAFANA_ADMIN_PASSWORD=ci-grafana-value
+}
+
+# The four-node stack reads these from the .env that prepare.sh writes.
+env_observability_cluster() {
+  env_base
+  export KMS_LOCAL_MASTER_KEY=ci-kms-master-value
 }
 
 # Mirrors what deploy/encryption/stack.sh exports before it calls docker compose.

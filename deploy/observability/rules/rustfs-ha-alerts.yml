@@ -53,43 +53,47 @@ groups:
         expr: |
           sum by (proxy) (haproxy_server_status{proxy=~"rustfs_(distributed|writer|readonly)", state="UP"})
 
-      # RustFS side, summed over nodes. 1.0.7 HTTP metrics only carry method on
-      # the request counter and status_class on the failure counter and the
-      # duration histogram.
-      - record: rustfs_ha:rustfs_http_requests:rate5m
-        expr: sum by (rustfs_cluster_id) (rate(rustfs_http_server_requests_total[5m]))
+      # RustFS side, summed over nodes. Use the S3 counter, not the generic
+      # generic HTTP server metrics: those also count node to node RPC (mostly
+      # POST), which is hundreds of requests per second on a four node cluster
+      # and has its own failure classes ("transport"). The S3 counter
+      # rustfs_s3_http_requests_total{method,op,outcome} only sees client requests.
+      - record: rustfs_ha:rustfs_s3_requests:rate5m
+        expr: sum by (rustfs_cluster_id) (rate(rustfs_s3_http_requests_total[5m]))
 
-      - record: rustfs_ha:rustfs_http_5xx_ratio:rate5m
+      - record: rustfs_ha:rustfs_s3_5xx_ratio:rate5m
         expr: |
-          sum by (rustfs_cluster_id) (rate(rustfs_http_server_failures_total{status_class="5xx"}[5m]))
-          / (rustfs_ha:rustfs_http_requests:rate5m > 0)
+          sum by (rustfs_cluster_id) (rate(rustfs_s3_http_requests_total{outcome="5xx"}[5m]))
+          / (rustfs_ha:rustfs_s3_requests:rate5m > 0)
 
-      # Share of requests slower than 5 seconds. The 1.0.7 histogram uses the
-      # default OpenTelemetry boundaries (0, 5, 10, 25, ... in seconds), so 5s
-      # is the lowest useful bucket. See the README for what this means.
-      - record: rustfs_ha:rustfs_http_slow_ratio:rate5m
+      # Share of GetObject requests slower than 1 second. The histogram
+      # rustfs_io_get_object_request_duration_seconds has fine buckets (0.1 ms
+      # to 10 s). Prometheus 3 stores le as "1.0" and Prometheus 2 as "1", so
+      # both are matched. It measures time until the response starts, not the
+      # time a slow client takes to read the body.
+      - record: rustfs_ha:rustfs_get_slow_ratio:rate5m
         expr: |
           1 - (
-            sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_bucket{le="5"}[5m]))
-            / (sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_count[5m])) > 0)
+            sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_bucket{le=~"1|1.0"}[5m]))
+            / (sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_count[5m])) > 0)
           )
-      - record: rustfs_ha:rustfs_http_slow_ratio:rate30m
+      - record: rustfs_ha:rustfs_get_slow_ratio:rate30m
         expr: |
           1 - (
-            sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_bucket{le="5"}[30m]))
-            / (sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_count[30m])) > 0)
+            sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_bucket{le=~"1|1.0"}[30m]))
+            / (sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_count[30m])) > 0)
           )
-      - record: rustfs_ha:rustfs_http_slow_ratio:rate1h
+      - record: rustfs_ha:rustfs_get_slow_ratio:rate1h
         expr: |
           1 - (
-            sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_bucket{le="5"}[1h]))
-            / (sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_count[1h])) > 0)
+            sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_bucket{le=~"1|1.0"}[1h]))
+            / (sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_count[1h])) > 0)
           )
-      - record: rustfs_ha:rustfs_http_slow_ratio:rate6h
+      - record: rustfs_ha:rustfs_get_slow_ratio:rate6h
         expr: |
           1 - (
-            sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_bucket{le="5"}[6h]))
-            / (sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_count[6h])) > 0)
+            sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_bucket{le=~"1|1.0"}[6h]))
+            / (sum by (rustfs_cluster_id) (rate(rustfs_io_get_object_request_duration_seconds_count[6h])) > 0)
           )
 
       # Used share of usable capacity. Every node reports its own view of the
@@ -309,10 +313,13 @@ groups:
             network problems between HAProxy and the nodes.
           runbook: "deploy/observability/README.md#haproxybackendconnectionerrors"
 
-      # haproxy_server_check_up_down_total counts UP to DOWN transitions.
+      # haproxy_server_check_up_down_total counts UP to DOWN transitions. A fresh
+      # HAProxy starts its servers before RustFS is ready, which also counts, so
+      # the first 15 minutes after an HAProxy start are skipped.
       - alert: HAProxyServerFlapping
         expr: |
           increase(haproxy_server_check_up_down_total{proxy=~"rustfs_(distributed|writer|readonly)"}[15m]) >= 3
+          unless on (job, instance) (time() - haproxy_process_start_time_seconds < 900)
         for: 0m
         labels:
           severity: warning
@@ -366,7 +373,7 @@ groups:
           runbook: "deploy/observability/README.md#rustfsnodenotready"
 
       - alert: RustFS5xxRatioHigh
-        expr: rustfs_ha:rustfs_http_5xx_ratio:rate5m > 0.02
+        expr: rustfs_ha:rustfs_s3_5xx_ratio:rate5m > 0.02
         for: 10m
         labels:
           severity: warning
@@ -375,16 +382,16 @@ groups:
         annotations:
           summary: "{{ $value | humanizePercentage }} of RustFS requests in {{ $labels.rustfs_cluster_id }} fail with 5xx"
           description: >-
-            RustFS itself returns 5xx for more than 2% of requests (health
-            checks included in the denominator). Check drive and quorum
+            RustFS returns 5xx for more than 2% of S3 requests (counted from
+            rustfs_s3_http_requests_total, node to node traffic excluded). Check drive and quorum
             alerts, KMS availability for encrypted objects, node logs for
             internal errors, and whether one node is the source.
           runbook: "deploy/observability/README.md#rustfs5xxratiohigh"
 
       - alert: RustFSLatencyBudgetBurnFast
         expr: |
-          rustfs_ha:rustfs_http_slow_ratio:rate1h > (14.4 * 0.01)
-          and rustfs_ha:rustfs_http_slow_ratio:rate5m > (14.4 * 0.01)
+          rustfs_ha:rustfs_get_slow_ratio:rate1h > (14.4 * 0.01)
+          and rustfs_ha:rustfs_get_slow_ratio:rate5m > (14.4 * 0.01)
         for: 2m
         labels:
           severity: critical
@@ -393,17 +400,16 @@ groups:
         annotations:
           summary: "RustFS latency budget burning fast in {{ $labels.rustfs_cluster_id }}"
           description: >-
-            More than 14.4% of requests take longer than 5 seconds, over both 5
-            minutes and 1 hour. With a 99% target this spends the monthly
-            budget in about two days. Large object transfers count here, so
-            confirm it is not a batch job, then check disk latency, node load
-            and network.
+            More than 14.4% of GetObject requests take longer than 1 second to
+            start answering, over both 5 minutes and 1 hour. With a 99% target this spends the monthly
+            budget in about two days. Check disk latency, node CPU limits and
+            load, network between nodes, and heal or scanner work.
           runbook: "deploy/observability/README.md#rustfslatencybudgetburn"
 
       - alert: RustFSLatencyBudgetBurnSlow
         expr: |
-          rustfs_ha:rustfs_http_slow_ratio:rate6h > (6 * 0.01)
-          and rustfs_ha:rustfs_http_slow_ratio:rate30m > (6 * 0.01)
+          rustfs_ha:rustfs_get_slow_ratio:rate6h > (6 * 0.01)
+          and rustfs_ha:rustfs_get_slow_ratio:rate30m > (6 * 0.01)
         for: 15m
         labels:
           severity: warning
@@ -412,8 +418,8 @@ groups:
         annotations:
           summary: "RustFS latency budget burning in {{ $labels.rustfs_cluster_id }}"
           description: >-
-            More than 6% of requests take longer than 5 seconds over both 30
-            minutes and 6 hours. This is a slow leak of the latency budget. Look
+            More than 6% of GetObject requests take longer than 1 second over
+            both 30 minutes and 6 hours. This is a slow leak of the latency budget. Look
             for a gradual cause: growing load, a degrading disk, or a
             backlog of heal or scanner work.
           runbook: "deploy/observability/README.md#rustfslatencybudgetburn"
@@ -484,7 +490,7 @@ groups:
 
       - alert: RustFSErasureSetWriteQuorumLost
         expr: rustfs_cluster_erasure_set_health{collection_scope="cluster"} == 0
-        for: 1m
+        for: 3m
         labels:
           severity: critical
           component: rustfs
@@ -493,7 +499,8 @@ groups:
           summary: "Erasure set {{ $labels.pool_id }}/{{ $labels.set_id }} lost write quorum (seen by {{ $labels.rustfs_node }})"
           description: >-
             Fewer drives are online than the write quorum needs, so writes to
-            this set fail. Reads may still work while read quorum holds
+            this set fail. Also true for about two minutes while a cluster is
+            starting. Reads may still work while read quorum holds
             (rustfs_cluster_erasure_set_read_health). Bring the missing drives
             or nodes back first, and do not restart healthy nodes meanwhile.
           runbook: "deploy/observability/README.md#rustfserasuresetwritequorumlost"

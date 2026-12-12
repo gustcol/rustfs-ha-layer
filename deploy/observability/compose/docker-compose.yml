@@ -1,16 +1,41 @@
-# Demo stack: Prometheus + Grafana + HAProxy + two RustFS instances + an
-# OpenTelemetry Collector. RustFS 1.0.7 has no native Prometheus endpoint; it
-# pushes OTLP and the Collector exposes the Prometheus side.
+# Demo stack: Prometheus + Grafana + HAProxy + two RustFS + an OpenTelemetry
+# Collector. RustFS 1.0.7 has no native Prometheus endpoint; it pushes OTLP and
+# the Collector exposes the Prometheus side.
 #
 #   cp .env.example .env   # fill in generated values
 #   docker compose -p rustfsha-observ up -d
 #
-# All published ports bind to loopback. Override with the *_PORT variables.
+# Hardening applied to every service: images pinned by tag and digest, non-root
+# user, all capabilities dropped, no-new-privileges, read-only root filesystem
+# with tmpfs only where the service writes, CPU and memory limits, and ports
+# published on loopback only. Prometheus has no HTTP reload endpoint; reload
+# rules with: docker compose -p rustfsha-observ kill -s HUP prometheus
 name: rustfsha-observ
 
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+
 services:
+  # One-shot: the named volumes are created root-owned, RustFS runs as 10001.
+  volume-init:
+    <<: *hardened
+    image: alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+    user: "0:0"
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    command: ["chown", "-R", "10001:10001", "/a", "/b"]
+    volumes: ["rustfs_a:/a", "rustfs_b:/b"]
+    mem_limit: 64m
+    cpus: 0.25
+    restart: "no"
+
   rustfs-a:
-    image: rustfs/rustfs:1.0.7
+    <<: *hardened
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    user: "10001:10001"
+    depends_on:
+      volume-init: {condition: service_completed_successfully}
     environment: &rustfs-env
       RUSTFS_VOLUMES: /data
       RUSTFS_ADDRESS: 0.0.0.0:9000
@@ -22,10 +47,13 @@ services:
       RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
       RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
       RUSTFS_OBS_LOGGER_LEVEL: warn
+      RUSTFS_OBS_LOG_DIRECTORY: /tmp/logs
       OTEL_RESOURCE_ATTRIBUTES: rustfs.cluster.id=demo
     volumes: ["rustfs_a:/data"]
+    tmpfs: ["/tmp:size=64m,uid=10001,gid=10001"]
     mem_limit: 1g
     cpus: 1.0
+    pids_limit: 1024
     healthcheck: &rustfs-hc
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health/ready >/dev/null || exit 1"]
       interval: 5s
@@ -34,22 +62,31 @@ services:
       start_period: 10s
 
   rustfs-b:
-    image: rustfs/rustfs:1.0.7
+    <<: *hardened
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    user: "10001:10001"
+    depends_on:
+      volume-init: {condition: service_completed_successfully}
     environment: *rustfs-env
     volumes: ["rustfs_b:/data"]
+    tmpfs: ["/tmp:size=64m,uid=10001,gid=10001"]
     mem_limit: 1g
     cpus: 1.0
+    pids_limit: 1024
     healthcheck: *rustfs-hc
 
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.140.1
+    <<: *hardened
+    image: otel/opentelemetry-collector-contrib:0.140.1@sha256:5901567d6f684547bafee53f02403869b5655e13a4e0af65aa6ae9f6301075d9
     volumes: ["./otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
     ports: ["127.0.0.1:${COLLECTOR_PORT:-18889}:8889"]
     mem_limit: 256m
     cpus: 0.5
 
   haproxy:
-    image: haproxy:3.0.30-alpine
+    <<: *hardened
+    image: haproxy:3.0.30-alpine@sha256:d2b3567d836f3b7d174edb6d6f611ed5308e7966e53a9cd9a597e0415a298efd
+    user: "99:99"
     volumes: ["./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
     ports:
       - "127.0.0.1:${HAPROXY_A_PORT:-18080}:8080"
@@ -60,26 +97,36 @@ services:
     cpus: 0.5
 
   prometheus:
-    image: prom/prometheus:v3.17.0
+    <<: *hardened
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    user: "65534:65534"
     command:
       - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=2h
-      - --web.enable-lifecycle
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../rules:/etc/prometheus/rules:ro
+    tmpfs: ["/prometheus:size=512m,uid=65534,gid=65534"]
     ports: ["127.0.0.1:${PROMETHEUS_PORT:-19090}:9090"]
-    mem_limit: 512m
+    mem_limit: 768m
     cpus: 0.5
 
   grafana:
-    image: grafana/grafana-oss:13.0.2
+    <<: *hardened
+    image: grafana/grafana-oss:13.0.2@sha256:5dad0df181cb644a14e13617b913b261a54f7d4fd4510721dba420929f35bea2
+    user: "472:0"
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set in .env}
       GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ../dashboards:/dashboards:ro
+    tmpfs:
+      - /var/lib/grafana:size=256m,uid=472,gid=0
+      - /tmp:size=64m,uid=472,gid=0
     ports: ["127.0.0.1:${GRAFANA_PORT:-13000}:3000"]
     mem_limit: 512m
     cpus: 0.5
