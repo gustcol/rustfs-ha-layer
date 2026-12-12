@@ -1,7 +1,7 @@
 # CI-only override for deploy/compose/distributed.yaml. The HAProxy configs set "maxconn 50000",
 # which needs about 100k file descriptors; Docker on stock Linux (and on GitHub runners) gives
 # containers 65536, so HAProxy exits at start. Docker Desktop allows more, which hides it.
-# Reported to the ha-layer branch; remove this file once the stack sets the limit itself.
+# Remove this file once the base stack sets the limit itself.
 services:
   haproxy:
     ulimits:

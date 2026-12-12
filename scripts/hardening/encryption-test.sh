@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts the encrypted distributed stack (branch `encryption-layer`: OpenBao Transit, TLS on every hop)
+# Starts the encrypted distributed stack (deploy/encryption: OpenBao Transit, TLS on every hop)
 # with the hardening overrides, then audits it, runs the negative tests and the S3 smoke test over TLS.
 #
 #   encryption-test.sh -s <encryption directory> -d <scratch dir> [-x <name prefix>] [--keep]

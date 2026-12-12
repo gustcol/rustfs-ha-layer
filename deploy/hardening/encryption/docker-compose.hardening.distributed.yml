@@ -1,4 +1,4 @@
-# Hardening override for the encrypted distributed stack on branch `encryption-layer`
+# Hardening override for the encrypted distributed stack in deploy/encryption
 # (deploy/encryption/docker-compose.distributed.yml plus docker-compose.openbao.yml).
 # Same pattern as ../docker-compose.hardening.distributed.yaml. It needs no preparation step:
 #
