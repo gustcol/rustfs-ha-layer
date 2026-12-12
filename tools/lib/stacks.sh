@@ -41,7 +41,7 @@ STACKS=(
   "hardening-distributed-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.hardening.distributed.yaml ../hardening/docker-compose.hardening.apparmor.distributed.yaml|env_hardening_apparmor"
   "baseline-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.baseline.apparmor.yaml|env_hardening_apparmor"
   "baseline-root|deploy/compose|distributed.yaml ../hardening/docker-compose.baseline.root.yaml|env_base"
-  "hardening-encryption|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml ../hardening/encryption/docker-compose.hardening.distributed.yml|env_hardening_encryption"
+  "hardening-encryption|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml ../hardening/encryption/docker-compose.hardening.distributed.yml|env_encryption"
   "two-site-a|deploy/two-site|compose.site-a.yml|env_twosite"
   "two-site-b|deploy/two-site|compose.site-b.yml|env_twosite"
 )
@@ -50,7 +50,7 @@ STACKS=(
 UNCHECKED=(
   "deploy/hardening/docker-compose.hardening.single.yaml|overrides upstream's root docker-compose-simple.yml, not carried here"
   "deploy/hardening/docker-compose.hardening.apparmor.single.yaml|overrides upstream's root docker-compose-simple.yml, not carried here"
-  "deploy/hardening/encryption/docker-compose.hardening.monitoring.yml|sets pids_limit where the encrypted stack's monitoring override sets deploy.resources.limits.pids; Compose refuses the pair until the hardening branch follows"
+  "deploy/hardening/encryption/docker-compose.hardening.monitoring.yml|goes with the monitoring glue file that encryption-test.sh --monitoring-glue adds, not with the stack's own docker-compose.obs.yml"
 )
 
 # Dummy values. They only have to satisfy interpolation; nothing is started with them.
@@ -112,12 +112,6 @@ env_encryption_apparmor() {
 env_encryption_apparmor_kmsha() {
   env_encryption_kmsha "$1"
   export ENC_APPARMOR_PROFILE=rustfs-hardening-default
-}
-
-# The hardening override for the encrypted stack loads files that encryption-prepare.sh generates.
-env_hardening_encryption() {
-  env_encryption "$1"
-  export HARD_GENERATED_DIR=./hardening-generated
 }
 
 env_hsm_apparmor() {

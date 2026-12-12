@@ -39,13 +39,6 @@ check_stack() { # check_stack LABEL DIR ENVFN FILES...
 
 for entry in "${STACKS[@]}"; do
   IFS='|' read -r id dir files envfn <<<"${entry}"
-  if [[ "${envfn}" == env_hardening_encryption ]]; then
-    # encryption-prepare.sh rewrites the stack's "stats auth" line into a hashed userlist. The
-    # encrypted stack now ships that userlist itself, so the generator refuses the new config
-    # until the hardening branch follows; check the rest of the stack and say so.
-    echo "skip ${id} haproxy: scripts/hardening/encryption-prepare.sh does not support the stack's stats userlist yet"
-    continue
-  fi
   # shellcheck disable=SC2086  # files is a space separated list
   if [[ "${envfn}" == env_encryption* ]]; then
     # Keep the deploy/ layout: overrides refer to sibling directories (../hardening).
