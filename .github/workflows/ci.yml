@@ -33,6 +33,8 @@ jobs:
           echo "shellcheck: ${#files[@]} files"
       - name: Tool regression tests
         run: make tests
+      - name: Imported files match import.lock
+        run: make import-lock
       - name: actionlint
         run: make actionlint
       - name: hadolint

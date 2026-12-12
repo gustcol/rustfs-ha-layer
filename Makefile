@@ -18,13 +18,19 @@ SHELL_FILES = $(shell tools/list-shell-files.sh)
 PY_FILES = $(shell git ls-files -co --exclude-standard '*.py')
 DOCKERFILES = $(shell git ls-files -co --exclude-standard | grep -E '(^|/)Dockerfile[^/]*$$')
 
-.PHONY: check shellcheck compose haproxy helm helm-upstream promtool links hadolint actionlint \
+.PHONY: check import-lock import-lock-replay shellcheck compose haproxy helm helm-upstream promtool links hadolint actionlint \
         python secrets private tests integration integration-all import-dry-run help
 
-check: shellcheck tests compose haproxy helm promtool links hadolint actionlint python secrets private ## everything without network or a running stack
+check: shellcheck tests import-lock compose haproxy helm promtool links hadolint actionlint python secrets private ## everything without network or a running stack
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
+
+import-lock: ## every imported file matches tools/import/import.lock (--replay with the source repo: make import-lock-replay)
+	tools/check-import-lock.sh
+
+import-lock-replay: ## replay the import at the locked commits; needs RUSTFS_HA_SOURCE_REPO, RUSTFS_HA_REPORTS_DIR, RUSTFS_HA_POLICY
+	tools/check-import-lock.sh --replay
 
 tests: ## regression tests of the repository tools
 	tools/tests/test-import-layer.sh
