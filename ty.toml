@@ -1,0 +1,3 @@
+# ty settings. Scripts that import a sibling module are run from their own directory.
+[environment]
+extra-paths = ["deploy/two-site/scripts"]

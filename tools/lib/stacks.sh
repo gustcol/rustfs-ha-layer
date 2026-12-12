@@ -14,6 +14,17 @@ STACKS=(
   "encryption-readonly|deploy/encryption|docker-compose.readonly.yml docker-compose.openbao.yml|env_encryption"
   "encryption-hsm|deploy/encryption/hsm|docker-compose.hsm.yml|env_hsm"
   "observability|deploy/observability/compose|docker-compose.yml|env_observability"
+  "hardening-distributed|deploy/compose|distributed.yaml ../hardening/docker-compose.hardening.distributed.yaml|env_hardening"
+  "hardening-distributed-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.hardening.distributed.yaml ../hardening/docker-compose.hardening.apparmor.distributed.yaml|env_hardening_apparmor"
+  "baseline-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.baseline.apparmor.yaml|env_hardening_apparmor"
+  "two-site-a|deploy/two-site|compose.site-a.yml|env_twosite"
+  "two-site-b|deploy/two-site|compose.site-b.yml|env_twosite"
+)
+
+# Compose files that cannot be checked here, with the reason. They still have to be listed.
+UNCHECKED=(
+  "deploy/hardening/docker-compose.hardening.single.yaml|overrides upstream's root docker-compose-simple.yml, not carried here"
+  "deploy/hardening/docker-compose.hardening.apparmor.single.yaml|overrides upstream's root docker-compose-simple.yml, not carried here"
 )
 
 # Dummy values. They only have to satisfy interpolation; nothing is started with them.
@@ -50,13 +61,44 @@ env_hsm() {
   export HSM_PIN_DIR=/nonexistent/hsm-pin
 }
 
+# The hardening overrides take their credentials from files; config does not read them.
+env_hardening() {
+  env_base
+  export RUSTFS_SECRETS_DIR=/nonexistent/rustfs-secrets
+}
+
+env_hardening_apparmor() {
+  env_hardening
+  export RUSTFS_APPARMOR_PROFILE=rustfs-hardening-default
+}
+
+# Mirrors what deploy/two-site/scripts/server/prepare-site.sh writes: a working directory with
+# the credentials file the stack reads. Documentation address, nothing is started.
+env_twosite() {
+  TWOSITE_HOME="$(mktemp -d)"
+  mkdir -p "${TWOSITE_HOME}/creds" "${TWOSITE_HOME}/etc"
+  : >"${TWOSITE_HOME}/creds/a-root.compose.env"
+  : >"${TWOSITE_HOME}/creds/b-root.compose.env"
+  export TWOSITE_HOME SITE_BIND_IP=192.0.2.10
+}
+
+# normalize PATH: drop "dir/.." pairs.
+normalize() {
+  local p="$1"
+  while [[ "${p}" =~ (^|/)[^/.][^/]*/\.\./ ]]; do
+    p="${p/${BASH_REMATCH[0]}/${BASH_REMATCH[1]}}"
+  done
+  printf '%s\n' "${p}"
+}
+
 # Print every compose file under deploy/ that no stack lists.
 unlisted_compose_files() {
   local root="$1" f known=" " entry dir files x
   for entry in "${STACKS[@]}"; do
     IFS='|' read -r _ dir files _ <<<"${entry}"
-    for x in ${files}; do known+="${dir}/${x} "; done
+    for x in ${files}; do known+="$(normalize "${dir}/${x}") "; done
   done
+  for entry in "${UNCHECKED[@]}"; do known+="${entry%%|*} "; done
   while IFS= read -r f; do
     grep -q -E '^services:' "${root}/${f}" || continue
     [[ "${known}" == *" ${f} "* ]] || echo "${f}"

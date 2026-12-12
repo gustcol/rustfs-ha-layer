@@ -15,6 +15,10 @@ if [[ -n "${missing}" ]]; then
   fail=1
 fi
 
+for entry in "${UNCHECKED[@]}"; do
+  echo "skip ${entry%%|*}: ${entry#*|}"
+done
+
 for entry in "${STACKS[@]}"; do
   IFS='|' read -r id dir files envfn <<<"${entry}"
   args=()
