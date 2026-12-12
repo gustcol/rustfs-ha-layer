@@ -116,3 +116,11 @@ docs/EXTERNAL-KMS.md	lit	RustFS image is used unmodified.\n	RustFS image is used
 scripts/pq/external-kms/azure.sh	lit	| grep -q '"kid"'	| grep '"kid"' >/dev/null
 scripts/pq/external-kms/azure.sh	lit	| grep -q "Started LowkeyVaultApp"	| grep "Started LowkeyVaultApp" >/dev/null
 scripts/pq/external-kms/gcp.sh	lit	| grep -q "ENCRYPT_DECRYPT"	| grep "ENCRYPT_DECRYPT" >/dev/null
+# 10. Test host names in the hardening results, until the source uses neutral ones. Written as
+#     patterns so that the names themselves do not appear here.
+docs/CONTAINER-HARDENING.md	re	Result \(d[a]ileon, encryption tip	Result (test host A, encryption tip
+docs/CONTAINER-HARDENING.md	re	also passed on s[p]x9 with the custom AppArmor profile	also passed on test host B with the custom AppArmor profile
+docs/CONTAINER-HARDENING.md	re	and s[p]x9 had no free	and test host B had no free
+docs/CONTAINER-HARDENING.md	re	only run on d[a]ileon\. A run	only run on test host A. A run
+# 12. The encrypted stack sits two levels below the repository here, three in the source.
+scripts/hardening/encryption-test.sh	lit	repo_src=$(cd "$src/../../.." && pwd)	repo_src=$(cd "$src/../.." && pwd)

@@ -1,22 +1,31 @@
 # Hardening override for the encrypted distributed stack on branch `encryption-layer`
 # (deploy/encryption/docker-compose.distributed.yml plus docker-compose.openbao.yml).
-# Same pattern as ../docker-compose.hardening.distributed.yaml. It is passed as a third -f file; see
-# scripts/hardening/encryption-test.sh, which does that on a scratch copy of the encryption directory
-# without editing it.
+# Same pattern as ../docker-compose.hardening.distributed.yaml. It needs no preparation step:
+#
+#   cp docker-compose.hardening.distributed.yml <encryption directory>/
+#   ./stack.sh init
+#   ENC_EXTRA_COMPOSE_FILES="docker-compose.hardening.distributed.yml" ./stack.sh up distributed
+#
+# stack.sh adds the file after its own and before its AppArmor files (the override replaces
+# security_opt, so it has to come first). scripts/hardening/encryption-test.sh does exactly this on a
+# scratch copy of the encryption directory.
 #
 # What differs from the plain stack:
 #   - OpenBao runs as its image's own user (100:1000) with no capabilities. Its entrypoint would
 #     otherwise start as root and chown its directories with su-exec. It needs no IPC_LOCK because
-#     openbao.hcl sets disable_mlock = true.
-#   - The stats password reaches HAProxy as a file (secrets/hard-stats-password, written by
-#     encryption-test.sh from .env) and a wrapper entrypoint exports it for HAProxy only. A secret taken
-#     from an environment variable does not work here: Compose copies those into the container, which
-#     fails with a read-only root.
-#   - The default network becomes internal. HAProxy and OpenBao also join `edge`, so their loopback
-#     ports still work. Containers the verification scripts attach to the default network are unaffected.
-#   - Only the TLS edge port of HAProxy is published; the stats port is not.
+#     openbao.hcl sets disable_mlock = true. Its port is not published, not even with ENC_DEBUG_PUBLISH=1;
+#     the bootstrap script uses docker exec.
+#   - HAProxy's stats login is the stack's own: a userlist with a password hash (secrets/stats/userlist.cfg,
+#     second -f file), so no plaintext password is in the environment, in a file in the container or in
+#     docker inspect. This override adds nothing for it.
+#   - Networks: `edge` (HAProxy and the nodes; the stack gives HAProxy the fixed address that the nodes
+#     trust for forwarded client addresses) becomes internal, and `kms` (nodes and OpenBao) is made internal
+#     too. HAProxy cannot reach OpenBao and OpenBao cannot reach HAProxy. A third network, `pub`, is the only
+#     one with outside access and only HAProxy joins it, so that its TLS port can be published.
+#     (The monitoring override adds `ingest`, `obs` and `ui` the same way.)
+#   - Only the TLS edge port of HAProxy is published; the stats port is not (unless ENC_DEBUG_PUBLISH=1).
 #   - TLS keys and the KMS secret id stay as read-only bind mounts, readable through the group_add
-#     of the base file (CERT_GID).
+#     of the base file (ENC_SECRET_GID).
 
 x-hardening-common: &hardening-common
   read_only: true
@@ -93,25 +102,9 @@ services:
   haproxy:
     <<: *hardening-common
     user: "99:99"
-    environment: !override
-      ENC_SCHEME: "${ENC_SCHEME:-https}"
-      ENC_TLS_MODE: "${ENC_TLS_MODE:-hybrid}"
-      ENC_MIN_TLS: "${ENC_MIN_TLS:-TLSv1.2}"
-    secrets:
-      - haproxy_stats_password
-    entrypoint:
-      - /bin/sh
-      - -c
-      - |
-        HAPROXY_STATS_PASSWORD="$$(cat /run/secrets/haproxy_stats_password)"
-        [ -n "$$HAPROXY_STATS_PASSWORD" ] || { echo "empty stats password" >&2; exit 1; }
-        export HAPROXY_STATS_PASSWORD
-        exec docker-entrypoint.sh "$$@"
-      - haproxy-wrapper
-    command: ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
-    ports: !override
-      - "${ENC_BIND_ADDR:-127.0.0.1}:${ENC_EDGE_PORT:?}:${ENC_EDGE_CPORT:?}"
-    networks: [default, edge]
+    # Merged with the stack's own entry, which keeps the fixed address on edge.
+    networks:
+      pub: {}
     # The plain config has no health listener, so check that the frontend accepts connections.
     healthcheck:
       test: ["CMD", "nc", "-z", "127.0.0.1", "${ENC_EDGE_CPORT:?}"]
@@ -135,7 +128,7 @@ services:
     init: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
-    networks: [default, edge]
+    ports: !override []
     ulimits:
       nofile: {soft: 65536, hard: 65536}
       core: 0
@@ -145,10 +138,8 @@ services:
         limits: {cpus: "1", memory: 512M, pids: 256}
 
 networks:
-  default:
+  edge:
     internal: true
-  edge: {}
-
-secrets:
-  haproxy_stats_password:
-    file: ./secrets/hard-stats-password
+  kms:
+    internal: true
+  pub: {}

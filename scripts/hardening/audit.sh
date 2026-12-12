@@ -2,9 +2,9 @@
 # Read-only audit of the running containers of one compose project against the hardening
 # profile. It only runs `docker inspect` and `docker network inspect`.
 #
-#   audit.sh -p <compose project> [--secrets-dir DIR] [--allow-published-any] [--quiet]
+#   audit.sh -p <compose project> [--secrets-dir DIR] [--allow-published-any] [--quiet] [--exempt-file FILE]
 #
-# Prints one PASS, FAIL or WARN line per check and a PASS/FAIL line per container.
+# Prints one PASS, FAIL, WARN or EXEMPT line per check and a PASS/FAIL line per container.
 # Exit status is 1 if any check FAILs, 0 otherwise.
 #
 # Checks per container
@@ -25,9 +25,17 @@
 #   logging       a rotation size and file count, or the "local" driver
 #   ports         published ports bound to 127.0.0.1 unless --allow-published-any
 #   network       containers without published ports are only on internal networks
-#   env           no environment variable named like a secret that holds a value
+#   env           no environment variable named like a secret that holds a value (a *_FILE variable or a
+#                 Grafana $__file{...} reference is not a value)
 #   init          init: true for RustFS (HAProxy and one-shot containers exempt)
 #   image         image reference pinned by digest
+#
+# Exemptions. A check that cannot be met (for example "health" on a distroless image with no shell or
+# curl) can be exempted, never silently: the line prints EXEMPT and the reason, and the container summary
+# counts it. Two ways, both need a non-empty reason:
+#   - a container label  hardening.audit.exempt.<check>: "<reason>"   (set it in the compose file)
+#   - --exempt-file FILE with tab-separated lines  <service or image prefix> <check> <reason>
+# An exemption only applies where the check would otherwise FAIL.
 #
 # One-shot init containers (compose service label with the oneshot name patterns
 # "init-perms" and "volume-permission-helper") may run as root, but only with all
@@ -43,12 +51,14 @@ project=""
 secrets_dir=""
 any_ip=0
 quiet=0
+exempt_file=""
 while [ $# -gt 0 ]; do
     case "$1" in
         -p | --project) project=$2; shift 2 ;;
         --secrets-dir) secrets_dir=$2; shift 2 ;;
         --allow-published-any) any_ip=1; shift ;;
         --quiet) quiet=1; shift ;;
+        --exempt-file) exempt_file=$2; shift 2 ;;
         -h | --help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
@@ -58,8 +68,32 @@ done
 total_fail=0
 declare -a summary=()
 
+exempt_reason() {
+    # exempt_reason <check>: reason from a label of the container or from the exemption file, or nothing
+    local r pat chk reason
+    r=$(jq -r --arg k "hardening.audit.exempt.$1" '.Config.Labels[$k] // empty' <<< "$j")
+    if [ -z "$r" ] && [ -n "$exempt_file" ]; then
+        while IFS=$'\t' read -r pat chk reason; do
+            case "$pat" in "" | \#*) continue ;; esac
+            [ "$chk" = "$1" ] || continue
+            if [ "$pat" = "$svc" ] || [[ "$cur_image" == "$pat"* ]]; then r=$reason; break; fi
+        done < "$exempt_file"
+    fi
+    printf '%s' "$r"
+}
+
 emit() {
     # emit <container> <PASS|FAIL|WARN> <check> <detail>
+    local status=$2 detail=$4 reason
+    if [ "$status" = FAIL ]; then
+        reason=$(exempt_reason "$3")
+        if [ -n "$reason" ]; then
+            c_exempt=$((c_exempt + 1))
+            printf '%-5s %-34s %-11s %s (check: %s)\n' EXEMPT "$1" "$3" "$reason" "$detail"
+            return 0
+        fi
+    fi
+    set -- "$1" "$status" "$3" "$detail"
     if [ "$2" = FAIL ]; then c_fail=$((c_fail + 1)); fi
     if [ "$2" = WARN ]; then c_warn=$((c_warn + 1)); fi
     if [ "$quiet" = 0 ] || [ "$2" != PASS ]; then
@@ -73,10 +107,12 @@ mapfile -t containers < <(project_containers "$project")
 for c in "${containers[@]}"; do
     c_fail=0
     c_warn=0
+    c_exempt=0
     j=$(docker inspect "$c" | jq '.[0]')
     q() { jq -r "$1" <<< "$j"; }
 
     svc=$(q '.Config.Labels["com.docker.compose.service"] // ""')
+    cur_image=$(q '.Config.Image')
     oneshot=0
     case "$svc" in init-perms | volume-permission-helper) oneshot=1 ;; esac
 
@@ -257,7 +293,7 @@ for c in "${containers[@]}"; do
     fi
 
     # env: names that look like secrets must not carry a value unless they end in _FILE
-    leaked=$(q '[.Config.Env[]? | select(test("^[A-Za-z0-9_]*(KEY|SECRET|PASSWORD|TOKEN)[A-Za-z0-9_]*=.+")) | select(test("^[A-Za-z0-9_]*_FILE=") | not) | select(test("^[A-Za-z0-9_]*(KEY_ID|ROLE_ID)=") | not) | split("=")[0]] | join(",")')
+    leaked=$(q '[.Config.Env[]? | select(test("^[A-Za-z0-9_]*(KEY|SECRET|PASSWORD|TOKEN)[A-Za-z0-9_]*=.+")) | select(test("^[A-Za-z0-9_]*_FILE=") | not) | select(test("^[A-Za-z0-9_]*(KEY_ID|ROLE_ID)=") | not) | select(test("=[$]__file[{]") | not) | split("=")[0]] | join(",")')
     if [ -n "$leaked" ]; then
         emit "$c" FAIL env "secret-like variables with values in the environment: $leaked"
     else
@@ -283,9 +319,9 @@ for c in "${containers[@]}"; do
     fi
 
     if [ "$c_fail" = 0 ]; then
-        summary+=("PASS  $c  (warnings: $c_warn)")
+        summary+=("PASS  $c  (warnings: $c_warn, exemptions: $c_exempt)")
     else
-        summary+=("FAIL  $c  (failed checks: $c_fail, warnings: $c_warn)")
+        summary+=("FAIL  $c  (failed checks: $c_fail, warnings: $c_warn, exemptions: $c_exempt)")
         total_fail=$((total_fail + 1))
     fi
 done

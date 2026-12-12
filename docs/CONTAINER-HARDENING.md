@@ -417,34 +417,41 @@ and none was invented. The only integrity protection is the pin by digest, which
 
 ## Encrypted stacks (branch `encryption-layer`)
 
-`deploy/hardening/encryption/docker-compose.hardening.distributed.yml` applies the same pattern to the encrypted
-distributed stack (HAProxy with TLS, four nodes with TLS on every hop, OpenBao Transit for server-side encryption) as a third `-f`
-file. It was written against commit `40d2cf6f1`, read with `git archive`; that branch's other files were not edited.
-`scripts/hardening/encryption-test.sh` copies the encryption directory to a scratch location, adds the override, patches only the
-copy of `stack.sh` so that `docker compose` also receives it (and skips two helper steps that need the pq verification images), starts
-the stack and runs the audit and the smoke test over TLS.
+Two override files in `deploy/hardening/encryption/` apply the same pattern to the encrypted distributed stack (HAProxy with
+TLS, four nodes with TLS on every hop, OpenBao Transit for server-side encryption) and to the monitoring services that can be joined to
+it (OpenTelemetry Collector, Prometheus, Grafana). They are passed to the stack through `ENC_EXTRA_COMPOSE_FILES`; `stack.sh` is not
+patched. Sequence: `./stack.sh init`, then `ENC_EXTRA_COMPOSE_FILES="docker-compose.hardening.distributed.yml" ./stack.sh up distributed`, with the
+file copied into the encryption directory first. No preparation step. `scripts/hardening/encryption-test.sh` stops with an error when a
+`stack.sh` lacks the variable. Files from the other branch are only read.
 
-It was cheap, because nothing needed extra capabilities:
+- **OpenBao** runs unprivileged: no `IPC_LOCK` is needed (`disable_mlock = true`), it runs as its image user 100:1000, read-only root,
+  `cap_drop: ALL`, `init: true`, no published port (the bootstrap uses `docker exec`).
+- **RustFS nodes**: as in the plain override, plus `RUSTFS_OBS_LOG_DIRECTORY=""` (the default `/logs` cannot be created on a read-only root).
+- **HAProxy stats password**: the override does nothing for it. The stack generates a hash-only `secrets/stats/userlist.cfg` in `init` and
+  HAProxy reads it as a second `-f` file, so there is no password in the environment, in a file in the container or in `docker inspect`. The
+  earlier version of this override generated its own configuration copy with a hash; that script (`encryption-prepare.sh`) is gone.
+- **Networks split by purpose**: `edge` (HAProxy and nodes, internal; HAProxy keeps the fixed address the nodes trust for forwarded client
+  addresses), `kms` (nodes and OpenBao, internal) and `pub` (HAProxy only, the one network with outside access, for the published TLS port).
+  With monitoring: `ingest` (nodes and Collector), `obs` (Collector, Prometheus, Grafana) and `ui` (Grafana's published loopback port). All but
+  `pub` and `ui` are internal.
+- **Monitoring services** (override on top of the monitoring compose file): restart policy, log rotation, pids and nofile limits, swap limit,
+  `init: true`, tmpfs with `noexec,nosuid,nodev`, healthchecks for Prometheus and Grafana, Collector and Prometheus not published. Grafana's admin
+  password is left to the monitoring stack, which already reads it from its own 0700 `secrets/` directory through Grafana's `$__file{}` expansion
+  (the `__FILE` variant exports the password into the process environment and fails the environment scan).
+- **Distroless Collector**: no shell, no curl, so no container healthcheck. The audit exempts exactly that check, with a reason printed in its output
+  (see "Audit exemptions" in the hardening README). Its health is meant to be checked from outside on port 13133 (`health_check` extension); the
+  monitoring configuration does not enable that extension, so the test prints a warning and only the container state is known.
 
-- **OpenBao** needs no `IPC_LOCK`: its configuration sets `disable_mlock = true`. Its image entrypoint would start as root and `chown` with
-  `su-exec`, so the override runs it directly as the image's own user (100:1000), with `cap_drop: [ALL]`, a read-only root and a small tmpfs.
-  Its raft data volume keeps working because the image owns the mount point. It also gets `init: true`, which the audit asked for.
-- **RustFS nodes**: as in the plain override (10001:10001, read-only root, tmpfs, limits, init container for ownership), plus
-  `RUSTFS_OBS_LOG_DIRECTORY=""` because the default `/logs` cannot be created on a read-only root. Certificates and the KMS secret id stay
-  as read-only bind mounts read through the base file's `group_add`.
-- **HAProxy**: stats password from a file with the wrapper entrypoint. A Compose secret taken from an environment variable does not work
-  with a read-only root (Compose copies it in and refuses), so the test writes the password to `secrets/hard-stats-password`. The base
-  config has no health listener, so the health check is a TCP connect to the TLS frontend port.
-- **Network**: `default` becomes internal; HAProxy and OpenBao also join `edge` to keep their loopback ports. Only the TLS edge port is
-  published by HAProxy.
-
-Result on Host A (the stock AppArmor profile works there): the stack came up (OpenBao initialized and unsealed, Transit key and AppRole
-created, four nodes healthy), `audit.sh` passed 126 checks on 7 containers with 0 failures and 0 warnings, and the smoke test over TLS
-(`ENC_SSE=sse-s3`, hybrid TLS mode) passed 12 of 12 steps (the multipart check is skipped because it needs the HAProxy container's access log of the plain stack). The stack and its scratch directory were removed afterwards.
-Three first attempts failed and were fixed in the override: nodes could not create `/logs`; a secret from an environment variable cannot be
-used with a read-only root; and the audit asked for `init: true` on OpenBao.
-Not done for the encrypted stacks: the read-only topology (its replicas do not start on 1.0.7), the HSM variant, the negative tests (they
-assume plain-HTTP stats), and a run on Host B.
+Result (test host A, encryption tip `7f697d9ad`, monitoring joined with the security suite's glue file, hook emulated): `audit.sh` 179 checks on
+10 containers, 0 failed, 1 exempted (Collector health); `negative.sh` 36 of 36 with the stats checks done over HTTPS with the stack's CA; the
+S3 smoke test over TLS passed; no stats, root-secret or Grafana password value in the environment of any process of any container that has a shell;
+a reachability matrix of 14 probes matched the intended one (a node reaches HAProxy, OpenBao and the Collector but not Grafana or Prometheus;
+HAProxy does not reach OpenBao or the monitoring services; Grafana reaches Prometheus only). The same stack without monitoring (126 checks, 7 containers,
+negative 36 of 36, smoke passed) also passed on test host B with the custom AppArmor profile. With monitoring the stack needs six networks, and test host B had no free
+address pool for the fifth (`could not find an available, non-overlapping IPv4 address pool`), so that combination was only run on test host A. A run
+of the encrypted stack once failed in OpenBao's bootstrap with "already initialized" while two test runs overlapped; it was not reproduced on a clean run.
+Not done: the read-only topology, the three-node OpenBao profile, the HSM variant, a Collector health probe that succeeds, and the security suite's own `run.sh`
+(it copies only the plain override and patches `stack.sh` itself, so it needs the new files and the hook before it can use these).
 
 ## What is not covered
 

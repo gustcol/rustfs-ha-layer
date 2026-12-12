@@ -1,0 +1,103 @@
+# Hardening override for the monitoring services joined to the encrypted stack: the OpenTelemetry
+# Collector, Prometheus and Grafana of deploy/observability. Add it as an extra compose file AFTER
+# the monitoring services' own file and after docker-compose.hardening.distributed.yml (it assumes
+# their service names and the networks of that override). Without the
+# monitoring services in the project it must not be used: it would define services with no image.
+#
+# What it adds to what the monitoring compose file already sets (read-only root, cap_drop ALL,
+# numeric users for Prometheus and Grafana, image digests, memory and CPU limits):
+#   - restart policy, log rotation, pids limit, nofile limit, swap limit equal to the memory limit, init
+#   - tmpfs options noexec,nosuid,nodev with a size
+#   - a healthcheck for Prometheus and Grafana
+#   - Nothing for Grafana's admin password: the monitoring stack already reads it from a file through
+#     Grafana's own $__file{} expansion (secrets/grafana_admin_password, made by its prepare.sh), so
+#     it is not in the environment and this override leaves that alone.
+#   - two internal networks: `ingest` (nodes and the Collector, for OTLP) and `obs` (Collector, Prometheus,
+#     Grafana). A node reaches the Collector and nothing else of the monitoring side; HAProxy and OpenBao
+#     reach none of it. Collector and Prometheus publish nothing. Grafana publishes its loopback port through
+#     its own non-internal network `ui`, which no other service joins (so HAProxy and Grafana cannot reach
+#     each other, but Grafana can reach the outside, which a published port needs).
+#
+# The Collector image is distroless: no shell and no curl, so a container healthcheck cannot be
+# defined. audit.sh would fail "health" for it, so the service carries the label
+# hardening.audit.exempt.health with the reason, which the audit prints. The Collector's health is checked from
+# outside through the health_check extension on port 13133, if the Collector configuration enables it
+# (scripts/hardening/encryption-test.sh probes it from a node); the monitoring file does not enable it today.
+
+x-mon-hardened: &mon-hardened
+  restart: unless-stopped
+  init: true
+  cap_drop: !override [ALL]
+  security_opt: !override
+    - no-new-privileges:true
+    - apparmor=${ENC_APPARMOR_PROFILE:-docker-default}
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+  ulimits:
+    nofile: {soft: 65536, hard: 65536}
+    core: 0
+  stop_grace_period: 30s
+
+services:
+  node0:
+    networks: [ingest]
+  node1:
+    networks: [ingest]
+  node2:
+    networks: [ingest]
+  node3:
+    networks: [ingest]
+
+  otel-collector:
+    <<: *mon-hardened
+    # The image already runs as 10001; make it explicit so the audit can see it.
+    user: "10001:10001"
+    read_only: true
+    ports: !override []
+    networks: !override [ingest, obs]
+    memswap_limit: 256m
+    pids_limit: 256
+    labels:
+      hardening.audit.exempt.health: "distroless image: no shell or curl for a container healthcheck; checked from outside on port 13133 (health_check extension) by whatever scrapes it"
+
+  prometheus:
+    <<: *mon-hardened
+    read_only: true
+    ports: !override []
+    networks: !override [obs]
+    memswap_limit: 768m
+    pids_limit: 256
+    tmpfs: !override
+      - /prometheus:rw,noexec,nosuid,nodev,size=512m,uid=65534,gid=65534
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  grafana:
+    <<: *mon-hardened
+    read_only: true
+    networks: !override [obs, ui]
+    memswap_limit: 512m
+    pids_limit: 256
+    tmpfs: !override
+      - /var/lib/grafana:rw,noexec,nosuid,nodev,size=256m,uid=472,gid=0
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,uid=472,gid=0
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+networks:
+  ingest:
+    internal: true
+  obs:
+    internal: true
+  ui: {}

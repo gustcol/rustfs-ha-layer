@@ -156,10 +156,28 @@ if [ -n "$port" ]; then
     code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health/ready" || true)
     printf 'INFO  loopback request through HAProxy returned HTTP %s\n' "$code"
 fi
-unauth=$(docker exec "$proxy" sh -c 'wget -q -S -O /dev/null http://127.0.0.1:8404/stats 2>&1 | head -n 1' || true)
-if grep -q '401' <<< "$unauth"; then pass "HAProxy stats page without credentials is refused" "$(tr -s ' ' <<< "$unauth" | first)"; else fail "stats page without credentials" "$unauth"; fi
-auth=$(docker exec "$proxy" sh -c 'pw=$(cat /run/secrets/haproxy_stats_password); h=$(printf "admin:%s" "$pw" | base64); wget -q -S -O /dev/null --header "Authorization: Basic $h" http://127.0.0.1:8404/stats 2>&1 | head -n 1' || true)
-if grep -q '200' <<< "$auth"; then pass "HAProxy stats page with the right credentials works" "$(tr -s ' ' <<< "$auth" | first)"; else fail "stats page with credentials" "$auth"; fi
+# The stats page is plain HTTP in the layer's own stacks and HTTPS in the encrypted one. Detect which: a plain
+# request to a TLS listener gets no HTTP answer.
+probe=$(docker exec "$proxy" sh -c 'wget -q -S -O /dev/null http://127.0.0.1:8404/stats 2>&1 | head -n 1' || true)
+if grep -q 'HTTP/' <<< "$probe"; then
+    stats_scheme=http
+    unauth=$probe
+    if docker exec "$proxy" test -r /run/secrets/haproxy_stats_password 2> /dev/null; then
+        auth=$(docker exec "$proxy" sh -c 'pw=$(cat /run/secrets/haproxy_stats_password); h=$(printf "admin:%s" "$pw" | base64); wget -q -S -O /dev/null --header "Authorization: Basic $h" http://127.0.0.1:8404/stats 2>&1 | head -n 1' || true)
+    else
+        # no secret file in the container (hashed userlist): send the header computed here, over stdin
+        auth=$(printf 'Basic %s\n' "$(printf 'admin:%s' "$STATS_PASSWORD" | base64)" | docker exec -i "$proxy" sh -c 'read -r h; wget -q -S -O /dev/null --header "Authorization: $h" http://127.0.0.1:8404/stats 2>&1 | head -n 1' || true)
+    fi
+else
+    # TLS: ask from a RustFS node, which has curl and the stack's CA, through the haproxy name.
+    stats_scheme=https
+    curl_stats=(curl -sS -m 8 -o /dev/null -w '%{http_code}' --cacert /tls/ca.crt --connect-to localhost:8404:haproxy:8404 https://localhost:8404/stats)
+    unauth="HTTP $(docker exec "$node" "${curl_stats[@]}" 2>&1 || true)"
+    auth="HTTP $(printf 'user = "admin:%s"\n' "$STATS_PASSWORD" | docker exec -i "$node" "${curl_stats[@]}" -K - 2>&1 || true)"
+fi
+echo "stats scheme: $stats_scheme"
+if grep -q '401' <<< "$unauth"; then pass "HAProxy stats page ($stats_scheme) without credentials is refused" "$(tr -s ' ' <<< "$unauth" | first)"; else fail "stats page without credentials" "$unauth"; fi
+if grep -q '200' <<< "$auth"; then pass "HAProxy stats page ($stats_scheme) with the right credentials works" "$(tr -s ' ' <<< "$auth" | first)"; else fail "stats page with credentials" "$auth"; fi
 expect_denied "no Docker socket inside the RustFS container" "$node" 10001 'ls /var/run/docker.sock' 'no such file'
 
 if [ "$fails" -gt 0 ]; then
