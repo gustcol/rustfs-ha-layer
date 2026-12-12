@@ -1,0 +1,22 @@
+# Inputs of tools/import-layer.sh. Tab separated.
+#
+#   name   type   ref   base
+#
+# type git: <ref> is a branch, tag or commit in the source repository (--repo). The files the
+#           layer added or changed are those in "git diff <merge-base of base and ref>..<ref>".
+#           Rows of mode "tree" in mapping.tsv export a whole directory at <ref> instead.
+# type dir: <ref> is a file or directory under the reports directory (--reports-dir). It is
+#           not version controlled, so the lock records a content hash instead of a commit.
+#           <base> is unused and set to "-".
+#
+# --ref NAME=REF on the command line overrides <ref> for one run.
+
+ha-layer	git	ha-layer	1.0.7
+encryption-layer	git	encryption-layer	1.0.7
+backup-drill	git	backup-drill	1.0.7
+ha-observability	git	ha-observability	1.0.7
+container-hardening	git	container-hardening	ha-layer
+two-site-replication	git	two-site-replication	1.0.7
+perf-harness	dir	perf-harness	-
+perf-results	dir	perf-results	-
+s3-compat	dir	s3-compat-20261212.md	-

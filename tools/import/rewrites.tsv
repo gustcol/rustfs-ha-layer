@@ -1,0 +1,56 @@
+# Text rewrites applied to imported files after they are placed. Tab separated.
+#
+#   destination glob   kind   from   to
+#
+# The glob is matched against the destination path ("*" also matches "/"). Rules run in file
+# order, each on the output of the previous one, and always on a fresh export, so a rule is
+# applied exactly once per import.
+#
+# kind lit:      replace every occurrence of the literal <from> with <to>
+# kind re:       Perl regex <from>; <to> may use $1..$9
+# kind dropline: delete lines matching the Perl regex <from>
+# kind dropsec:  delete the Markdown section whose "## " heading text equals <from>, up to the
+#                next "## " heading
+#
+# A rule that changes nothing in any file is reported in the summary, because it usually means
+# the source moved on and the rule needs updating.
+
+# 1. Compose stacks and HAProxy configs of the base layer.
+*	re	\.docker/compose/docker-compose\.test-([a-z-]+)\.yaml	deploy/compose/$1.yaml
+*	re	\.docker/compose/haproxy/haproxy-(distributed|readonly|cached)\.cfg	deploy/haproxy/$1.cfg
+deploy/compose/*.yaml	re	\./haproxy/haproxy-(distributed|readonly|cached)\.cfg	../haproxy/$1.cfg
+scripts/bench/*	re	(?<![\w./-])docker-compose\.test-([a-z-]+)\.yaml	$1.yaml
+docs/*	re	(?<![\w./-])docker-compose\.test-([a-z-]+)\.yaml	deploy/compose/$1.yaml
+docs/*	re	(?<![\w./-])haproxy-(distributed|readonly|cached)\.cfg	deploy/haproxy/$1.cfg
+deploy/observability/*	re	(?<![\w./-])haproxy-(distributed|readonly|cached)\.cfg	deploy/haproxy/$1.cfg
+scripts/bench/benchmark.sh	lit	COMPOSE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"	COMPOSE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../deploy/compose" && pwd)"
+
+# 2. Component directories.
+*	re	\.docker/compose/encryption(?![\w-])	deploy/encryption
+*	re	\.docker/compose/hardening(?![\w-])	deploy/hardening
+*	re	\.docker/compose/two-site(?![\w-])	deploy/two-site
+*	re	\.docker/observability/ha(?![\w-])	deploy/observability
+deploy/encryption/*	lit	../../../scripts/	../../scripts/
+
+# 3. The derived chart lives in helm/rustfs-ha.
+*	re	(?<![\w-])helm/rustfs(?![\w-])	helm/rustfs-ha
+deploy/observability/scripts/gen_helm_rule.py	lit	HA.parents[2]	HA.parents[1]
+deploy/observability/scripts/gen_helm_rule.py	lit	"helm" / "rustfs" /	"helm" / "rustfs-ha" /
+deploy/observability/scripts/test-helm-rule.sh	lit	$here/../../../helm/	$here/../../helm/
+deploy/observability/README.md	lit	../../../	../../
+
+# 4. Links to upstream files that this repository does not carry.
+docs/PBS-INTEGRATION.md	lit	](../deploy/build/rustfs.run.md)	](https://github.com/rustfs/rustfs/blob/1.0.7/deploy/build/rustfs.run.md)
+docs/REPLICA-CONSISTENCY.md	lit	(`.docker/compose/benchmark-results/alpha83/`)	(kept on the historical branch, see [HISTORY.md](HISTORY.md))
+
+# 5. Porting notes: drop the parts about upstream files this repository never carries.
+docs/PORTING-1.0.7.md	dropsec	Upstream files not carried
+docs/PORTING-1.0.7.md	dropsec	Upstream-only material that needs a decision before publication (not removed)
+docs/PORTING-1.0.7.md	dropline	^\| Root `README\.md`, `\.gitignore` additions \|
+docs/PORTING-1.0.7.md	lit	 (worktree `rustfs-ha-improve`)
+docs/PORTING-1.0.7.md	lit	 (worktree `rustfs-ha-harden`)
+docs/PORTING-1.0.7.md	lit	cd .docker/compose	cd deploy/compose
+docs/PORTING-1.0.7.md	lit	./benchmark.sh	../../scripts/bench/benchmark.sh
+
+# 6. Example addresses: use the documentation range (RFC 5737) instead of a private one.
+deploy/encryption/gen-certs.sh	lit	IP:10.0.0.5	IP:192.0.2.5

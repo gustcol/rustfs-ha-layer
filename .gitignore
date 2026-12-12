@@ -1,0 +1,37 @@
+# Environment files with real values. Only *.example files are committed.
+.env
+.env.*
+!.env.example
+*.env
+!*.env.example
+
+# Generated certificates, keys and secrets.
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+*.pfx
+*.jks
+deploy/encryption/certs/
+deploy/encryption/secrets/
+deploy/encryption/.stack-state
+deploy/hardening/secrets/
+deploy/two-site/certs/
+deploy/two-site/secrets/
+
+# Local publication policy (names that must not be published).
+*.local
+private-policy*
+
+# Run output.
+deploy/compose/benchmark-results/
+bench/harness/out/
+.cache/
+*.tgz
+
+# OS files.
+.DS_Store
+
+# Local tool config
+.claude/

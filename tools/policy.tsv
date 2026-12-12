@@ -1,0 +1,42 @@
+# Publication policy shared by tools/check-private.sh and tools/import-layer.sh.
+#
+# Rows are tab separated:
+#   term   <perl regex>              case-insensitive; checked against file contents and file paths
+#   deny   <glob>                    path glob an import refuses (matched against source and destination paths)
+#   allow  <path>  <fixed string>    a known, reviewed line in <path> that a term may match
+#
+# Names of machines, people and accounts are not listed here, because this file is public.
+# Keep them in a local policy file with the same format and pass it with --policy or the
+# RUSTFS_HA_POLICY environment variable (CI reads it from a repository secret).
+
+# Private address ranges (RFC 1918).
+term	(?<![\d.])10\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![\d])
+term	(?<![\d.])192\.168\.\d{1,3}\.\d{1,3}(?![\d])
+term	(?<![\d.])172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}(?![\d])
+# Home directories on workstations.
+term	/Users/[^/\s"'`]+
+# Private keys.
+term	-----BEGIN [A-Z ]*PRIVATE KEY-----
+
+# Files an import never brings in.
+deny	.DS_Store
+deny	*/.DS_Store
+deny	crates/*
+deny	rustfs/src/*
+deny	Cargo.*
+deny	*/Cargo.*
+deny	*.pem
+deny	*.key
+deny	*.crt
+deny	*.csr
+deny	*.p12
+deny	*.pfx
+deny	*.jks
+deny	*/id_rsa*
+deny	*/id_ed25519*
+deny	*/certs/*
+deny	*/secrets/*
+
+# Reviewed lines.
+allow	helm/rustfs-ha/values.yaml	loadBalancerSourceRanges: [] # Restrict client IPs (e.g. ["10.0.0.0/8"])
+allow	deploy/observability/scripts/check_ha_assets.py	if "/Users/" in raw or "/home/" in raw:
