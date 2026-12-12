@@ -20,7 +20,7 @@ need docker mc dd cmp openssl
 
 prefix=${1:-rustfsha-hard-wp}
 rustfs=${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
-haproxy=${HAPROXY_IMAGE:-haproxy:3.0.30-alpine@sha256:d2b3567d836f3b7d174edb6d6f611ed5308e7966e53a9cd9a597e0415a298efd}
+haproxy=${HAPROXY_IMAGE:-haproxy:3.2.28-alpine@sha256:eafff59d618230cbbfac285637a1d4e8320b44f36d5fafde41926e86b2bb126e}
 work=$(mktemp -d)
 ak=$(openssl rand -hex 10)
 sk=$(openssl rand -hex 20)

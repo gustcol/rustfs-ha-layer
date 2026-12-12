@@ -1,0 +1,154 @@
+# Hardening override for the encrypted distributed stack on branch `encryption-layer`
+# (deploy/encryption/docker-compose.distributed.yml plus docker-compose.openbao.yml).
+# Same pattern as ../docker-compose.hardening.distributed.yaml. It is passed as a third -f file; see
+# scripts/hardening/encryption-test.sh, which does that on a scratch copy of the encryption directory
+# without editing it.
+#
+# What differs from the plain stack:
+#   - OpenBao runs as its image's own user (100:1000) with no capabilities. Its entrypoint would
+#     otherwise start as root and chown its directories with su-exec. It needs no IPC_LOCK because
+#     openbao.hcl sets disable_mlock = true.
+#   - The stats password reaches HAProxy as a file (secrets/hard-stats-password, written by
+#     encryption-test.sh from .env) and a wrapper entrypoint exports it for HAProxy only. A secret taken
+#     from an environment variable does not work here: Compose copies those into the container, which
+#     fails with a read-only root.
+#   - The default network becomes internal. HAProxy and OpenBao also join `edge`, so their loopback
+#     ports still work. Containers the verification scripts attach to the default network are unaffected.
+#   - Only the TLS edge port of HAProxy is published; the stats port is not.
+#   - TLS keys and the KMS secret id stay as read-only bind mounts, readable through the group_add
+#     of the base file (CERT_GID).
+
+x-hardening-common: &hardening-common
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: !override
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+  stop_grace_period: 30s
+
+x-rustfs-hardened: &rustfs-hardened
+  <<: *hardening-common
+  user: "10001:10001"
+  init: true
+  environment:
+    # The image default is /logs, which a read-only root cannot create. Empty means stdout.
+    RUSTFS_OBS_LOG_DIRECTORY: ""
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+  ulimits:
+    nofile: {soft: 65536, hard: 65536}
+    core: 0
+  memswap_limit: "${ENC_NODE_MEM:-2G}"
+  deploy:
+    resources:
+      limits:
+        cpus: "${ENC_NODE_CPUS:-2}"
+        memory: "${ENC_NODE_MEM:-2G}"
+        pids: 2048
+  depends_on:
+    init-perms:
+      condition: service_completed_successfully
+
+services:
+  init-perms:
+    <<: *hardening-common
+    image: "${RUSTFS_IMAGE:?run ./stack.sh init}"
+    user: "0:0"
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    network_mode: none
+    restart: "no"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for d in /vol/node0 /vol/node1 /vol/node2 /vol/node3; do
+          bad=$$(find "$$d" -maxdepth 2 \( ! -user 10001 -o ! -group 10001 \) -print -quit)
+          if [ -n "$$bad" ]; then
+            echo "fixing ownership of $$d"
+            chown -R 10001:10001 "$$d"
+          fi
+        done
+    volumes:
+      - dist-node0-data:/vol/node0
+      - dist-node1-data:/vol/node1
+      - dist-node2-data:/vol/node2
+      - dist-node3-data:/vol/node3
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 128M, pids: 32}
+    memswap_limit: 128m
+
+  node0:
+    <<: *rustfs-hardened
+  node1:
+    <<: *rustfs-hardened
+  node2:
+    <<: *rustfs-hardened
+  node3:
+    <<: *rustfs-hardened
+
+  haproxy:
+    <<: *hardening-common
+    user: "99:99"
+    environment: !override
+      ENC_SCHEME: "${ENC_SCHEME:-https}"
+      ENC_TLS_MODE: "${ENC_TLS_MODE:-hybrid}"
+      ENC_MIN_TLS: "${ENC_MIN_TLS:-TLSv1.2}"
+    secrets:
+      - haproxy_stats_password
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        HAPROXY_STATS_PASSWORD="$$(cat /run/secrets/haproxy_stats_password)"
+        [ -n "$$HAPROXY_STATS_PASSWORD" ] || { echo "empty stats password" >&2; exit 1; }
+        export HAPROXY_STATS_PASSWORD
+        exec docker-entrypoint.sh "$$@"
+      - haproxy-wrapper
+    command: ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+    ports: !override
+      - "${ENC_BIND_ADDR:-127.0.0.1}:${ENC_EDGE_PORT:?}:${ENC_EDGE_CPORT:?}"
+    networks: [default, edge]
+    # The plain config has no health listener, so check that the frontend accepts connections.
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "${ENC_EDGE_CPORT:?}"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+      core: 0
+    memswap_limit: 512m
+    deploy:
+      resources:
+        limits: {cpus: "${ENC_LB_CPUS:-1}", memory: 512M, pids: 256}
+    restart: unless-stopped
+
+  openbao:
+    <<: *hardening-common
+    user: "100:1000"
+    # `bao` as PID 1 would not reap orphaned children either (same reason as the RustFS nodes).
+    init: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+    networks: [default, edge]
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
+      core: 0
+    memswap_limit: 512m
+    deploy:
+      resources:
+        limits: {cpus: "1", memory: 512M, pids: 256}
+
+networks:
+  default:
+    internal: true
+  edge: {}
+
+secrets:
+  haproxy_stats_password:
+    file: ./secrets/hard-stats-password

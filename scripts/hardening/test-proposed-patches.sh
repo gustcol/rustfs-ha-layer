@@ -55,9 +55,9 @@ HAPROXY_STATS_PASSWORD=$(openssl rand -hex 8)
 export RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY HAPROXY_STATS_PASSWORD
 export RUSTFS_PROXY_PORT=$port HAPROXY_STATS_PORT=$((port + 1)) RUSTFS_BIND_ADDR=127.0.0.1
 if docker compose -p "$prefix-dist" -f deploy/compose/distributed.yaml up -d > "$work/dist-up.log" 2>&1; then
-    ok "patched distributed stack started and all nodes became healthy"
+    ok "distributed base stack (no patch needed now) started and all nodes became healthy"
 else
-    bad "patched distributed stack did not become healthy"; tail -n 5 "$work/dist-up.log"
+    bad "distributed base stack did not become healthy"; tail -n 5 "$work/dist-up.log"
 fi
 n0=$(docker compose -p "$prefix-dist" -f deploy/compose/distributed.yaml ps -q node0)
 if [ -n "$n0" ]; then
@@ -70,7 +70,7 @@ if mc --config-dir "$work/mc" --no-color --quiet mb t/prop > /dev/null 2>&1 \
     && mc --config-dir "$work/mc" --no-color --quiet cp "$work/obj" t/prop/obj > /dev/null 2>&1 \
     && mc --config-dir "$work/mc" --no-color --quiet cp t/prop/obj "$work/obj.back" > /dev/null 2>&1 \
     && cmp -s "$work/obj" "$work/obj.back"; then
-    ok "put and get through HAProxy work"
+    ok "put and get through HAProxy work (base distributed)"
 else
     bad "put and get through HAProxy failed"
 fi

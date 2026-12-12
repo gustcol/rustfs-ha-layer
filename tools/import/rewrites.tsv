@@ -100,3 +100,9 @@ deploy/hardening/*.yaml	lit	run from .docker/compose	run from deploy/compose
 # 8. Component READMEs moved one level up (.docker/compose/X/ to deploy/X/).
 deploy/hardening/README.md	lit	](../../../docs/	](../../docs/
 deploy/two-site/README.md	lit	](../../../docs/	](../../docs/
+
+# 9. Stack README of the base layer (deploy/compose/README.md).
+deploy/compose/README.md	re	(?<![\w./-])docker-compose\.test-([a-z-]+)\.yaml	$1.yaml
+deploy/compose/README.md	lit	cd .docker/compose	cd deploy/compose
+deploy/compose/README.md	lit	HAProxy configs are in `haproxy/`. `benchmark.sh` runs	HAProxy configs are in `../haproxy/`. `../../scripts/bench/benchmark.sh` runs
+deploy/compose/README.md	lit	`benchmark-results/`. The files in `benchmark-results/alpha83/` were measured on an older snapshot and say so.	`benchmark-results/` in this directory. Results measured on an older snapshot stay on the historical branch\n(see [docs/HISTORY.md](../../docs/HISTORY.md)).

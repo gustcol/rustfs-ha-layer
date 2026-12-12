@@ -19,7 +19,7 @@ GRYPE_IMAGE="${GRYPE_IMAGE:-anchore/grype:v0.122.1}"
 CACHE_VOLUME="rustfs-hardening-scan-cache"
 
 DEFAULT_RUSTFS_IMAGE="rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c"
-DEFAULT_HAPROXY_IMAGE="haproxy:3.0.30-alpine@sha256:d2b3567d836f3b7d174edb6d6f611ed5308e7966e53a9cd9a597e0415a298efd"
+DEFAULT_HAPROXY_IMAGE="haproxy:3.2.28-alpine@sha256:eafff59d618230cbbfac285637a1d4e8320b44f36d5fafde41926e86b2bb126e"
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)

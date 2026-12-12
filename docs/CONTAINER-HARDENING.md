@@ -17,8 +17,9 @@ Contents: [Findings](#findings-that-shaped-the-profile), [Threat model](#threat-
 
 ## Findings that shaped the profile
 
-1. **The nodes did not need root.** The distributed stack sets `user: root` and starts the node with
-   `mkdir -p /data/rustfs0 ... && exec /entrypoint.sh rustfs`. The official image runs as
+1. **The nodes did not need root.** The distributed stack as first tested set `user: root` and started the node with
+   `mkdir -p /data/rustfs0 ... && exec /entrypoint.sh rustfs` (the `ha-layer` branch has since dropped both; the
+   reasoning below is why that works and what remains). The official image runs as
    `rustfs` (uid 10001) and owns `/data` (mode 0750). `scripts/hardening/ownership-experiment.sh`
    shows what decides whether uid 10001 can write:
 
@@ -113,6 +114,8 @@ Notes on settings that are not obvious:
   to, not replaced. `!override` and `!reset` need Compose 2.24 or later.
 - Compose 2.26 rejects duplicate `security_opt` entries; the single-node override replaces the
   base file's list for that reason.
+- The hardened HAProxy configs follow the base file: `timeout check 3s` and `init-state fully-down` on the servers (the second is why a
+  fresh HAProxy answers 503 for a few seconds). HAProxy 3.2.28 is the image the base uses.
 - HAProxy's image stops with `SIGUSR1` (graceful). `hard-stop-after 25s` in the configuration and
   `stop_grace_period: 40s` keep a long S3 transfer from blocking a stop forever.
 - The HAProxy health check uses a loopback listener with `monitor-uri`, which HAProxy answers
@@ -199,14 +202,17 @@ What the differences changed in the profile:
 
 ## Test results
 
-All of this was run on 2026-12-12 with RustFS 1.0.7 (`sha256:69bd3c4d...`) and HAProxy 3.0.30
+The audit, smoke, restart and negative results below were run (again) on 2026-12-12 on the branch rebased onto `ha-layer` at
+`87e82b095`, with HAProxy 3.2.28 and the base files as they are there. The performance table and the notes on Host B's single-node
+run come from the earlier run on the older base (HAProxy 3.0.30, nodes still forced to root in the baseline) and were not repeated.
+All of this was run on 2026-12-12 with RustFS 1.0.7 (`sha256:69bd3c4d...`) and HAProxy 3.2.28
 (`sha256:d2b3567d...`). `scripts/hardening/run-host-test.sh` ran the sequence on each host and created only
 objects prefixed `rustfsha-hard` under one directory. At the end the driver counted containers, volumes and
 networks with the prefix: 0, 0 and 0 on both hosts.
 
 | Test | Host A | Host B |
 |------|--------|--------|
-| Audit of the unhardened base distributed stack (expected to fail) | FAIL, 45 failed checks | FAIL, 45 failed checks (started under the AppArmor profile above, because it cannot start otherwise) |
+| Audit of the base distributed stack with its nodes forced to root (expected to fail) | FAIL, 40 failed checks | FAIL, 40 failed checks (started under the AppArmor profile above, because it cannot start otherwise) |
 | `audit.sh`, hardened single-node layout, before and after the restarts | PASS, 55 checks each time, 3 containers | PASS, 55 checks each time, 3 containers |
 | `audit.sh`, hardened distributed layout, before and after the restarts | PASS, 109 checks each time, 6 containers | PASS, 109 checks each time, 6 containers |
 | S3 smoke through HAProxy, single node: create bucket, put, get, delete (and gone), 100 MB upload and download with checksum, list, recursive list, remove bucket | PASS, 13 of 13 | PASS, 13 of 13 |
@@ -214,18 +220,17 @@ networks with the prefix: 0, 0 and 0 on both hosts.
 | Multipart upload really used (part requests counted in the HAProxy access log) | 7 part requests | 6 part requests |
 | Restart each long-running container once (single node): healthy again, root filesystem still read-only, uid unchanged, canary object readable | PASS, 6 of 6 | PASS, 6 of 6 |
 | Same for the distributed layout (HAProxy and four nodes), then SIGKILL of node2: canary readable, 5 of 5 new writes succeed with the node down, node starts again healthy, objects written during the outage read back intact | PASS, 20 of 20 | PASS, 20 of 20 |
-| Negative tests, single node and distributed (read-only root, capabilities, uid, seccomp, AppArmor, pids, secrets, network) | PASS, 36 of 36 each | PASS, 35 of 35 each, plus one line naming the custom AppArmor profile |
+| Negative tests, single node and distributed (read-only root, capabilities, uid, seccomp, AppArmor, pids, secrets, network) | PASS, 36 of 36 each | PASS, 36 of 36 each (the custom AppArmor profile counts as enforced) |
 | Migration: object written by the unhardened (root) stack, stack stopped, hardened override started on the same volumes, init container fixed ownership, object read back with matching checksum | PASS | PASS |
-| Proposed patches to the existing files, tested without the override on new volumes: distributed starts as uid 10001 with no init container and S3 put and get work; single node with the patched helper starts and serves | PASS, 6 of 6 | not run: the unmodified base files cannot start under the stock AppArmor profile there |
+| Base distributed stack without the override on new volumes (starts as uid 10001 with no init container, S3 put and get work), and the single-node patch (patched helper starts and serves) | PASS, 6 of 6 | not run: the unmodified base files cannot start under the stock AppArmor profile there |
 | Cleanup: containers, volumes, networks with the prefix | 0, 0, 0 | 0, 0, 0 |
 
-Host B's single-node results come from a separate invocation (`run-host-test.sh --only-single`: audit 55 and 55,
-smoke 13 of 13, restarts 6 of 6, negative 35 of 35), because in the full run every start attempt of that
-layout hit the port bind error described above. The migration check was also repeated on its own
-(`--only-migration`) on both hosts, because the first full runs showed a bug in the test script (it kept using the port of the first
-stack after the second one had started on a new port). Both hosts passed that run, and the earlier
-migration observations were the same: the data directories were owned by root while the old stack ran and by 10001
-after the init container.
+On the rebased branch the full sequence ran in one go on both hosts with no start retries. The migration step now forces the nodes of
+the base stack to root with `docker-compose.baseline.root.yaml`, because the base no longer runs as root: 12 root-owned entries were
+present before the hardened start on each host, the init container changed them to 10001, and the object written earlier read back with
+a matching checksum on both hosts. One thing changed in the test driver: HAProxy 3.2 starts its servers `fully-down`, so right after
+`up` it answers 503 for a few seconds, and the driver now waits for `/health/ready` through the proxy before testing. Without that wait one
+migration check on Host B failed with a 503 (a test timing problem, not a stack fault).
 
 The negative tests (`scripts/hardening/negative.sh`), with the evidence each one prints:
 
@@ -301,7 +306,7 @@ next week, and the numbers below record one day.
 | Image | Digest |
 |-------|--------|
 | `rustfs/rustfs:1.0.7` | `sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c` (OCI index, amd64 and arm64) |
-| `haproxy:3.0.30-alpine` | `sha256:d2b3567d836f3b7d174edb6d6f611ed5308e7966e53a9cd9a597e0415a298efd` (OCI index) |
+| `haproxy:3.2.28-alpine` | `sha256:eafff59d618230cbbfac285637a1d4e8320b44f36d5fafde41926e86b2bb126e` (OCI index) |
 | `busybox:stable` (Helm init container) | `sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662` |
 
 Both test hosts had the same RustFS and HAProxy digests locally (`docker image inspect`).
@@ -313,7 +318,7 @@ Counts are CRITICAL / HIGH / MEDIUM / LOW.
 | Image | Trivy | Grype | Gate (HIGH or CRITICAL) |
 |-------|-------|-------|--------------------------|
 | RustFS 1.0.7 | 0 / 7 / 4 / 6, all with a fixed version | 0 / 13 / 23 / 0 (all HIGH fixed; 19 of the MEDIUM unfixed) | **fails** |
-| HAProxy 3.0.30-alpine | 0 / 7 / 11 / 10, all with a fixed version | 1 / 21 / 14 / 0 (the CRITICAL and all HIGH fixed; 7 of the MEDIUM unfixed) | **fails** |
+| HAProxy 3.2.28-alpine | 0 / 0 / 0 / 0 | 0 / 9 / 1 / 0 (the 9 HIGH are unfixed, the MEDIUM is fixed) | **passes Trivy, fails Grype** |
 
 Notable findings, all in Alpine 3.24 packages:
 
@@ -322,10 +327,10 @@ Notable findings, all in Alpine 3.24 packages:
   CVE-2026-107493 and CVE-2026-121482 (PEM and CMS parsing, fixed in 3.5.9-r2 and 3.5.10-r0).
 - busybox, busybox-binsh and ssl_client 1.37.0-r31 on both images: CVE-2026-140044 (information disclosure through an
   unconfigured httpd document root, fixed in 1.37.0-r32).
-- HAProxy image only: Grype also reports CVE-2026-107496, CVE-2026-88823, CVE-2026-95691 and CVE-2026-95692
-  (OpenSSL, fixed in 3.5.9-r1) and rates CVE-2026-4738 in zlib 1.3.2-r1 CRITICAL (fixed in 1.4-r0).
-  Trivy rates the zlib one MEDIUM. The Grype rating comes from the CNA's CVSS 4.0 vector, and the
-  description names another project's bundled copy of zlib while Alpine's tracker lists the package as affected. It was not analyzed further.
+- HAProxy 3.2.28 image (Alpine 3.24 with BusyBox 1.38.0-r9): Trivy reports nothing. Grype reports 9 HIGH, which are three
+  BusyBox CVEs (CVE-2026-38753 awk use-after-free, CVE-2026-38754 and CVE-2026-38755 `ash` heap overflows), each counted for the
+  packages `busybox`, `busybox-binsh` and `ssl_client`. None has a fixed version yet. Its OpenSSL is not flagged. The earlier
+  3.0.30 image had 7 (Trivy) and 22 (Grype) HIGH or CRITICAL findings, so the move to 3.2.28 removed most of them.
 - Neither scanner lists a language package in the RustFS image, so the Rust binary's crate dependencies are not
   covered by these counts and the counts say nothing about them.
 
@@ -337,7 +342,7 @@ image ever uses OpenSSL's QUIC code). The gate fails on both images today. The r
 
 ### SBOM
 
-Syft produced CycloneDX JSON and SPDX JSON for both images. RustFS has 38 CycloneDX packages (37 in SPDX), HAProxy 26
+Syft produced CycloneDX JSON and SPDX JSON for both images. RustFS has 38 CycloneDX packages (37 in SPDX), HAProxy 3.2.28 has 26
 (25). The CycloneDX count includes one operating system entry.
 
 ### Signatures and provenance
@@ -345,7 +350,7 @@ Syft produced CycloneDX JSON and SPDX JSON for both images. RustFS has 38 Cyclon
 Checked with `cosign tree`, the registry's referrers API and `docker buildx imagetools inspect`
 (`scripts/hardening/verify-signatures.sh`):
 
-| | RustFS 1.0.7 | HAProxy 3.0.30-alpine |
+| | RustFS 1.0.7 | HAProxy 3.2.28-alpine |
 |-|--------------|------------------------|
 | cosign signature | none found | none found |
 | OCI referrers | 0 | 0 |
@@ -380,7 +385,8 @@ and none was invented. The only integrity protection is the pin by digest, which
 
 ## Known findings and accepted risks
 
-1. **Both upstream images fail the HIGH and CRITICAL scan gate** (see above). All have fixes in Alpine; the fix is
+1. **Both upstream images fail the HIGH and CRITICAL scan gate** (see above): RustFS in both scanners (all with fixes in
+   Alpine), HAProxy 3.2.28 in Grype only (three unfixed BusyBox CVEs). The fix is
    a rebuilt image from upstream, which this layer does not control. The risk is accepted until then, with the other
    controls (non-root, no capabilities, internal network, no published backend ports) limiting what an exploit would reach.
    Reachability of the individual findings was not assessed.
@@ -408,6 +414,37 @@ and none was invented. The only integrity protection is the pin by digest, which
 11. **`RUSTFS_UNSAFE_BYPASS_DISK_CHECK`** is `true` in the test runs because the four data directories share one device. A real
     deployment gives each its own disk and removes it.
 12. **Compose 2.24 or later** is required by the overrides (`!override`, `!reset`).
+
+## Encrypted stacks (branch `encryption-layer`)
+
+`deploy/hardening/encryption/docker-compose.hardening.distributed.yml` applies the same pattern to the encrypted
+distributed stack (HAProxy with TLS, four nodes with TLS on every hop, OpenBao Transit for server-side encryption) as a third `-f`
+file. It was written against commit `40d2cf6f1`, read with `git archive`; that branch's other files were not edited.
+`scripts/hardening/encryption-test.sh` copies the encryption directory to a scratch location, adds the override, patches only the
+copy of `stack.sh` so that `docker compose` also receives it (and skips two helper steps that need the pq verification images), starts
+the stack and runs the audit and the smoke test over TLS.
+
+It was cheap, because nothing needed extra capabilities:
+
+- **OpenBao** needs no `IPC_LOCK`: its configuration sets `disable_mlock = true`. Its image entrypoint would start as root and `chown` with
+  `su-exec`, so the override runs it directly as the image's own user (100:1000), with `cap_drop: [ALL]`, a read-only root and a small tmpfs.
+  Its raft data volume keeps working because the image owns the mount point. It also gets `init: true`, which the audit asked for.
+- **RustFS nodes**: as in the plain override (10001:10001, read-only root, tmpfs, limits, init container for ownership), plus
+  `RUSTFS_OBS_LOG_DIRECTORY=""` because the default `/logs` cannot be created on a read-only root. Certificates and the KMS secret id stay
+  as read-only bind mounts read through the base file's `group_add`.
+- **HAProxy**: stats password from a file with the wrapper entrypoint. A Compose secret taken from an environment variable does not work
+  with a read-only root (Compose copies it in and refuses), so the test writes the password to `secrets/hard-stats-password`. The base
+  config has no health listener, so the health check is a TCP connect to the TLS frontend port.
+- **Network**: `default` becomes internal; HAProxy and OpenBao also join `edge` to keep their loopback ports. Only the TLS edge port is
+  published by HAProxy.
+
+Result on Host A (the stock AppArmor profile works there): the stack came up (OpenBao initialized and unsealed, Transit key and AppRole
+created, four nodes healthy), `audit.sh` passed 126 checks on 7 containers with 0 failures and 0 warnings, and the smoke test over TLS
+(`ENC_SSE=sse-s3`, hybrid TLS mode) passed 12 of 12 steps (the multipart check is skipped because it needs the HAProxy container's access log of the plain stack). The stack and its scratch directory were removed afterwards.
+Three first attempts failed and were fixed in the override: nodes could not create `/logs`; a secret from an environment variable cannot be
+used with a read-only root; and the audit asked for `init: true` on OpenBao.
+Not done for the encrypted stacks: the read-only topology (its replicas do not start on 1.0.7), the HSM variant, the negative tests (they
+assume plain-HTTP stats), and a run on Host B.
 
 ## What is not covered
 
@@ -478,16 +515,14 @@ invocation itself was not re-checked against its current documentation in this w
 The patches in `deploy/hardening/proposed/` are made against the files as they are on
 `ha-layer` and were applied to a scratch copy and tested (`scripts/hardening/test-proposed-patches.sh`).
 
-1. `deploy/compose/distributed.yaml`: replace `user: root` with
-   `user: "10001:10001"` and remove the custom `entrypoint` and `command`, whose only job was the
-   `mkdir`. The entrypoint script creates the directories itself, and a new named volume at `/data`
-   is owned by 10001. This works for new volumes only; volumes written by the old root stack
-   need the init container of the override once.
-2. `docker-compose-simple.yml`: pin the image by digest instead of `latest`, bind the published
-   ports to loopback, and give the permission helper the pinned RustFS image, `cap_drop: [ALL]`,
+1. `docker-compose-simple.yml`: pin the image by digest instead of `latest`, bind the published
+   ports to loopback, and give the permission helper the pinned RustFS image, `entrypoint: []`, `cap_drop: [ALL]`,
    `cap_add: [CHOWN, DAC_READ_SEARCH]`, no network and a read-only root, instead of an unpinned
    alpine with all capabilities.
 
-Neither patch adds the read-only root, capability drop, limits, secrets or network separation; those
-stay in the override files so that the base files remain simple.
+There is no patch for `deploy/compose/distributed.yaml` any more: the `ha-layer` tip already runs as
+uid 10001 without a custom entrypoint and has `no-new-privileges` and `nofile` limits (an earlier version of this work proposed
+exactly that change). What the base still lacks for the distributed layout is covered by the override.
 
+The patch does not add the read-only root, capability drop, limits, secrets or network separation; those
+stay in the override files so that the base files remain simple.

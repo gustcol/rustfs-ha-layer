@@ -1,0 +1,12 @@
+# Test aid only. Reproduces the layer's earlier distributed stack, whose nodes ran as root, so the
+# migration to the hardened override can be tested: data written by root-run nodes is root-owned.
+# compose.sh --baseline-root adds this file to the base file.
+services:
+  node0:
+    user: root
+  node1:
+    user: root
+  node2:
+    user: root
+  node3:
+    user: root

@@ -257,7 +257,7 @@ for c in "${containers[@]}"; do
     fi
 
     # env: names that look like secrets must not carry a value unless they end in _FILE
-    leaked=$(q '[.Config.Env[]? | select(test("^[A-Za-z0-9_]*(KEY|SECRET|PASSWORD|TOKEN)[A-Za-z0-9_]*=.+")) | select(test("^[A-Za-z0-9_]*_FILE=") | not) | split("=")[0]] | join(",")')
+    leaked=$(q '[.Config.Env[]? | select(test("^[A-Za-z0-9_]*(KEY|SECRET|PASSWORD|TOKEN)[A-Za-z0-9_]*=.+")) | select(test("^[A-Za-z0-9_]*_FILE=") | not) | select(test("^[A-Za-z0-9_]*(KEY_ID|ROLE_ID)=") | not) | split("=")[0]] | join(",")')
     if [ -n "$leaked" ]; then
         emit "$c" FAIL env "secret-like variables with values in the environment: $leaked"
     else

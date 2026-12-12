@@ -25,7 +25,9 @@
 x-hardening-common: &hardening-common
   read_only: true
   cap_drop: [ALL]
-  security_opt:
+  # The base file also lists no-new-privileges and Compose 2.26 rejects a duplicate entry,
+  # so replace the list instead of merging.
+  security_opt: !override
     # https://docs.docker.com/engine/reference/run/#security-configuration
     - no-new-privileges:true
   logging: &hardening-logging

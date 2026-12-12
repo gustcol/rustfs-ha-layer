@@ -51,7 +51,7 @@ secrets="$work/secrets"
 out="$work/out"
 
 RUSTFS_IMAGE_DEFAULT="rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c"
-HAPROXY_IMAGE_DEFAULT="haproxy:3.0.30-alpine@sha256:d2b3567d836f3b7d174edb6d6f611ed5308e7966e53a9cd9a597e0415a298efd"
+HAPROXY_IMAGE_DEFAULT="haproxy:3.2.28-alpine@sha256:eafff59d618230cbbfac285637a1d4e8320b44f36d5fafde41926e86b2bb126e"
 
 C="$here/compose.sh"
 port_main=$(free_port 18400)
@@ -116,16 +116,25 @@ pick_port() {
     if [ "$low" -gt 3000 ]; then free_port $((low - 700 + RANDOM % 600)); else free_port $((18400 + RANDOM % 400)); fi
 }
 
+# wait_proxy_ready: HAProxy starts servers "fully-down" and needs a few health checks before it routes.
+wait_proxy_ready() {
+    local end=$((SECONDS + 90))
+    until curl -fs -m 3 -o /dev/null "http://127.0.0.1:$port_main/health/ready"; do
+        [ "$SECONDS" -lt "$end" ] || return 1
+        sleep 2
+    done
+}
+
 up_stack() {
     local layout=$1 log=$2 purge=0 flag=() attempt n
     shift 2
     for a in "$@"; do
-        case "$a" in --baseline) flag=(--baseline) ;; --purge) purge=1 ;; esac
+        case "$a" in --baseline | --baseline-root) flag=("$a") ;; --purge) purge=1 ;; esac
     done
     for attempt in 1 2 3 4 5; do
         port_main=$(pick_port)
         export RUSTFS_PROXY_PORT="$port_main"
-        if "$C" "${flag[@]}" "$layout" up -d > "$log" 2>&1; then return 0; fi
+        if "$C" "${flag[@]}" "$layout" up -d > "$log" 2>&1 && wait_proxy_ready; then return 0; fi
         echo "$(basename "$log") attempt $attempt failed (port $port_main)" >> "$out/retries.txt"
         ss -tanH "( sport = :$port_main )" 2>&1 | head -n 5 >> "$out/retries.txt"
         for n in $(project_containers "$RUSTFS_PROJECT_NAME"); do
@@ -206,7 +215,7 @@ if [ "$only_single" = 0 ]; then
 phase "20 distributed layout"
 export RUSTFS_PROJECT_NAME="$prefix-dist"
 # the original stack, as the layer ships it
-run_to 20-dist-baseline-up.txt up_stack distributed "$out/20-dist-baseline-up.txt" --baseline --purge
+run_to 20-dist-baseline-up.txt up_stack distributed "$out/20-dist-baseline-up.txt" --baseline-root --purge
 run_to 21-dist-baseline-audit.txt "$here/audit.sh" -p "$prefix-dist" --quiet
 mapfile -t base_containers < <(project_containers "$prefix-dist")
 docker inspect -f '{{.Name}} user={{printf "%q" .Config.User}} readonly={{.HostConfig.ReadonlyRootfs}} caps_dropped={{.HostConfig.CapDrop}} secopt={{.HostConfig.SecurityOpt}}' "${base_containers[@]}" > "$out/22-dist-baseline-inspect.txt" 2>&1
@@ -223,7 +232,7 @@ mc --config-dir "$mig_dir/mc" --no-color --quiet cp "$mig_dir/migrate.bin" hard/
     echo "owners of the data directory on node0 volume while the stack still runs as root:"
     docker run --rm --pull never --entrypoint sh -v "$prefix-dist_dist-node0-data:/d:ro" "$RUSTFS_IMAGE_DEFAULT" -c 'find /d -maxdepth 2 -exec stat -c "%u:%g %n" {} + 2>&1' 2>&1 || true
 } >> "$out/24-migration-write.txt"
-"$C" --baseline distributed down --remove-orphans > "$out/25-dist-baseline-down.txt" 2>&1
+"$C" --baseline-root distributed down --remove-orphans > "$out/25-dist-baseline-down.txt" 2>&1
 # the hardened override on the same volumes
 run_to 26-dist-hardened-up.txt up_stack distributed "$out/26-dist-hardened-up.txt"
 # the published port is chosen again on every start, so point the client at the new one

@@ -33,7 +33,10 @@ load_client_env "$secrets"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-export MC_HOST_hard="http://${S3_ACCESS_KEY}:${S3_SECRET_KEY}@${endpoint}"
+# SMOKE_SCHEME=https and SMOKE_CA=<ca file> test a TLS endpoint (the encrypted stacks).
+scheme=${SMOKE_SCHEME:-http}
+if [ -n "${SMOKE_CA:-}" ]; then mkdir -p "$work/mc/certs/CAs" && cp "$SMOKE_CA" "$work/mc/certs/CAs/ca.crt"; fi
+export MC_HOST_hard="${scheme}://${S3_ACCESS_KEY}:${S3_SECRET_KEY}@${endpoint}"
 mcq() { mc --config-dir "$work/mc" --no-color --quiet "$@"; }
 bucket="smoke-$(date +%s)-$RANDOM"
 

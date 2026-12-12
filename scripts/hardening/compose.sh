@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run docker compose for one of the layer's stacks with the hardening override applied.
 #
-#   compose.sh [--baseline] <distributed|single> <docker compose arguments...>
+#   compose.sh [--baseline | --baseline-root] <distributed|single> <docker compose arguments...>
 #
 # Examples:
 #   RUSTFS_SECRETS_DIR=$HOME/rustfs-secrets compose.sh distributed up -d
@@ -20,7 +20,7 @@
 # HAPROXY_STATS_PASSWORD are set (the ":?" interpolation). In hardened mode this script sets
 # them to a placeholder so the file loads; the override removes them from the containers
 # and delivers the real values as files. With --baseline the real values are exported,
-# which reproduces the original stack for comparison. --baseline is not available for the
+# which reproduces the base stack for comparison. --baseline-root also runs the nodes as root, like the layer's earlier stack. --baseline is not available for the
 # single layout, whose base file hard-codes its credentials.
 set -euo pipefail
 
@@ -29,9 +29,11 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/common.sh"
 
 baseline=0
+baseline_root=0
 case "${1:-}" in
     -h | --help | "") sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     --baseline) baseline=1; shift ;;
+    --baseline-root) baseline=1; baseline_root=1; shift ;;
 esac
 
 layout=${1:-}
@@ -70,6 +72,9 @@ esac
 
 if [ "$baseline" = 0 ]; then
     files+=(-f "$override")
+fi
+if [ "$baseline_root" = 1 ]; then
+    files+=(-f ../hardening/docker-compose.baseline.root.yaml)
 fi
 if [ -n "${RUSTFS_APPARMOR_PROFILE:-}" ]; then
     if [ "$baseline" = 1 ]; then

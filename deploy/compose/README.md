@@ -1,34 +1,98 @@
-# Compose stacks
+# HA test stacks
 
-Four stacks that compare ways to scale reads behind HAProxy. They share `.env.example` (copy it to
-`.env` in this directory; Compose reads it from here) and the HAProxy configs in
-[`../haproxy`](../haproxy). Every stack has a fixed project name, so `down -v` only removes its own
-volumes, and every port binds to `127.0.0.1` unless `RUSTFS_BIND_ADDR` says otherwise. Images are
-pinned by digest.
+Four Docker Compose stacks compare ways to scale an S3 endpoint built on RustFS. They use official upstream
+images pinned by digest and need no build. They are test stacks for one host, not production manifests.
 
-| File | Approach | HAProxy config | Runs on 1.0.7 |
-|------|----------|----------------|---------------|
-| `distributed.yaml` | A: 4 erasure-coded nodes, any node serves any request | `../haproxy/distributed.cfg` | yes |
-| `readonly.yaml` | B: 1 writer and 4 read-only replicas of its volume | `../haproxy/readonly.cfg` | no |
-| `cached.yaml` | C: B plus the HAProxy HTTP cache for presigned GETs | `../haproxy/cached.cfg` | no |
-| `moka-cache.yaml` | D: B plus RustFS's in-process object data cache | `../haproxy/readonly.cfg` | no |
+| File | Approach | Image default | Status |
+|------|----------|---------------|--------|
+| `distributed.yaml` | A: 4 erasure-coded nodes behind HAProxy | `rustfs/rustfs:1.0.7` | Tested on 1.0.7 (smoke, failure behavior, benchmark run). |
+| `readonly.yaml` | B: 1 writer + 4 read-only replicas behind HAProxy | `rustfs/rustfs:1.0.4` | Tested with 1.0.4 replicas, with a 1.0.4 or a 1.0.7 writer. Does not start with a 1.0.7 replica. |
+| `cached.yaml` | C: B + HAProxy HTTP cache (presigned GETs only) | `rustfs/rustfs:1.0.4` | Starts and benchmarks. Benchmark use only: a cache hit outlives a delete, a revoked key and an expired presign for up to 300 s. |
+| `moka-cache.yaml` | D: B + object data cache | `rustfs/rustfs:1.0.7` | Experimental. Does not start (see below). |
 
-B, C and D stop at startup because RustFS 1.0.7 refuses a read-only data directory. They are kept
-for when that changes; [docs/REPLICA-CONSISTENCY.md](../../docs/REPLICA-CONSISTENCY.md) has the
-details and the options.
+HAProxy configs are in `../haproxy/`. `../../scripts/bench/benchmark.sh` runs one or more approaches and writes results to
+`benchmark-results/` in this directory. Results measured on an older snapshot stay on the historical branch
+(see [docs/HISTORY.md](../../docs/HISTORY.md)).
+
+## Running a stack
+
+All stacks need `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` and `HAPROXY_STATS_PASSWORD`. Put them in a `.env`
+file next to the compose file (mode 600) or export them; `.env.example` lists every variable. Do not use the
+default `rustfsadmin` pair: neither RustFS nor these files refuse it, they only warn (see "Credentials").
 
 ```bash
-cp .env.example .env            # then fill in the three required values
-docker compose -f distributed.yaml up -d --wait
-docker compose -f distributed.yaml down -v
+cd deploy/compose
+umask 077
+{ echo RUSTFS_ACCESS_KEY="$(openssl rand -hex 12)"
+  echo RUSTFS_SECRET_KEY="$(openssl rand -hex 24)"
+  echo HAPROXY_STATS_PASSWORD="$(openssl rand -hex 16)"; } > .env
+docker compose -f distributed.yaml up -d
+curl -sf http://127.0.0.1:8090/health/ready
+docker compose -f distributed.yaml down -v   # removes only this project
 ```
 
-`RUSTFS_IMAGE` swaps the RustFS image, for example to test a release candidate. The benchmark driver
-is [`scripts/bench/benchmark.sh`](../../scripts/bench/benchmark.sh); it writes its output to
-`benchmark-results/` in this directory, which git ignores.
+Variables:
 
-The distributed stack sets `RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true` because its four "drives" per node
-share one volume. Remove it on real hardware, where every drive is its own disk.
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `RUSTFS_PROJECT_NAME` | `rustfs-ha-test-<approach>` | Compose project name. Every container, volume and network name starts with it (no `container_name` is set), so a second copy can run beside another deployment. |
+| `RUSTFS_PROXY_PORT`, `RUSTFS_WRITER_PORT`, `HAPROXY_STATS_PORT` | 8090, 8091, 8405 | Host ports. Change them when another service uses them. |
+| `RUSTFS_BIND_ADDR` | `127.0.0.1` | Address the published ports bind to. |
+| `RUSTFS_IMAGE` | see table | RustFS image for all RustFS containers. |
+| `RUSTFS_WRITER_IMAGE` | `RUSTFS_IMAGE` | Replica stacks only: image for the writer alone. |
 
-Everything here except this README is imported from the `ha-layer` branch; see
-[CONTRIBUTING.md](../../CONTRIBUTING.md).
+Every container has CPU and memory limits (2 CPUs and 2 GB per RustFS node, 1 CPU and 2 GB for HAProxy), runs
+with `no-new-privileges`, and the RustFS containers run as the image user (uid 10001). A named volume takes its
+ownership from the image. Bind-mounted data directories must be owned by uid and gid 10001. The RustFS
+containers also raise the open files limit to 65536; with the default of 1024 RustFS logs that its file
+descriptor cache is disabled.
+
+## Approach A: distributed
+
+Four nodes, four drives each (`RUSTFS_VOLUMES=http://node{0...3}:9000/data/rustfs{0...3}`), so 16 drives in one
+erasure set. All four drives of a node live on one volume, which 1.0.7 refuses unless
+`RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true`; the stack sets it. Do not copy that to a real deployment.
+
+HAProxy checks `/health/ready` on each node. Measured on 1.0.7 with a mixed read/write client loop (8 workers,
+70% GET, 64 KiB objects) while a node is killed with `docker kill`:
+
+| Event | Result |
+|-------|--------|
+| Kill one node | 0 to 2 failed requests (in-flight PUTs), longest gap between successful requests 1.6 to 2.3 s, slowest request 3 to 8.5 s. HAProxy marks the node down about 6 s after the kill. |
+| Restart that node | `/health/ready` is 503 for about 1 to 6 s, then 200. HAProxy sends traffic to it 3 to 4 s after that (`init-state fully-down`, `rise 2`). The node heals its missing shards by itself: 200 objects written during the outage were complete on all four nodes within about 60 s, with no manual step. |
+| Kill two nodes | No quorum. Writes fail with `ServiceUnavailable` and reads with `SlowDownRead` (HTTP 503). The surviving nodes answer 503 on `/health/ready` at once and HAProxy takes them out. No request succeeds until the nodes return, then service resumes about 5 s after they start. |
+| One node down, nobody notices | A single sequential PUT takes about 1.0 s instead of 10 ms while any peer is unreachable, and the first request that was already talking to the dead node can hang for 10 to 20 s. |
+
+`/health` is liveness and stays 200 on every running node. `/health/ready` stays 200 with one peer down but then
+takes about 1.0 s to answer, and returns 503 once quorum is lost. HAProxy's check timeout therefore has to stay
+well above 1 s (it is 3 s here). With the 1 s that the config had before, killing one node made every survivor
+fail its check and clients saw a 20 to 40 s outage with hundreds of errors.
+
+The 27 s whole-cluster stall measured on the alpha-era snapshot does not occur once the check timeout is
+fixed. The time a request already routed to the dead node can hang is a separate effect, listed above.
+
+## Approaches B, C, D: read-only replicas
+
+Read `docs/REPLICA-CONSISTENCY.md` before using these. In short:
+
+- 1.0.7 refuses to start when its data directory is read-only (upstream issue rustfs/rustfs#10260), so B and C
+  default to 1.0.4 for the replicas. A 1.0.7 writer with 1.0.4 replicas on the same volume works in the
+  tested cases: set `RUSTFS_WRITER_IMAGE` to the 1.0.7 image.
+- A write sent straight to a 1.0.4 replica fails with HTTP 500 and changes nothing. HAProxy additionally
+  answers 405 to every method except GET, HEAD and OPTIONS.
+- Replicas cache bucket configuration (versioning, tags, policy) in memory. Changes made on the writer
+  did not show up on a 1.0.4 replica that had already read that bucket within 20 minutes; restart the replicas.
+- D needs the 1.0.7 object data cache, which only exists in 1.0.7, which cannot be a read-only replica. Its
+  replicas crash-loop on the `:ro` mount. The cache itself works (see the replica document).
+
+## Credentials
+
+The compose files refuse to start when a credential is empty or unset. They do not refuse weak values: the
+RustFS entrypoint prints a warning when the access or secret key is the default `rustfsadmin` and starts anyway,
+and started without any credential variables the server also starts, with a warning from the entrypoint.
+The HAProxy stats page uses `HAPROXY_STATS_PASSWORD` and is published on loopback only.
+
+## Other files
+
+`Dockerfile.local` is not carried: building from source needs upstream's repository. For a custom image,
+build it there and point `RUSTFS_IMAGE` at it.

@@ -26,7 +26,7 @@ ha-layer	changed	.docker/compose/haproxy/haproxy-cached.cfg	deploy/haproxy/cache
 ha-layer	changed	.docker/compose/benchmark.sh	scripts/bench/benchmark.sh
 ha-layer	changed	.docker/compose/Dockerfile.local	-	builds the upstream source tree, which this repository does not carry
 ha-layer	changed	.docker/compose/benchmark-results/	-	alpha-era numbers; they belong to the historical branch
-ha-layer	changed	.docker/compose/README.md	-	upstream file; deploy/compose/README.md replaces the added section
+ha-layer	changed	.docker/compose/README.md	deploy/compose/README.md	stack README with the measured failure behavior
 ha-layer	changed	.docker/compose/docker-compose.cluster.yaml	-	upstream file that mounts a locally built binary
 ha-layer	changed	docs/SCALING.md	docs/SCALING.md
 ha-layer	changed	docs/REPLICA-CONSISTENCY.md	docs/REPLICA-CONSISTENCY.md
