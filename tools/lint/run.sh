@@ -153,7 +153,7 @@ case "${MODE}" in
     ;;
 esac
 
-has_script() { [[ -e "${REPO}/$1" ]]; }
+has_script() { [[ -e "${ROOT:-${REPO}}/$1" ]]; }
 repo_scripts=0
 has_script tools/check-private.sh && repo_scripts=1
 if [[ "${MODE}" != all && ${#FILES[@]} -eq 0 ]]; then
@@ -293,16 +293,22 @@ rsh_quiet() { printf '%s\n' "$1" | rsh >/dev/null 2>&1; }
 remote_prepare() {
   RROOT="$(ssh "${SSH_OPTS[@]}" "${LINT_REMOTE}" 'mktemp -d /tmp/rustfsha-lint.XXXXXX')" || die "cannot reach ${LINT_REMOTE}"
   case "${RROOT}" in /tmp/rustfsha-lint.*) ;; *) RROOT=""; die "unexpected remote scratch path" ;; esac
+  # The images run as an unprivileged user, so the directory must be readable by others.
+  # shellcheck disable=SC2029  # RROOT is meant to expand here
+  ssh "${SSH_OPTS[@]}" "${LINT_REMOTE}" "chmod 755 '${RROOT}'"
   git -C "${ROOT}" ls-files -z -co --exclude-standard |
     rsync -a --ignore-missing-args --from0 --files-from=- -e "ssh ${SSH_OPTS[*]}" "${ROOT}/" "${LINT_REMOTE}:${RROOT}/" >/dev/null ||
     die "rsync to ${LINT_REMOTE} failed"
   printf 'cd %q && git init -q && git add -A -f . >/dev/null 2>&1\n' "${RROOT}" | rsh
 }
 
-# ctr [--entrypoint E] IMAGE ARGS...: run a pinned image on the tree, read-only.
+# ctr [--entrypoint E] [--docker-arg A] IMAGE ARGS...: run a pinned image on the tree, read-only.
 ctr() {
   local ep=()
-  if [[ "$1" == --entrypoint ]]; then ep=(--entrypoint "$2"); shift 2; fi
+  while [[ "$1" == --entrypoint || "$1" == --docker-arg ]]; do
+    if [[ "$1" == --entrypoint ]]; then ep+=(--entrypoint "$2"); else ep+=("$2"); fi
+    shift 2
+  done
   local image="$1"; shift
   if [[ -n "${LINT_REMOTE}" ]]; then
     local cmd
@@ -340,7 +346,7 @@ applies() {
     links) [[ ${#MD[@]} -gt 0 ]] ;;
     ty) [[ ${#PY[@]} -gt 0 ]] ;;
     compose) has_script tools/check-compose.sh && { [[ "${MODE}" == all ]] || files_match 'compose|stacks\.sh|check-compose|haproxy|^deploy/.*\.env'; } ;;
-    haproxy) has_script tools/check-haproxy.sh && { [[ "${MODE}" == all ]] || files_match 'haproxy|compose|stacks\.sh|check-cache-rules'; } ;;
+    haproxy) has_script tools/check-haproxy.sh && { [[ "${MODE}" == all ]] || if [[ "${MODE}" == staged ]]; then files_match 'haproxy|stacks\.sh|check-cache-rules'; else files_match 'haproxy|compose|stacks\.sh|check-cache-rules'; fi; } ;;
     promtool) has_script deploy/observability/scripts/promtool.sh && { [[ "${MODE}" == all ]] || files_match '^(deploy/observability/|helm/)'; } ;;
     helm) has_script tools/check-helm.sh && { [[ "${MODE}" == all ]] || files_match '^(helm/|tools/check-helm)'; } ;;
     private) has_script tools/check-private.sh ;;
@@ -387,7 +393,10 @@ check_links() {
   docker_ok || { echo "docker is not available for the pinned lychee image"; return 77; }
   local targets=("${MD[@]}")
   if [[ "${MODE}" == all || "${DELETIONS}" -eq 1 ]]; then targets=('./**/*.md'); fi
-  ctr "${LYCHEE_IMAGE}" --offline --no-progress --include-fragments --root-dir /repo "${targets[@]}"
+  # lychee panics under the default AppArmor profile of some Linux hosts; the mount is read-only.
+  local extra=()
+  if [[ -n "${LINT_REMOTE}" ]]; then extra=(--docker-arg --security-opt --docker-arg apparmor=unconfined); fi
+  ctr "${extra[@]}" "${LYCHEE_IMAGE}" --offline --no-progress --include-fragments --root-dir /repo "${targets[@]}"
 }
 
 check_ty() {
@@ -426,6 +435,7 @@ HELM_PLUGINS=/nonexistent deploy/observability/scripts/test-helm-rule.sh"
 
 check_helm() {
   heavy_has helm || { echo "helm is not available"; return 77; }
+  heavy_has yq || { echo "yq (mikefarah, v4) is not available"; return 77; }
   heavy "tools/check-helm.sh"
 }
 
@@ -443,9 +453,11 @@ norm_generic() { # norm_generic TOOL RC
     function out(f, l, r, m) { printf "%s%s%s%s%s%s%s%s%s\n", t, sep, f, sep, l, sep, r, sep, m; n++ }
     { raw[NR] = $0 }
     /^(ok|skip|OK|SKIP)[ :]/ { next }
-    /^check-private: (clean|warning)/ { next }
+    /^check-private: / { next }
     /^(time=|level=|WARN|Warning)/ { next }
-    /^FAIL / { out("-", "", "fail", substr($0, 6)); next }
+    /^FAIL / { out("-", "", "fail", substr($0, 6)); fail = 1; next }
+    /^[ \t]+[^ \t]/ && fail { m = $0; sub(/^[ \t]+/, "", m); out("-", "", "", m); next }
+    { fail = 0 }
     match($0, /^[^ :=]+:[0-9]+: /) {
       head = substr($0, 1, RLENGTH - 2); split(head, p, ":")
       out(p[1], p[2], "", substr($0, RLENGTH + 1)); next
@@ -569,7 +581,7 @@ summary=()
 total_findings=0
 for c in "${SELECTED[@]}"; do
   if [[ ! -e "${OUT}/${c}.rc" ]]; then
-    summary+=("$(printf '  %-12s %-5s %s' "${c}" "-" "nothing to check")")
+    if [[ "${VERBOSE}" -eq 1 ]]; then summary+=("$(printf '  %-12s %-5s %s' "${c}" "-" "nothing to check")"); fi
     continue
   fi
   rc="$(cat "${OUT}/${c}.rc")"
@@ -587,6 +599,7 @@ for c in "${SELECTED[@]}"; do
   fi
   # Findings a tool prints without failing (hadolint warnings under failure-threshold) are not findings.
   if [[ "${rc}" -eq 0 ]]; then : >"${OUT}/${c}.tsv"; else normalize "${c}" "${rc}" >"${OUT}/${c}.tsv"; fi
+  if [[ "${rc}" -ne 0 && ! -s "${OUT}/${c}.tsv" ]]; then norm_generic "${c}" "${rc}" <"${OUT}/${c}.raw" >"${OUT}/${c}.tsv"; fi
   n="$(wc -l <"${OUT}/${c}.tsv" | tr -d ' ')"
   if [[ "${n}" -gt 0 || "${rc}" -ne 0 ]]; then
     awk -F "${SEP}" -v gha="${GITHUB_ACTIONS:-}" '{
