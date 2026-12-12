@@ -27,7 +27,14 @@ down() { :; }
 teardown() {
   local rc=$?
   if [[ "${rc}" -ne 0 ]]; then echo "integration ${mode}: FAILED (status ${rc})" >&2; fi
-  if [[ -z "${KEEP:-}" ]]; then down "${rc}" >/dev/null 2>&1 || true; rm -rf "${work}"; fi
+  if [[ -z "${KEEP:-}" ]]; then
+    down "${rc}" >/dev/null 2>&1 || true
+    # Containers leave files owned by their own users in bind-mounted directories; remove those
+    # through a container when the runner user cannot.
+    rm -rf "${work}" 2>/dev/null ||
+      docker run --rm -v "${work}:/w" --entrypoint sh busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec -c 'rm -rf /w/* /w/.[!.]*' >/dev/null 2>&1 || true
+    rm -rf "${work}" 2>/dev/null || true
+  fi
   exit "${rc}"
 }
 trap teardown EXIT
@@ -138,9 +145,13 @@ run_backup() {
   cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
   [[ "${cpus}" -ge 4 ]] || sed -i.bak "s/^  cpus: 4$/  cpus: ${cpus}/" "${bk}/compose.drill.yml"
   rm -f "${bk}/compose.drill.yml.bak"
+  # The rclone tool containers also default to 4 CPUs.
+  [[ "${cpus}" -ge 4 ]] || export TOOL_CPUS="${cpus}"
   mkdir -p "${drill}"
   export DRILL_DIR="${drill}"
   down() { "${bk}/drill/99-down.sh"; }
+  # The drill seeds 20000 objects (about 5 GB); a smaller set keeps the run to a few minutes.
+  export OBJECTS="${OBJECTS:-400}"
   for step in 00-up 01-seed 02-full-backup 07-restore 09-consistency; do
     echo "=== ${step}"
     (cd "${drill}" && "${bk}/drill/${step}.sh")
