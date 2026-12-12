@@ -21,6 +21,8 @@
 #                      and stack checks there; the directory is removed at the end
 #   LINT_CONTAINERS=1  never use host tools, always the pinned images
 #   LINT_SERIAL=1      run the checks one after another instead of in parallel
+#   LINT_APPARMOR_PROFILE=name  AppArmor profile for the container checks (default: Docker's default; with LINT_REMOTE,
+#                       rustfs-hardening-default when the host has it loaded)
 #
 # Tool versions and image digests are in tools/lint/versions.conf. Exit status: 0 clean, 1 findings,
 # 2 usage or setup error.
@@ -46,6 +48,7 @@ SEP=$'\037'
 LINT_REMOTE="${LINT_REMOTE:-}"
 LINT_CONTAINERS="${LINT_CONTAINERS:-0}"
 LINT_SERIAL="${LINT_SERIAL:-0}"
+LINT_APPARMOR_PROFILE="${LINT_APPARMOR_PROFILE:-}"
 
 MODE="" BASE="" HEADREF="HEAD" REFTREE="" ONLY="" SKIP="" FIX=0 STRICT=0 VERBOSE=0
 ORIG_ARGS=("$@")
@@ -299,6 +302,10 @@ remote_prepare() {
   git -C "${ROOT}" ls-files -z -co --exclude-standard |
     rsync -a --ignore-missing-args --from0 --files-from=- -e "ssh ${SSH_OPTS[*]}" "${ROOT}/" "${LINT_REMOTE}:${RROOT}/" >/dev/null ||
     die "rsync to ${LINT_REMOTE} failed"
+  # Use the hardened profile when the host has it loaded; otherwise Docker's default stays.
+  if [[ -z "${LINT_APPARMOR_PROFILE}" ]] && rsh_quiet 'grep -q "^rustfs-hardening-default " /sys/kernel/security/apparmor/profiles'; then
+    LINT_APPARMOR_PROFILE=rustfs-hardening-default
+  fi
   printf 'cd %q && git init -q && git add -A -f . >/dev/null 2>&1\n' "${RROOT}" | rsh
 }
 
@@ -393,9 +400,9 @@ check_links() {
   docker_ok || { echo "docker is not available for the pinned lychee image"; return 77; }
   local targets=("${MD[@]}")
   if [[ "${MODE}" == all || "${DELETIONS}" -eq 1 ]]; then targets=('./**/*.md'); fi
-  # lychee panics under the default AppArmor profile of some Linux hosts; the mount is read-only.
+  # LINT_APPARMOR_PROFILE names an AppArmor profile for the container; empty means Docker's default.
   local extra=()
-  if [[ -n "${LINT_REMOTE}" ]]; then extra=(--docker-arg --security-opt --docker-arg apparmor=unconfined); fi
+  if [[ -n "${LINT_APPARMOR_PROFILE}" ]]; then extra=(--docker-arg --security-opt --docker-arg "apparmor=${LINT_APPARMOR_PROFILE}"); fi
   ctr "${extra[@]}" "${LYCHEE_IMAGE}" --offline --no-progress --include-fragments --root-dir /repo "${targets[@]}"
 }
 

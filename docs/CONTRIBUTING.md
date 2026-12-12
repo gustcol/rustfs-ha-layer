@@ -83,6 +83,11 @@ run there, and the directory is removed at the end. The server needs `docker`, `
 PATH, `import-lock`, `private`) still run on your machine. Set `LINT_CONTAINERS=1` to ignore the
 tools on your PATH and use only the pinned images, which is the closest match to CI.
 
+Containers run under Docker's default AppArmor profile. Set `LINT_APPARMOR_PROFILE=name` to use
+another one; with `LINT_REMOTE` the script picks `rustfs-hardening-default` when the server has it
+loaded. The `links` check needs a profile that allows unix sockets, which Docker's default on some
+Linux hosts does not.
+
 A check that cannot run (no docker, no `helm`) is reported as SKIP. CI passes `--strict`, which
 turns a SKIP into a failure.
 
