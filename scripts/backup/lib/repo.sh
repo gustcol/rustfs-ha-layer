@@ -49,7 +49,17 @@ side_type() {
 repo_current()   { if [ "$(side_type "$1")" = s3 ]; then printf '%s:%s' "$1" "$2"; else printf '%s:/mnt/%s/current/%s' "$1" "$1" "$2"; fi; }
 repo_archive()   { if [ "$(side_type "$1")" = s3 ]; then printf '%s:%s/%s/%s' "$1" "$ARCHIVE_BUCKET" "$2" "$3"; else printf '%s:/mnt/%s/archive/%s/%s' "$1" "$1" "$2" "$3"; fi; }
 repo_archives()  { if [ "$(side_type "$1")" = s3 ]; then printf '%s:%s/%s' "$1" "$ARCHIVE_BUCKET" "$2"; else printf '%s:/mnt/%s/archive/%s' "$1" "$1" "$2"; fi; }
-repo_inventory() { if [ "$(side_type "$1")" = s3 ]; then printf '%s:%s/_inventory/%s/%s.lst' "$1" "$ARCHIVE_BUCKET" "$2" "$3"; else printf '%s:/mnt/%s/inventory/%s/%s.lst' "$1" "$1" "$2" "$3"; fi; }
+# Per-run inventory files: <bucket>.lst (keys), .md5sum, .sha256sum, .meta, .locks, plus _endtime.
+# repo_inventory SIDE RUN BUCKET EXT  (EXT defaults to lst)
+repo_inventory() {
+  local ext="${4:-lst}"
+  if [ "$(side_type "$1")" = s3 ]; then printf '%s:%s/_inventory/%s/%s.%s' "$1" "$ARCHIVE_BUCKET" "$2" "$3" "$ext"
+  else printf '%s:/mnt/%s/inventory/%s/%s.%s' "$1" "$1" "$2" "$3" "$ext"; fi
+}
+repo_inventory_runs() {
+  if [ "$(side_type "$1")" = s3 ]; then printf '%s:%s/_inventory' "$1" "$ARCHIVE_BUCKET"
+  else printf '%s:/mnt/%s/inventory' "$1" "$1"; fi
+}
 
 # stat_num LOGFILE KEY : numeric field from the last rclone JSON stats line in LOGFILE.
 stat_num() {

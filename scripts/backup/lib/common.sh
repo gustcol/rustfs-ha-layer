@@ -66,7 +66,7 @@ py_run() {
   docker run --rm -i "${net[@]}" \
     --cpus 2 --memory 1g \
     --user "$(id -u):$(id -g)" -e HOME=/tmp --tmpfs /tmp:size=64m \
-    -e S3_ENDPOINT -e S3_ACCESS_KEY -e S3_SECRET_KEY -e S3_REGION \
+    -e S3_ENDPOINT -e S3_ACCESS_KEY -e S3_SECRET_KEY -e S3_REGION -e XATTR_PROBE_FORCE_FAIL \
     -v "$WORK_DIR:/work" -v "$SCRIPT_ROOT:/scripts:ro" \
     "${extra[@]}" \
     "$PY_IMAGE" python -I /scripts/s3lite.py "$@"
@@ -103,4 +103,19 @@ define_remote() {
 # count_requests LOGFILE : prints "METHOD count" lines from an rclone --dump headers log.
 count_requests() {
   awk '/^(GET|PUT|POST|DELETE|HEAD) .* HTTP\/1\.1/ {c[$1]++; t++} END {for (m in c) printf "%s %d\n", m, c[m]; printf "TOTAL %d\n", t}' "$1" | sort
+}
+
+# at_remote NEW BASE TIME : a copy of the rclone remote BASE that shows object versions as they
+# were at TIME (UTC, "YYYY-MM-DD HH:MM:SS"). Use it instead of the global --s3-version-at flag:
+# the global flag also applies to the destination remote and then every write fails with
+# "can't modify or delete files in --s3-version-at mode".
+at_remote() {
+  local up_new up_base v suffix
+  up_new="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+  up_base="$(printf '%s' "$2" | tr '[:lower:]' '[:upper:]')"
+  while IFS= read -r v; do
+    suffix="${v#RCLONE_CONFIG_"${up_base}"_}"
+    export "RCLONE_CONFIG_${up_new}_${suffix}=${!v}"
+  done < <(compgen -e | grep "^RCLONE_CONFIG_${up_base}_" || true)
+  export "RCLONE_CONFIG_${up_new}_VERSION_AT=$3"
 }

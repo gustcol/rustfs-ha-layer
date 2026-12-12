@@ -540,6 +540,109 @@ def cmd_writer(a: argparse.Namespace) -> None:
     print(json.dumps({"iterations": n}))
 
 
+def cmd_mb(a: argparse.Namespace) -> None:
+    """Create a bucket, optionally with object lock enabled. An existing bucket is not an error."""
+    cli = S3()
+    hdr = {"x-amz-bucket-object-lock-enabled": "true"} if a.lock else {}
+    st, _, body = cli.request("PUT", f"/{a.bucket}", headers=hdr, retry=False)
+    if st not in (200, 409):
+        sys.exit(f"create bucket {a.bucket}: {st} {body[:200]!r}")
+    print(json.dumps({"bucket": a.bucket, "status": st}))
+
+
+def _lock_enabled(cli: S3, bucket: str) -> bool:
+    st, _, body = cli.request("GET", f"/{bucket}", [("object-lock", "")], retry=False)
+    return st == 200 and b"<ObjectLockEnabled>Enabled</ObjectLockEnabled>" in body
+
+
+def cmd_lock_export(a: argparse.Namespace) -> None:
+    """Write retention and legal hold of every object version (tab separated).
+
+    key, version id, latest (1/0), mode, retain-until, legal hold. Writes nothing (and exits 0)
+    when the bucket has no object lock.
+    """
+    cli = S3()
+    if not _lock_enabled(cli, a.bucket):
+        print(json.dumps({"bucket": a.bucket, "object_lock": False}))
+        return
+    rows = []
+    for v in cli.list_versions(a.bucket):
+        if v["marker"]:
+            continue
+        st, rh, _ = cli.request("HEAD", f"/{a.bucket}/{v['key']}", [("versionId", v["version_id"])])
+        if st != 200:
+            sys.exit(f"HEAD {v['key']} {v['version_id']}: {st}")
+        mode = rh.get("x-amz-object-lock-mode", "")
+        until = rh.get("x-amz-object-lock-retain-until-date", "")
+        hold = rh.get("x-amz-object-lock-legal-hold", "")
+        if mode or hold:
+            rows.append((v["key"], v["version_id"], "1" if v["latest"] else "0", mode, until, hold))
+    with open(a.out, "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write("\t".join(r) + "\n")
+    print(json.dumps({"bucket": a.bucket, "object_lock": True, "locked_versions": len(rows)}))
+
+
+def cmd_lock_import(a: argparse.Namespace) -> None:
+    """Re-apply recorded retention and legal hold to the CURRENT version of each key.
+
+    Old versions cannot be locked again because a restore creates new versions. Retention dates
+    in the past are skipped and counted.
+    """
+    cli = S3()
+    ns = 'xmlns="http://s3.amazonaws.com/doc/2006-03-01/"'
+    now = dt.datetime.now(dt.timezone.utc)
+    applied = skipped_past = failed = 0
+    with open(a.infile, encoding="utf-8") as f:
+        for line in f:
+            key, _vid, latest, mode, until, hold = (line.rstrip("\n").split("\t") + [""] * 6)[:6]
+            if latest != "1":
+                continue
+            if mode and until:
+                when = dt.datetime.fromisoformat(until.replace("Z", "+00:00"))
+                if when <= now:
+                    skipped_past += 1
+                else:
+                    body = f"<Retention {ns}><Mode>{mode}</Mode><RetainUntilDate>{until}</RetainUntilDate></Retention>"
+                    st, _, _ = cli.request("PUT", f"/{a.bucket}/{key}", [("retention", "")], body=body.encode())
+                    if st == 200:
+                        applied += 1
+                    else:
+                        failed += 1
+            if hold == "ON":
+                body = f"<LegalHold {ns}><Status>ON</Status></LegalHold>"
+                st, _, _ = cli.request("PUT", f"/{a.bucket}/{key}", [("legal-hold", "")], body=body.encode())
+                if st == 200:
+                    applied += 1
+                else:
+                    failed += 1
+    print(json.dumps({"applied": applied, "skipped_past": skipped_past, "failed": failed}))
+    sys.exit(1 if failed else 0)
+
+
+def cmd_xattr_probe(a: argparse.Namespace) -> None:
+    """Exit 0 if user.* extended attributes can be set and read back in DIR, else exit 3."""
+    if os.environ.get("XATTR_PROBE_FORCE_FAIL") == "1":  # used by the drill to simulate a filesystem without xattrs
+        print("xattr probe: forced failure")
+        sys.exit(3)
+    path = os.path.join(a.dir, f".xattr-probe-{os.getpid()}")
+    try:
+        with open(path, "wb") as f:
+            f.write(b"x")
+        setxattr, getxattr = getattr(os, "setxattr"), getattr(os, "getxattr")  # Linux only
+        setxattr(path, "user.probe", b"1")
+        ok = getxattr(path, "user.probe") == b"1"
+    except (OSError, AttributeError) as exc:
+        print(f"xattr probe failed: {exc}")
+        ok = False
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    sys.exit(0 if ok else 3)
+
+
 def cmd_req(a: argparse.Namespace) -> None:
     """Send one signed request and print status, selected headers and the start of the body."""
     cli = S3()
@@ -660,6 +763,25 @@ def main() -> None:
     r.add_argument("--out")
     r.add_argument("--max-body", type=int, default=1500)
     r.set_defaults(fn=cmd_req)
+
+    mb = sp.add_parser("mb")
+    mb.add_argument("bucket")
+    mb.add_argument("--lock", action="store_true")
+    mb.set_defaults(fn=cmd_mb)
+
+    le = sp.add_parser("lock-export")
+    le.add_argument("--bucket", required=True)
+    le.add_argument("--out", required=True)
+    le.set_defaults(fn=cmd_lock_export)
+
+    li = sp.add_parser("lock-import")
+    li.add_argument("--bucket", required=True)
+    li.add_argument("--in", dest="infile", required=True)
+    li.set_defaults(fn=cmd_lock_import)
+
+    xp = sp.add_parser("xattr-probe")
+    xp.add_argument("dir")
+    xp.set_defaults(fn=cmd_xattr_probe)
 
     pu = sp.add_parser("put")
     pu.add_argument("bucket")

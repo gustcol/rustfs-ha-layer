@@ -100,18 +100,3 @@ head_obj() {
   use_s3 "$1"
   py_run req HEAD "/$2/$3"
 }
-
-# at_remote NEW BASE TIME : a copy of the rclone remote BASE that shows object versions as they
-# were at TIME. Use it instead of the global --s3-version-at flag: the global flag also applies to
-# the destination remote and then every write fails with "can't modify or delete files in
-# --s3-version-at mode".
-at_remote() {
-  local new base up_new up_base v suffix
-  up_new="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
-  up_base="$(printf '%s' "$2" | tr '[:lower:]' '[:upper:]')"
-  while IFS= read -r v; do
-    suffix="${v#RCLONE_CONFIG_"${up_base}"_}"
-    export "RCLONE_CONFIG_${up_new}_${suffix}=${!v}"
-  done < <(compgen -e | grep "^RCLONE_CONFIG_${up_base}_" || true)
-  export "RCLONE_CONFIG_${up_new}_VERSION_AT=$3"
-}

@@ -40,9 +40,12 @@ run_case() { # bucket label [version-at flag]
   sleep 12
   local t_start t_end
   t_start="$(date -u +%s.%N)"
-  local extra=()
-  if [ "$3" = versionat ]; then extra=(--s3-version-at "$(date -u -d "@${t_start%.*}" '+%Y-%m-%d %H:%M:%S')"); fi
-  rc_timed "09-$label-sync" sync "primary:$b" "target:$b" --checksum --metadata --fast-list --transfers 16 --checkers 32 "${extra[@]}" || say "sync exit non-zero"
+  local srcremote=primary
+  if [ "$3" = versionat ]; then
+    at_remote srcat primary "$(date -u -d "@${t_start%.*}" '+%Y-%m-%d %H:%M:%S')"
+    srcremote=srcat
+  fi
+  rc_timed "09-$label-sync" sync "$srcremote:$b" "target:$b" --checksum --metadata --fast-list --transfers 16 --checkers 32 || say "sync exit non-zero"
   t_end="$(date -u +%s.%N)"
   wait "$wpid" || true
   say "[$label] sync ran from $t_start to $t_end ($(awk -v a="$t_start" -v b="$t_end" 'BEGIN{printf "%.1f", b-a}') s), writer finished after"
@@ -70,6 +73,8 @@ PY
   say "[$label] live/ objects on primary at the end: $(py_run ls "$b" --prefix live/ 2>&1 | grep -c '"key"')"
 }
 
+ONLY="${ONLY:-ab}"
+if [[ "$ONLY" == *a* ]]; then
 say "== 9a plain sync while writes continue"
 prepare tenant-w
 run_case tenant-w plain none
@@ -80,6 +85,9 @@ say "after second sync: aaa=$ga zzz=$gz ; primary: $(pair_gens primary tenant-w)
 rc=0; rclone_run check primary:tenant-w target:tenant-w --fast-list -q 2>/dev/null || rc=$?
 say "rclone check primary vs target after second sync: exit=$rc"
 
+fi
+if [[ "$ONLY" == *b* ]]; then
 say "== 9b versioned source, sync with --s3-version-at set to the moment the sync starts"
 prepare tenant-wv versioned
 run_case tenant-wv versioned versionat
+fi

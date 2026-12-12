@@ -52,7 +52,7 @@ if [[ "$only" == *b* ]]; then
   before="$(count target:tenant-d)"
   docker stop rustfsha-backup-target >/dev/null
   t0="$(now_s)"
-  rc=0; RUN_ID=down1 VERIFY=none BUCKETS=tenant-d timeout 600 "$run" > "$RESULTS/08b-down1.out" 2>&1 || rc=$?
+  rc=0; RUN_ID=down1 VERIFY=none BUCKETS=tenant-d timeout 180 "$run" > "$RESULTS/08b-down1.out" 2>&1 || rc=$?
   say "target down: backup exit=$rc after $(elapsed_since "$t0")s"
   grep -iE 'error|failed|refused' "$WORK_DIR/backup-logs/down1/tenant-d.sync.log" 2>/dev/null | head -2 | cut -c1-260 | tee -a "$out" >&2 || true
   docker start rustfsha-backup-target >/dev/null
@@ -66,7 +66,7 @@ if [[ "$only" == *b* ]]; then
   before="$(count target:tenant-d)"
   docker stop rustfsha-backup-primary >/dev/null
   t0="$(now_s)"
-  rc=0; RUN_ID=srcdown VERIFY=none BUCKETS=tenant-d timeout 600 "$run" > "$RESULTS/08b-srcdown.out" 2>&1 || rc=$?
+  rc=0; RUN_ID=srcdown VERIFY=none BUCKETS=tenant-d timeout 180 "$run" > "$RESULTS/08b-srcdown.out" 2>&1 || rc=$?
   say "source down: backup exit=$rc after $(elapsed_since "$t0")s"
   docker start rustfsha-backup-primary >/dev/null
   for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' rustfsha-backup-primary)" = healthy ] && break; sleep 2; done
@@ -139,6 +139,7 @@ if [[ "$only" == *d* ]]; then
   ]
 }
 JSON
+  chmod 644 "$WORK_DIR/policy-backup-reader.json"
   export RC_NEWAK="$BKP_READER_ACCESS_KEY" RC_NEWSK="$BKP_READER_SECRET_KEY"
   # shellcheck disable=SC2016
   rc_admin "$PRIMARY_URL" "$PRIMARY_ACCESS_KEY" "$PRIMARY_SECRET_KEY" \
