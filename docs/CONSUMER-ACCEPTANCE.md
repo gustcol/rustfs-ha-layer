@@ -1,8 +1,8 @@
 # Single-application consumer profile for RustFS 1.0.7: acceptance record
 
 Date of all runs: 2026-12-12. Image: `rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c`
-(the multi-architecture index digest; the image is the unmodified official one). Layer base: branch `ha-layer`, tip
-`249f2d116`. Files of this profile: `deploy/consumer/`, `scripts/consumer/`, this document.
+(the multi-architecture index digest; the image is the unmodified official one). Layer base: the base stacks in `deploy/compose`, as of commit
+`249f2d116` of the working tree they were imported from. Files of this profile: `deploy/consumer/`, `scripts/consumer/`, this document.
 
 This is written for any application with this usage pattern: one bucket, one service user limited to that bucket by an
 IAM policy alone, no bucket policy, no presigned URLs, browsers never reach storage, `@aws-sdk/client-s3` v3,
@@ -118,8 +118,8 @@ container, all PASS for the single node, the four nodes, HAProxy and init; outpu
 | Credentials | files mounted at `/run/secrets` (`RUSTFS_ACCESS_KEY_FILE`, `RUSTFS_SECRET_KEY_FILE`); compose refuses to start without `CONSUMER_SECRETS_DIR`; no credential value in `docker inspect` (searched for all four values) and no `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` or `rustfsadmin` in any environment |
 | Root credentials | mounted into the node (the server needs its root account to start) and into init. The application and the test tools never get them. `init` refuses `rustfsadmin` as a root key or secret. |
 
-`pids_limit: 2048` is not tight on purpose: RustFS may start up to 1,024 blocking threads plus workers (see the
-hardening branch's document); the peak seen in the earlier work was about 65.
+`pids_limit: 2048` is not tight on purpose: RustFS may start up to 1,024 blocking threads plus workers (see
+[CONTAINER-HARDENING.md](CONTAINER-HARDENING.md)); the peak seen in the earlier work was about 65.
 
 Credential files are made by `scripts/consumer/gen-secrets.sh`: random, mode 0600, owner 10001 (Compose bind-mounts a
 file secret with the host file's owner and mode, so the container user has to own it; run as root, or pass `--owner`).
