@@ -1033,10 +1033,11 @@ def cmd_lag(args):
             lags.append(max(0.0, seen[k] - t_ack))
         else:
             never.append(k)
+    t_last_ack = max((a[0] for a in acks.values()), default=None)
+    t_last_seen = max(seen.values(), default=None)
     result.update({"acked": len(acks), "replicated_seen": len(lags), "not_seen": len(never),
                    "lag_seconds": summarize(lags), "total_s": round(time.time() - t_start, 3),
-                   "t_last_ack": max((a[0] for a in acks.values()), default=None),
-                   "t_last_seen": max(seen.values(), default=None)})
+                   "t_last_ack": t_last_ack, "t_last_seen": t_last_seen})
     if status_seen:
         result["status_completed_lag_seconds"] = summarize(
             [max(0.0, status_seen[k] - acks[k][0]) for k in status_seen if k in acks])
@@ -1051,8 +1052,8 @@ def cmd_lag(args):
             st = r.headers.get("x-amz-replication-status", "(none)")
             counts[st] = counts.get(st, 0) + 1
         result["status_sample_on_src"] = counts
-    if lags:
-        result["drain_after_last_ack_s"] = round(max(0.0, result["t_last_seen"] - result["t_last_ack"]), 3)
+    if lags and t_last_ack is not None and t_last_seen is not None:
+        result["drain_after_last_ack_s"] = round(max(0.0, t_last_seen - t_last_ack), 3)
     if args.lag_csv:
         with open(args.lag_csv, "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
