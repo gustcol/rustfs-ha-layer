@@ -27,7 +27,7 @@ Each one has its own section below.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/topologies-dark.svg">
-  <img src="images/topologies-light.svg" alt="Three topologies side by side. A, the distributed cluster: HAProxy in front of four erasure-coded nodes, tested. B, read-only replicas: HAProxy answering GET and HEAD only in front of replicas that read one writer's volume, tested with caveats and only with a 1.0.4 replica image. C, the HAProxy cache: B plus a 256 MB cache that stores presigned GETs and keeps serving them after the presign expires, a known defect, experimental.">
+  <img src="images/topologies-light.svg" alt="Three topologies side by side. A, the distributed cluster: HAProxy in front of four erasure-coded nodes, tested. B, read-only replicas: HAProxy answering GET and HEAD only in front of replicas that read one writer's volume, tested with caveats and only with a 1.0.4 replica image. C, the HAProxy cache: B plus a 256 MB cache that skips any request with credentials or a query string and stores only responses marked public, experimental, and on 1.0.7 it stores nothing.">
 </picture>
 
 **A. Distributed cluster** (`deploy/compose/distributed.yaml`, the default). Four RustFS nodes form one
@@ -47,15 +47,16 @@ is not an option. Bucket configuration on replicas can be stale, so restart them
 Status: tested with caveats. See [REPLICA-CONSISTENCY.md](REPLICA-CONSISTENCY.md) for every case.
 
 **C. HAProxy cache** (`deploy/compose/cached.yaml`). B plus HAProxy's response cache: 256 MB, objects
-up to 10 MB, five minutes. What `deploy/haproxy/cached.cfg` does today (lines 58 to 74): it looks up
-and stores only GETs that carry a presigned signature in the URL (`X-Amz-Signature`), never a request
-with an `Authorization` header or a cookie, never `/rustfs/`, `/health` or `/minio/` paths, and it
-skips responses marked `private` or `no-store`. So it does cache signed requests, and the URL is the
-whole credential. There is no invalidation: a hit keeps being served after the presign expires, after
-the key is revoked and after the object changes, for up to five minutes. This is a known defect of
-the file, and its own comment says not to put it in front of data that needs access control. It has
-not been changed to cache only anonymous requests to public buckets. It ran end to end in the
-benchmark with 1.0.4 replicas and nothing more. Status: experimental, for benchmarks. Keep it off when
+up to 10 MB, five minutes. What `deploy/haproxy/cached.cfg` does today: only GET requests are looked up, and
+the `cache-use` rule is skipped for any request with an `Authorization` header, a cookie, an
+`X-Amz-Security-Token` header or a query string (which covers presigned URLs), and for `/rustfs/`,
+`/health` and `/minio/` paths. The `cache-store` rule stores only a 200 response whose `Cache-Control`
+says `public`, `max-age` or `s-maxage` and does not say `private`, `no-store` or `no-cache`. With
+`process-vary off`, HAProxy also refuses a response that has a `Vary` header. RustFS 1.0.7 sends
+`Vary: Origin` and no `Cache-Control` on object GETs, so on 1.0.7 this cache stores nothing.
+What it would store is only what an anonymous caller could already read. There is no invalidation: a
+stored response is served for up to five minutes after the object changes or is deleted. It ran end
+to end in the benchmark with 1.0.4 replicas and nothing more. Status: experimental, for benchmarks. Keep it off when
 encryption is on, because the cache would hold decrypted bodies.
 
 **D. Object data cache** (`deploy/compose/moka-cache.yaml`). B plus RustFS's own in-process cache. On a

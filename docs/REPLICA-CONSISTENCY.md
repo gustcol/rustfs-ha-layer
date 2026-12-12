@@ -139,9 +139,11 @@ The compose file for D sets the materialize mode, and stays labeled experimental
 
 ## Caches in front of replicas
 
-- HAProxy cache (approach C): no invalidation. A hit does not ask RustFS anything. Only presigned GETs are cached in
-  `deploy/haproxy/cached.cfg`, and a hit survives the object changing, the key being revoked and the presign expiring,
-  for up to `max-age` (300 s). Benchmark use only.
+- HAProxy cache (approach C): no invalidation. A hit does not ask RustFS anything, so a stored response survives the
+  object changing or being deleted, for up to `max-age` (300 s). `deploy/haproxy/cached.cfg` never uses the cache for a
+  request with credentials or a query string (so presigned URLs are not cached) and stores only responses marked
+  `public`, `max-age` or `s-maxage`. 1.0.7 sends `Vary: Origin` and no `Cache-Control` on object GETs, so on 1.0.7 it
+  stores nothing. Benchmark use only.
 - Object data cache (approach D): see above. Not shared between replicas.
 
 ## Failover
