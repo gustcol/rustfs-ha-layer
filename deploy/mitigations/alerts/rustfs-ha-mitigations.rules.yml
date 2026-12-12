@@ -1,0 +1,187 @@
+# Alert rules for the HA mitigations layer (RustFS 1.0.7 behind HAProxy 3.2).
+#
+# Metric sources:
+#   rustfs_canary_*    the write canary (canary/canary.py), scraped on port 9101 of the HAProxy network
+#   haproxy_*          HAProxy built-in exporter, frontend "ha_metrics" port 8405
+#   rustfs_cluster_*   RustFS OTLP metrics re-exported by a collector (names as in the observability
+#                      branch: rustfs_cluster_capacity_used_bytes, rustfs_cluster_capacity_usable_total_bytes)
+#   rustfs_kms_*       RustFS KMS policy metrics
+#
+# Thresholds are starting points. The capacity thresholds come from measurements on 1.0.7 (see
+# docs/HA-MITIGATIONS.md, section "Free space"): writes and deletes both fail once a drive is full, and
+# a drive stops accepting writes before it is 100% used, so warn early.
+#
+# Check:  promtool check rules rustfs-ha-mitigations.rules.yml
+# Test:   promtool test rules rustfs-ha-mitigations.test.yml
+
+groups:
+  - name: rustfs-ha-write-path
+    rules:
+      # The defect this layer mitigates: readiness says up, writes fail. The read backend has servers,
+      # the write backend has none.
+      - alert: RustFSReadyButNotWritable
+        expr: |
+          sum(haproxy_backend_active_servers{proxy="rustfs_read"}) > 0
+          and on ()
+          sum(haproxy_backend_active_servers{proxy="rustfs_write"}) == 0
+        for: 20s
+        labels:
+          severity: critical
+          component: write-path
+        annotations:
+          summary: "RustFS answers ready but accepts no writes"
+          description: >-
+            HAProxy still has readable servers and none that passes the write canary. Writes get an immediate 503 from HAProxy.
+            Typical causes: write quorum lost (two or more nodes down out of four) or full drives.
+            See docs/HA-MITIGATIONS.md, "Write quorum lost" and "Disk full runbook".
+
+      - alert: RustFSNodeCannotWrite
+        expr: rustfs_canary_write_ok == 0
+        for: 2m
+        labels:
+          severity: warning
+          component: write-path
+        annotations:
+          summary: "Canary cannot write through {{ $labels.node }}"
+          description: >-
+            A canary PUT or DELETE through {{ $labels.node }} failed for two minutes. Compare with the other
+            nodes: if all fail, quorum or space is the cause; if only this one fails, check the node.
+
+      - alert: RustFSCanaryStale
+        expr: |
+          (rustfs_canary_last_probe_age_seconds > 15)
+          or (rustfs_canary_last_probe_age_seconds < 0)
+        for: 1m
+        labels:
+          severity: warning
+          component: write-path
+        annotations:
+          summary: "Write canary is not probing {{ $labels.node }}"
+          description: >-
+            The canary has no recent probe for {{ $labels.node }}. While it is stale HAProxy answers "down" for
+            that node, so writes through it stop. A stopped canary container leaves the last state in place
+            instead (HAProxy keeps the last agent answer), so also watch RustFSCanaryAbsent.
+
+      - alert: RustFSCanaryAbsent
+        expr: absent(rustfs_canary_uptime_seconds)
+        for: 2m
+        labels:
+          severity: warning
+          component: write-path
+        annotations:
+          summary: "Write canary metrics are missing"
+          description: >-
+            No canary metrics for two minutes. Writes are then protected only by the readiness check, the
+            behavior before this layer. Restart the canary service.
+
+      - alert: RustFSCanaryFlapping
+        expr: increase(rustfs_canary_write_state_changes_total[10m]) >= 6
+        labels:
+          severity: warning
+          component: write-path
+        annotations:
+          summary: "Write state of {{ $labels.node }} changed {{ $value }} times in 10 minutes"
+          description: >-
+            Unstable write path: a node that loses and regains write quorum, or drives that fill and free up.
+
+  - name: rustfs-ha-free-space
+    rules:
+      - alert: RustFSCapacityWarning
+        expr: |
+          max by (rustfs_cluster_id) (
+            rustfs_cluster_capacity_used_bytes{collection_scope="cluster"}
+            / (rustfs_cluster_capacity_usable_total_bytes{collection_scope="cluster"} > 0)
+          ) > 0.75
+        for: 10m
+        labels:
+          severity: warning
+          component: capacity
+        annotations:
+          summary: "RustFS cluster {{ $labels.rustfs_cluster_id }} is {{ $value | humanizePercentage }} full"
+          description: >-
+            Over 75% of the usable capacity is used. Plan more capacity or delete data now. At 90% the disk
+            full runbook applies (docs/HA-MITIGATIONS.md).
+
+      - alert: RustFSCapacityCritical
+        expr: |
+          max by (rustfs_cluster_id) (
+            rustfs_cluster_capacity_used_bytes{collection_scope="cluster"}
+            / (rustfs_cluster_capacity_usable_total_bytes{collection_scope="cluster"} > 0)
+          ) > 0.90
+        for: 5m
+        labels:
+          severity: critical
+          component: capacity
+        annotations:
+          summary: "RustFS cluster {{ $labels.rustfs_cluster_id }} is {{ $value | humanizePercentage }} full"
+          description: >-
+            Over 90% used. Free space now, through the API, while deletes still work. Once a drive is full
+            both PUT and DELETE return 503 and only the reserve file can bring the API back.
+
+      - alert: RustFSFullWithin24h
+        expr: |
+          predict_linear(rustfs_cluster_capacity_used_bytes{collection_scope="cluster"}[6h], 24 * 3600)
+          > rustfs_cluster_capacity_usable_total_bytes{collection_scope="cluster"}
+        for: 30m
+        labels:
+          severity: warning
+          component: capacity
+        annotations:
+          summary: "RustFS cluster {{ $labels.rustfs_cluster_id }} is projected to be full within 24 hours"
+          description: >-
+            A linear projection over the last 6 hours reaches the usable capacity inside a day.
+
+      # A full drive shows first as a canary failure while readiness is still fine.
+      - alert: RustFSWritesFailingWhileCapacityHigh
+        expr: |
+          (max by () (rustfs_canary_write_ok) == 0)
+          and on ()
+          (max by () (
+            rustfs_cluster_capacity_used_bytes{collection_scope="cluster"}
+            / (rustfs_cluster_capacity_usable_total_bytes{collection_scope="cluster"} > 0)
+          ) > 0.85)
+        for: 1m
+        labels:
+          severity: critical
+          component: capacity
+        annotations:
+          summary: "Writes fail and the cluster is over 85% full"
+          description: >-
+            The canary cannot write anywhere and capacity is high: treat it as a full disk. Follow the
+            "Disk full runbook" in docs/HA-MITIGATIONS.md (release the reserve file, delete through the API,
+            then recreate the reserve).
+
+  - name: rustfs-ha-kms
+    rules:
+      # RustFS opens a circuit after 5 failed KMS attempts and rejects every KMS operation for 30 s
+      # (compiled in, not configurable). Encrypted PUT and GET fail for about 31 s even when a second
+      # KMS node is already healthy. The observability branch alerts after one minute; this one tells
+      # the on-call person within 15 seconds that failures are expected to continue for up to 30 s.
+      - alert: RustFSKmsCircuitOpen
+        expr: rustfs_kms_backend_circuit_open > 0
+        for: 15s
+        labels:
+          severity: warning
+          component: kms
+        annotations:
+          summary: "KMS circuit open on {{ $labels.backend }}/{{ $labels.scope }}"
+          description: >-
+            Encrypted requests fail until the circuit closes (30 s hold, then one probe). Clients must retry
+            with backoff for at least 45 seconds (docs/KMS-FAILOVER-CLIENT-GUIDANCE.md). Do not restart RustFS
+            to clear it: the state is rebuilt from the next failures.
+
+      # Client view, independent of RustFS metrics: a burst of 503 from the frontend for the 31 s window.
+      - alert: RustFSFrontend5xxBurst
+        expr: |
+          sum(rate(haproxy_frontend_http_responses_total{proxy="rustfs_frontend", code="5xx"}[30s])) > 1
+          and on ()
+          sum(haproxy_backend_active_servers{proxy="rustfs_read"}) > 0
+        for: 30s
+        labels:
+          severity: warning
+          component: kms
+        annotations:
+          summary: "Clients get 503 while HAProxy still has ready servers"
+          description: >-
+            Over one 5xx per second for 30 seconds with healthy readiness checks. Common causes: the KMS
+            circuit (see RustFSKmsCircuitOpen), a full drive, write quorum lost (see RustFSReadyButNotWritable).

@@ -24,3 +24,4 @@ s3-compat	dir	s3-compat-20261212.md	-
 hsm-yubihsm	git	hsm-yubihsm	1.0.7
 external-kms	git	external-kms	1.0.7
 consumer-profile	git	consumer-profile	ha-layer
+ha-mitigations	git	ha-mitigations	ha-layer

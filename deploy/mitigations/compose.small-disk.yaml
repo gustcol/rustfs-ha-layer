@@ -1,0 +1,9 @@
+# Test only: every node volume is a size-limited tmpfs, so a full drive can be reached in seconds
+# without touching real disks. Data is lost when the volume is removed. Size per node in MITIG_DISK_SIZE.
+volumes:
+  node0-data: &small
+    driver: local
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=${MITIG_DISK_SIZE:-64m},uid=10001,gid=10001,mode=0755"}
+  node1-data: *small
+  node2-data: *small
+  node3-data: *small

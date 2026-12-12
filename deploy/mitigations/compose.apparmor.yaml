@@ -1,0 +1,12 @@
+# Adds an AppArmor profile to every container. Needed on hosts whose stock docker-default profile
+# stops RustFS and HAProxy at start. Never use "unconfined". The profile must already be loaded.
+services:
+  node0: &aa
+    security_opt:
+      - apparmor=${MITIG_APPARMOR_PROFILE:-rustfs-hardening-default}
+  node1: *aa
+  node2: *aa
+  node3: *aa
+  haproxy: *aa
+  canary: *aa
+  reloader: *aa

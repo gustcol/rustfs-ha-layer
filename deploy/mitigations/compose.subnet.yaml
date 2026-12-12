@@ -1,0 +1,7 @@
+# Pins the network address range, for hosts where Docker's default pools are small or crowded.
+#   MITIG_SUBNET=198.51.100.0/28 docker compose -f docker-compose.mitigated.yaml -f compose.subnet.yaml ...
+networks:
+  storage:
+    ipam:
+      config:
+        - subnet: ${MITIG_SUBNET:?set MITIG_SUBNET}

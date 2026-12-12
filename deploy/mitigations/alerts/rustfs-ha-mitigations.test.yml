@@ -1,0 +1,85 @@
+# Unit tests for rustfs-ha-mitigations.rules.yml:  promtool test rules rustfs-ha-mitigations.test.yml
+rule_files:
+  - rustfs-ha-mitigations.rules.yml
+
+evaluation_interval: 15s
+
+tests:
+  # Readiness up on all four nodes, write backend loses every server at 1 minute.
+  - name: ready but not writable
+    interval: 15s
+    input_series:
+      - series: 'haproxy_backend_active_servers{proxy="rustfs_read"}'
+        values: '4x20'
+      - series: 'haproxy_backend_active_servers{proxy="rustfs_write"}'
+        values: '4x4 0x16'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: RustFSReadyButNotWritable
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: RustFSReadyButNotWritable
+        exp_alerts:
+          - exp_labels: {severity: critical, component: write-path}
+            exp_annotations:
+              summary: "RustFS answers ready but accepts no writes"
+              description: >-
+                HAProxy still has readable servers and none that passes the write canary. Writes get an immediate 503 from HAProxy.
+                Typical causes: write quorum lost (two or more nodes down out of four) or full drives.
+                See docs/HA-MITIGATIONS.md, "Write quorum lost" and "Disk full runbook".
+
+  # No alert while the whole cluster is down: that is the HAProxy "no healthy server" alert's job.
+  - name: everything down is not this alert
+    interval: 15s
+    input_series:
+      - series: 'haproxy_backend_active_servers{proxy="rustfs_read"}'
+        values: '0x20'
+      - series: 'haproxy_backend_active_servers{proxy="rustfs_write"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RustFSReadyButNotWritable
+        exp_alerts: []
+
+  - name: capacity thresholds
+    interval: 1m
+    input_series:
+      - series: 'rustfs_cluster_capacity_used_bytes{collection_scope="cluster", rustfs_cluster_id="c1"}'
+        values: '70 80 80 80 80 80 80 80 80 80 80 80 80 95x10'
+      - series: 'rustfs_cluster_capacity_usable_total_bytes{collection_scope="cluster", rustfs_cluster_id="c1"}'
+        values: '100x30'
+    promql_expr_test:
+      - expr: |
+          max by (rustfs_cluster_id) (
+            rustfs_cluster_capacity_used_bytes{collection_scope="cluster"}
+            / (rustfs_cluster_capacity_usable_total_bytes{collection_scope="cluster"} > 0)
+          ) > 0.75
+        eval_time: 5m
+        exp_samples:
+          - labels: '{rustfs_cluster_id="c1"}'
+            value: 0.8
+      - expr: |
+          max by (rustfs_cluster_id) (
+            rustfs_cluster_capacity_used_bytes{collection_scope="cluster"}
+            / (rustfs_cluster_capacity_usable_total_bytes{collection_scope="cluster"} > 0)
+          ) > 0.90
+        eval_time: 20m
+        exp_samples:
+          - labels: '{rustfs_cluster_id="c1"}'
+            value: 0.95
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RustFSCapacityWarning
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: RustFSCapacityCritical
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: RustFSCapacityCritical
+        exp_alerts:
+          - exp_labels: {severity: critical, component: capacity, rustfs_cluster_id: c1}
+            exp_annotations:
+              summary: "RustFS cluster c1 is 95% full"
+              description: >-
+                Over 90% used. Free space now, through the API, while deletes still work. Once a drive is full
+                both PUT and DELETE return 503 and only the reserve file can bring the API back.

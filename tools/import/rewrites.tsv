@@ -29,6 +29,7 @@ scripts/bench/benchmark.sh	lit	COMPOSE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")
 *	re	\.docker/compose/encryption(?![\w-])	deploy/encryption
 *	re	\.docker/compose/hardening(?![\w-])	deploy/hardening
 *	re	\.docker/compose/two-site(?![\w-])	deploy/two-site
+*	re	\.docker/compose/mitigations(?![\w-])	deploy/mitigations
 *	re	\.docker/observability/preflight(?![\w-])	deploy/observability/preflight
 *	re	\.docker/observability/ha(?![\w-])	deploy/observability
 deploy/encryption/*	lit	../../../scripts/	../../scripts/

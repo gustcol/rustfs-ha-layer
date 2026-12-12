@@ -52,6 +52,9 @@ STACKS=(
   "baseline-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.baseline.apparmor.yaml|env_hardening_apparmor"
   "baseline-root|deploy/compose|distributed.yaml ../hardening/docker-compose.baseline.root.yaml|env_base"
   "hardening-encryption|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml ../hardening/encryption/docker-compose.hardening.distributed.yml|env_encryption"
+  "mitigated|deploy/mitigations|docker-compose.mitigated.yaml|env_mitigations"
+  "mitigated-apparmor-subnet|deploy/mitigations|docker-compose.mitigated.yaml compose.apparmor.yaml compose.subnet.yaml compose.small-disk.yaml|env_mitigations"
+  "mitigated-baseline|deploy/mitigations|docker-compose.mitigated.yaml tests/compose.baseline.yaml|env_mitigations"
   "two-site-a|deploy/two-site|compose.site-a.yml|env_twosite"
   "two-site-b|deploy/two-site|compose.site-b.yml|env_twosite"
 )
@@ -184,6 +187,11 @@ env_twosite() {
   : >"${TWOSITE_HOME}/creds/a-root.compose.env"
   : >"${TWOSITE_HOME}/creds/b-root.compose.env"
   export TWOSITE_HOME SITE_BIND_IP=192.0.2.10
+}
+
+# The mitigated stack takes its credentials from files; config does not read them.
+env_mitigations() {
+  export MITIG_SECRETS_DIR=/nonexistent/mitigations-secrets MITIG_SUBNET=198.51.100.0/28
 }
 
 # normalize PATH: drop "dir/.." pairs.

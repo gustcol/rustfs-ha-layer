@@ -354,7 +354,7 @@ applies() {
     ty) [[ ${#PY[@]} -gt 0 ]] ;;
     compose) has_script tools/check-compose.sh && { [[ "${MODE}" == all ]] || files_match 'compose|stacks\.sh|check-compose|haproxy|^deploy/.*\.env'; } ;;
     haproxy) has_script tools/check-haproxy.sh && { [[ "${MODE}" == all ]] || if [[ "${MODE}" == staged ]]; then files_match 'haproxy|stacks\.sh|check-cache-rules'; else files_match 'haproxy|compose|stacks\.sh|check-cache-rules'; fi; } ;;
-    promtool) has_script deploy/observability/scripts/promtool.sh && { [[ "${MODE}" == all ]] || files_match '^(deploy/observability/|helm/)'; } ;;
+    promtool) has_script deploy/observability/scripts/promtool.sh && { [[ "${MODE}" == all ]] || files_match '^(deploy/(observability|mitigations)/|helm/)'; } ;;
     helm) has_script tools/check-helm.sh && { [[ "${MODE}" == all ]] || files_match '^(helm/|tools/check-helm)'; } ;;
     private) has_script tools/check-private.sh ;;
   esac
@@ -437,6 +437,9 @@ export PATH=\"\$root/tools/ci/bin:\$PATH\"
 (cd deploy/observability && scripts/promtool.sh test rules tests/ha-alerts.test.yml)
 python3 -I deploy/observability/scripts/gen_helm_rule.py --check
 python3 -I deploy/observability/scripts/check_ha_assets.py
+mit=\"\$root/deploy/mitigations/alerts\"
+docker run --rm --user \"\$(id -u):\$(id -g)\" --entrypoint promtool -v \"\$mit:/r:ro\" \"\$PROMETHEUS_IMAGE\" check rules /r/rustfs-ha-mitigations.rules.yml
+docker run --rm --user \"\$(id -u):\$(id -g)\" --entrypoint promtool -v \"\$mit:/r:ro\" \"\$PROMETHEUS_IMAGE\" test rules /r/rustfs-ha-mitigations.test.yml
 HELM_PLUGINS=/nonexistent deploy/observability/scripts/test-helm-rule.sh
 if [ -f deploy/observability/preflight/tests/run.sh ]; then bash deploy/observability/preflight/tests/run.sh; fi"
 }

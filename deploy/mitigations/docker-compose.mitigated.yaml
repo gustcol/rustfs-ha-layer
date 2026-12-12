@@ -1,0 +1,193 @@
+# Mitigated distributed stack: RustFS 1.0.7 (4 nodes, one drive each, erasure set 2+2) behind HAProxy
+# with a write canary, seamless reload and credentials from files. See docs/HA-MITIGATIONS.md.
+#
+#   scripts/prepare-secrets.sh /path/to/secrets          # once; mode 600 files
+#   MITIG_SECRETS_DIR=/path/to/secrets docker compose -f docker-compose.mitigated.yaml up -d
+#
+# No port is published: the application joins the network (service name "rustfs"), or run a client
+# container on it. Add compose.apparmor.yaml on hosts whose stock AppArmor profile stops RustFS, and
+# compose.subnet.yaml to pin the network address range.
+
+name: ${MITIG_PROJECT:-rustfs-ha-mitigated}
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-node: &node
+  <<: *hardened
+  image: ${MITIG_RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+  user: "10001:10001"
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 30s
+  environment:
+    RUSTFS_VOLUMES: http://node{0...3}:9000/data
+    RUSTFS_ADDRESS: 0.0.0.0:9000
+    RUSTFS_CONSOLE_ENABLE: "false"
+    RUSTFS_ACCESS_KEY_FILE: /run/secrets/access_key
+    RUSTFS_SECRET_KEY_FILE: /run/secrets/secret_key
+    RUSTFS_OBS_LOG_DIRECTORY: ""
+    RUSTFS_OBS_LOGGER_LEVEL: ${MITIG_LOG_LEVEL:-info}
+  secrets:
+    - access_key
+    - secret_key
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+  networks: [storage]
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+    interval: 10s
+    timeout: 5s
+    retries: 12
+    start_period: 60s
+  ulimits:
+    nofile: {soft: 65536, hard: 65536}
+    core: 0
+  pids_limit: 2048
+  mem_limit: ${MITIG_NODE_MEMORY:-2g}
+  memswap_limit: ${MITIG_NODE_MEMORY:-2g}
+  cpus: ${MITIG_NODE_CPUS:-2}
+
+services:
+  node0:
+    <<: *node
+    hostname: node0
+    volumes: [node0-data:/data]
+  node1:
+    <<: *node
+    hostname: node1
+    volumes: [node1-data:/data]
+  node2:
+    <<: *node
+    hostname: node2
+    volumes: [node2-data:/data]
+  node3:
+    <<: *node
+    hostname: node3
+    volumes: [node3-data:/data]
+
+  haproxy:
+    <<: *hardened
+    image: ${MITIG_HAPROXY_IMAGE:-haproxy:3.2.28-alpine@sha256:eafff59d618230cbbfac285637a1d4e8320b44f36d5fafde41926e86b2bb126e}
+    user: "99:99"
+    restart: unless-stopped
+    stop_grace_period: 40s
+    # The image entrypoint adds -W -db. -S opens the master CLI so a reload reports success or failure.
+    command: ["haproxy", "-S", "/run/haproxy/master.sock,mode,600", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+    # The state file and the sockets live on a RAM volume shared with the reload helper. It survives a
+    # reload; it is empty again after the whole stack stops, so a restart never loads a stale state.
+    volumes:
+      - ./haproxy/haproxy-mitigated.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - haproxy-run:/run/haproxy
+    depends_on:
+      node0: {condition: service_healthy}
+      node1: {condition: service_healthy}
+      node2: {condition: service_healthy}
+      node3: {condition: service_healthy}
+    networks:
+      storage:
+        aliases: [rustfs]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8405/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+      core: 0
+    pids_limit: 256
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1
+
+  # Shares the HAProxy network namespace: the agent is reached on 127.0.0.1 and nothing needs an
+  # address that could change when a container restarts.
+  canary:
+    <<: *hardened
+    image: ${MITIG_PYTHON_IMAGE:-python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7}
+    user: "10001:10001"
+    restart: unless-stopped
+    network_mode: "service:haproxy"
+    command: ["python", "-I", "-B", "/canary/canary.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      CANARY_ACCESS_KEY_FILE: /run/secrets/access_key
+      CANARY_SECRET_KEY_FILE: /run/secrets/secret_key
+      CANARY_BUCKET: ${MITIG_CANARY_BUCKET:-ha-canary}
+      CANARY_INTERVAL: ${MITIG_CANARY_INTERVAL:-1}
+      CANARY_FALL: ${MITIG_CANARY_FALL:-2}
+      CANARY_RISE: ${MITIG_CANARY_RISE:-2}
+      CANARY_NODES: node0:9000,node1:9000,node2:9000,node3:9000
+    secrets:
+      - access_key
+      - secret_key
+    volumes:
+      - ./canary:/canary:ro
+    depends_on:
+      haproxy: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-I", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9101/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 4s
+      retries: 3
+      start_period: 10s
+    pids_limit: 64
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+
+  # Reload helper: saves the server state and asks the HAProxy master to reload, over the sockets on the
+  # shared volume. Not started by "up". Use scripts/haproxy-reload.sh, or:
+  #   docker compose run --rm --no-deps reloader
+  reloader:
+    <<: *hardened
+    image: ${MITIG_PYTHON_IMAGE:-python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7}
+    user: "99:99"
+    profiles: [tools]
+    restart: "no"
+    network_mode: none
+    command: ["python", "-I", "-B", "/tools/haproxy_reload.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./scripts:/tools:ro
+      - haproxy-run:/run/haproxy
+    pids_limit: 32
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.5
+
+networks:
+  storage:
+    name: ${MITIG_NETWORK:-rustfs-ha-mitigated-net}
+    internal: true
+
+volumes:
+  node0-data:
+    name: ${MITIG_PROJECT:-rustfs-ha-mitigated}-node0-data
+  node1-data:
+    name: ${MITIG_PROJECT:-rustfs-ha-mitigated}-node1-data
+  node2-data:
+    name: ${MITIG_PROJECT:-rustfs-ha-mitigated}-node2-data
+  node3-data:
+    name: ${MITIG_PROJECT:-rustfs-ha-mitigated}-node3-data
+
+  haproxy-run:
+    name: ${MITIG_PROJECT:-rustfs-ha-mitigated}-haproxy-run
+    driver: local
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=4m,uid=99,gid=99,mode=0700"}
+
+secrets:
+  access_key:
+    file: ${MITIG_SECRETS_DIR:?set MITIG_SECRETS_DIR (see scripts/prepare-secrets.sh)}/access_key
+  secret_key:
+    file: ${MITIG_SECRETS_DIR}/secret_key

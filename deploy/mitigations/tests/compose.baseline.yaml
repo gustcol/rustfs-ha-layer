@@ -1,0 +1,13 @@
+# Test only: the "before" arm. Same nodes and network, but HAProxy runs the layer's original
+# distributed configuration (readiness check only, no canary, no state file) and the canary does not start.
+services:
+  haproxy:
+    command: ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+    environment:
+      HAPROXY_STATS_PASSWORD: test-only-not-published
+    volumes:
+      - ./tests/haproxy-baseline.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    healthcheck:
+      disable: true
+  canary:
+    profiles: ["off"]
