@@ -1,0 +1,16 @@
+# Changelog
+
+## Unreleased
+
+First import of the layer for RustFS 1.0.7.
+
+- Compose stacks for the distributed cluster and the read-only replica variants, with HAProxy
+  configs (HAProxy 3.2 for the base stacks).
+- Encrypted stacks with hybrid post-quantum TLS and SSE through OpenBao Transit.
+- Alert rules, unit tests, a Grafana dashboard and a PrometheusRule template.
+- Helm chart `rustfs-ha`, derived from upstream's chart at 1.0.7 with a read-only standalone mode,
+  an HPA and production values. Deviation from upstream: backend certificate verification in the
+  Traefik ServersTransport is on (upstream turns it off); `mtls.insecureSkipVerify` turns it off
+  explicitly and NOTES.txt warns.
+- Performance harness, without results yet.
+- Import tool, publication checks and CI.

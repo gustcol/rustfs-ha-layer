@@ -1,0 +1,40 @@
+rustfs-ha
+An unofficial, independent project. Not affiliated with or endorsed by the RustFS project.
+
+This product includes files derived from RustFS (https://github.com/rustfs/rustfs),
+Copyright 2024-2026 RustFS, Inc., licensed under the Apache License, Version 2.0.
+Upstream base: tag 1.0.7, commit 03c8a1733d57a6ffc3095f63f765d396f5d04a3a.
+The upstream repository has no NOTICE file.
+
+Derived files and what was changed (Apache License 2.0, section 4(b)):
+
+helm/rustfs-ha/
+  Copy of upstream helm/rustfs at the base above, renamed to rustfs-ha. The exact set of
+  files that differ from the published upstream chart rustfs 1.0.7 is kept in
+  helm/upstream-deviations.txt and checked by tools/check-helm-upstream.sh.
+  - Chart.yaml: new name, version and description.
+  - templates/deployment.yaml, templates/pvc.yaml, templates/_helpers.tpl,
+    templates/statefulset.yaml, values.yaml: read-only standalone mode
+    (mode.standalone.readOnly), storageclass.dataAccessMode, startupProbe,
+    terminationGracePeriodSeconds, autoscaling values.
+  - templates/hpa.yaml, values-production.yaml: added.
+  - templates/prometheusrule-ha.yaml: added, generated from
+    deploy/observability/rules/rustfs-ha-alerts.yml.
+  - templates/cert-manager-mtls/servers-transport.yaml: backend certificate verification is
+    on. Upstream sets insecureSkipVerify: true unconditionally, uses the ingress host as
+    serverName (not a name in the server certificate), and references a client certificate
+    secret that the chart never creates. This chart verifies against ca.crt of the server TLS
+    secret, uses the service name from the certificate's SANs, presents the client certificate
+    the chart issues, and only skips verification with mtls.insecureSkipVerify=true.
+  - values.yaml: mtls.insecureSkipVerify (default false). templates/NOTES.txt: warning when
+    it is enabled.
+
+deploy/compose/*.yaml
+  Written for this project. The node settings follow upstream's
+  .docker/compose/docker-compose.cluster.yaml (RUSTFS_VOLUMES layout, ports, health paths).
+
+deploy/systemd/rustfs.service.d/10-requires-mounts.conf
+  A drop-in for upstream's deploy/build/rustfs.service. It adds one directive and does not
+  copy the unit.
+
+Everything else in this repository was written for this project.
