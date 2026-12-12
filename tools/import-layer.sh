@@ -384,11 +384,11 @@ grep '^UNUSED' "${work}/rewrite-log" | sed 's/^/  /' || true
 echo "== Changes since the last import"
 awk -F'\t' '$1=="source"{print $2"\t"$3}' "${old_lock}" | LC_ALL=C sort >"${work}/old.src"
 awk -F'\t' '$1=="source"{print $2"\t"$3}' "${work}/import.lock" | LC_ALL=C sort >"${work}/new.src"
-join -t $'\t' -a 1 -a 2 -e '(none)' -o 0,1.2,2.2 "${work}/old.src" "${work}/new.src" |
+LC_ALL=C join -t $'\t' -a 1 -a 2 -e '(none)' -o 0,1.2,2.2 "${work}/old.src" "${work}/new.src" |
   awk -F'\t' '$2!=$3{printf "  source %s: %s -> %s\n", $1, substr($2,1,20), substr($3,1,20)}'
 awk -F'\t' '$1=="file"{print $2"\t"$6}' "${old_lock}" | LC_ALL=C sort >"${work}/old.files"
 awk -F'\t' '$1=="file"{print $2"\t"$6}' "${work}/import.lock" | LC_ALL=C sort >"${work}/new.files"
-join -t $'\t' -a 1 -a 2 -e '-' -o 0,1.2,2.2 "${work}/old.files" "${work}/new.files" |
+LC_ALL=C join -t $'\t' -a 1 -a 2 -e '-' -o 0,1.2,2.2 "${work}/old.files" "${work}/new.files" |
   awk -F'\t' '
     $2=="-" {print "  added    " $1; a++; next}
     $3=="-" {print "  removed  " $1; r++; next}

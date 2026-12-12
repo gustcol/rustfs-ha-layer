@@ -12,6 +12,7 @@ STACKS=(
   "moka-cache|deploy/compose|moka-cache.yaml|env_base"
   "encryption-distributed|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml|env_encryption"
   "encryption-readonly|deploy/encryption|docker-compose.readonly.yml docker-compose.openbao.yml|env_encryption"
+  "encryption-hsm|deploy/encryption/hsm|docker-compose.hsm.yml|env_hsm"
   "observability|deploy/observability/compose|docker-compose.yml|env_observability"
 )
 
@@ -41,6 +42,12 @@ env_encryption() {
   else
     export ENC_TLS_PATH="" ENC_EDGE_CPORT=8080
   fi
+}
+
+# The SoftHSM-sealed OpenBao that scripts/pq/hsm-seal.sh starts in its own project.
+env_hsm() {
+  env_encryption "$1/.."
+  export HSM_PIN_DIR=/nonexistent/hsm-pin
 }
 
 # Print every compose file under deploy/ that no stack lists.
