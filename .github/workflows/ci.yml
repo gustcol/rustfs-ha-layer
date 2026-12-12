@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SHELLCHECK_IMAGE: koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
+  HELM_PLUGINS: /tmp/no-helm-plugins
+
+jobs:
+  lint:
+    name: Lint (shellcheck, actionlint, hadolint, links, Python)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: |
+          mapfile -t files < <(tools/list-shell-files.sh)
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt "$SHELLCHECK_IMAGE" "${files[@]}"
+          echo "shellcheck: ${#files[@]} files"
+      - name: actionlint
+        run: make actionlint
+      - name: hadolint
+        run: make hadolint
+      - name: Markdown links
+        run: make links
+      - name: ty
+        run: |
+          mapfile -t files < <(git ls-files '*.py')
+          pipx run ty==1.4.0 check "${files[@]}"
+
+  compose-haproxy:
+    name: Compose config and haproxy -c
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make compose
+      - run: make haproxy
+
+  helm:
+    name: Helm ${{ matrix.helm }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        helm: [v3.22.2, v4.3.3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ matrix.helm }}
+      - name: lint and template matrix
+        run: make helm
+      - name: differences from the published upstream chart
+        run: make helm-upstream
+
+  rules:
+    name: Alert rules (promtool)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - run: make promtool
+
+  publication:
+    name: Secrets and private details
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks
+        run: make secrets
+      - name: private details
+        env:
+          # Local policy terms (host, account and project names) are kept in a repository
+          # secret, so they never appear in the repository. Without it only the generic
+          # rules run, with a warning.
+          RUSTFS_HA_POLICY_TEXT: ${{ secrets.RUSTFS_HA_POLICY }}
+        run: make private
+
+  integration:
+    name: Distributed stack, S3 smoke test through HAProxy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: [compose-haproxy]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make integration

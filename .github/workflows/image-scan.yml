@@ -1,0 +1,62 @@
+name: Image scan
+
+# Weekly vulnerability report for every image pinned by digest in the deploy files. It reports
+# (job summary and code scanning) and never fails, so it does not block anything.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan pinned images
+        continue-on-error: true
+        run: |
+          mkdir -p sarif
+          mapfile -t images < <(git grep -h -o -E '[a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' -- deploy helm bench | sort -u)
+          {
+            echo "## Images pinned by digest"
+            echo
+          } >>"$GITHUB_STEP_SUMMARY"
+          for img in "${images[@]}"; do
+            name="$(echo "${img%%@*}" | tr '/:' '__')"
+            echo "### ${img%%@*}" >>"$GITHUB_STEP_SUMMARY"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/sarif:/out" "$TRIVY_IMAGE" \
+              image --quiet --severity HIGH,CRITICAL --ignore-unfixed --format sarif \
+              --output "/out/${name}.sarif" "$img" || echo "scan failed for $img" >>"$GITHUB_STEP_SUMMARY"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
+              image --quiet --severity HIGH,CRITICAL --ignore-unfixed --format table "$img" \
+              | sed 's/^/    /' >>"$GITHUB_STEP_SUMMARY" || true
+          done
+          {
+            echo
+            echo "## Images without a digest (not scanned)"
+            git grep -h -E '^\s*image:\s*[^$"]+' -- deploy | grep -v '@sha256:' | sed 's/^\s*/- /' | sort -u || true
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Upload to code scanning
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: sarif
+          category: pinned-images

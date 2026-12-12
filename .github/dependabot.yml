@@ -1,0 +1,35 @@
+# Conservative: actions and image digests only, weekly, a few PRs at a time.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /deploy/compose
+      - /deploy/encryption
+      - /deploy/observability/compose
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    ignore:
+      # RustFS and HAProxy versions are chosen deliberately; only digest refreshes and
+      # patch releases are proposed.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: docker
+    directories:
+      - /bench/harness/tools
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
