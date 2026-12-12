@@ -1,0 +1,10 @@
+# Same as compose.single.apparmor.yaml, for the four-node cluster. HAProxy needs it too: under the
+# stock profile it fails with "Cannot create worker master CLI socketpair".
+services:
+  node0: &aa
+    security_opt:
+      - apparmor=${CONSUMER_APPARMOR_PROFILE:-rustfs-hardening-default}
+  node1: *aa
+  node2: *aa
+  node3: *aa
+  haproxy: *aa

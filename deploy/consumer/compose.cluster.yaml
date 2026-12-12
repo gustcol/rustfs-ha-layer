@@ -1,0 +1,163 @@
+# Four RustFS 1.0.7 nodes (one drive each, erasure coded) behind HAProxy, for one application,
+# hardened, internal network only. Same usage as compose.single.yaml; the application talks to
+# http://rustfs:9000 (the HAProxy service, aliased as "rustfs").
+#
+# One host: the four drives are four volumes on the same disk, so this survives the loss of a
+# node process or container, not of the host or its disk.
+#
+#   docker compose -f compose.cluster.yaml up -d
+#   docker compose -f compose.cluster.yaml run --rm init
+
+name: ${CONSUMER_PROJECT:-rustfsha-consumer-cluster}
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-node: &node
+  <<: *hardened
+  image: ${CONSUMER_RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+  user: "10001:10001"
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 30s
+  environment:
+    RUSTFS_VOLUMES: http://node{0...3}:9000/data
+    RUSTFS_ADDRESS: 0.0.0.0:9000
+    RUSTFS_CONSOLE_ENABLE: "false"
+    RUSTFS_ACCESS_KEY_FILE: /run/secrets/root_access_key
+    RUSTFS_SECRET_KEY_FILE: /run/secrets/root_secret_key
+    RUSTFS_OBS_LOG_DIRECTORY: ""
+    RUSTFS_OBS_LOGGER_LEVEL: ${CONSUMER_LOG_LEVEL:-info}
+  secrets:
+    - root_access_key
+    - root_secret_key
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+  networks: [storage]
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+    interval: 10s
+    timeout: 5s
+    retries: 12
+    start_period: 60s
+  ulimits:
+    nofile: {soft: 65536, hard: 65536}
+    core: 0
+  pids_limit: 2048
+  mem_limit: ${CONSUMER_NODE_MEMORY:-2g}
+  memswap_limit: ${CONSUMER_NODE_MEMORY:-2g}
+  cpus: ${CONSUMER_NODE_CPUS:-2}
+
+services:
+  node0:
+    <<: *node
+    hostname: node0
+    volumes: [node0-data:/data]
+  node1:
+    <<: *node
+    hostname: node1
+    volumes: [node1-data:/data]
+  node2:
+    <<: *node
+    hostname: node2
+    volumes: [node2-data:/data]
+  node3:
+    <<: *node
+    hostname: node3
+    volumes: [node3-data:/data]
+
+  haproxy:
+    <<: *hardened
+    image: ${CONSUMER_HAPROXY_IMAGE:-haproxy:3.2.28-alpine@sha256:eafff59d618230cbbfac285637a1d4e8320b44f36d5fafde41926e86b2bb126e}
+    user: "99:99"
+    restart: unless-stopped
+    stop_grace_period: 40s
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      node0: {condition: service_healthy}
+      node1: {condition: service_healthy}
+      node2: {condition: service_healthy}
+      node3: {condition: service_healthy}
+    networks:
+      storage:
+        aliases: [rustfs]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+      core: 0
+    pids_limit: 256
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1
+
+  init:
+    <<: *hardened
+    image: ${CONSUMER_PYTHON_IMAGE:-python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7}
+    user: "10001:10001"
+    restart: "no"
+    depends_on:
+      haproxy: {condition: service_healthy}
+    command: ["python", "-I", "-B", "/init/init.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      S3_ENDPOINT: ${CONSUMER_ENDPOINT:-http://rustfs:9000}
+      S3_CA_FILE: ${CONSUMER_CA_FILE_IN_CONTAINER:-}
+      BUCKET: ${CONSUMER_BUCKET:-app-data}
+      POLICY_NAME: ${CONSUMER_POLICY_NAME:-}
+      INIT_EXTRA_MULTIPART_ACTIONS: ${CONSUMER_MULTIPART_ACTIONS:-false}
+      INIT_VERIFY_TIMEOUT: ${CONSUMER_INIT_VERIFY_TIMEOUT:-180}
+      ROOT_ACCESS_KEY_FILE: /run/secrets/root_access_key
+      ROOT_SECRET_KEY_FILE: /run/secrets/root_secret_key
+      APP_ACCESS_KEY_FILE: /run/secrets/app_access_key
+      APP_SECRET_KEY_FILE: /run/secrets/app_secret_key
+    secrets:
+      - root_access_key
+      - root_secret_key
+      - app_access_key
+      - app_secret_key
+    volumes:
+      - ./init:/init:ro
+    networks: [storage]
+    pids_limit: 64
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+
+networks:
+  storage:
+    name: ${CONSUMER_NETWORK:-rustfsha-consumer-cluster-net}
+    internal: true
+
+volumes:
+  node0-data:
+    name: ${CONSUMER_PROJECT:-rustfsha-consumer-cluster}-node0-data
+  node1-data:
+    name: ${CONSUMER_PROJECT:-rustfsha-consumer-cluster}-node1-data
+  node2-data:
+    name: ${CONSUMER_PROJECT:-rustfsha-consumer-cluster}-node2-data
+  node3-data:
+    name: ${CONSUMER_PROJECT:-rustfsha-consumer-cluster}-node3-data
+
+secrets:
+  root_access_key:
+    file: ${CONSUMER_SECRETS_DIR:?set CONSUMER_SECRETS_DIR (see scripts/consumer/gen-secrets.sh)}/root_access_key
+  root_secret_key:
+    file: ${CONSUMER_SECRETS_DIR}/root_secret_key
+  app_access_key:
+    file: ${CONSUMER_SECRETS_DIR}/app_access_key
+  app_secret_key:
+    file: ${CONSUMER_SECRETS_DIR}/app_secret_key

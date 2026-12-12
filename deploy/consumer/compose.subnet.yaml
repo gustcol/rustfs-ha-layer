@@ -1,0 +1,8 @@
+# Add on a host whose Docker address pools are used up ("could not find an available,
+# non-overlapping IPv4 address pool"): gives the storage network an explicit subnet.
+#   CONSUMER_SUBNET=192.0.2.0/24 docker compose -f compose.single.yaml -f compose.subnet.yaml up -d
+networks:
+  storage:
+    ipam:
+      config:
+        - subnet: ${CONSUMER_SUBNET:?set CONSUMER_SUBNET, for example 192.0.2.0/24}

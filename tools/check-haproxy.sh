@@ -66,6 +66,12 @@ for entry in "${STACKS[@]}"; do
     cat "${state}/crt.pem" "${state}/key.pem" >"${state}/certs/gcp/front.pem"
     chmod -R a+rX "${state}"
     XK_STATE_CI="${state}" check_stack "${id}" "${root}/${dir}" "${envfn}" ${files}
+  elif [[ "${envfn}" == env_consumer ]]; then
+    # gen-tls.sh writes the certificates the TLS variant mounts; give the check a throwaway set.
+    tls="${work}/${id}-tls"
+    "${root}/scripts/consumer/gen-tls.sh" init "${tls}" 1 >/dev/null
+    chmod -R a+rX "${tls}"
+    CONSUMER_TLS_DIR_CI="${tls}" check_stack "${id}" "${root}/${dir}" "${envfn}" ${files}
   elif [[ -x "${root}/${dir}/prepare.sh" ]]; then
     # prepare.sh writes the TLS certificates HAProxy loads. Run it on a copy; its chown of the data
     # directories needs root, and the checks only need the certificates.

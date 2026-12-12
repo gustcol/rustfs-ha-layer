@@ -1,0 +1,9 @@
+# Add on hosts where Docker's stock AppArmor profile stops RustFS at start ("failed to create
+# UnixStream"). The named profile must already be loaded in the kernel; it is the stock profile
+# plus one unix-socket rule (scripts/hardening/apparmor-profile.sh in the hardening branch).
+# Never replace it with unconfined.
+#   docker compose -f compose.single.yaml -f compose.single.apparmor.yaml up -d
+services:
+  rustfs:
+    security_opt:
+      - apparmor=${CONSUMER_APPARMOR_PROFILE:-rustfs-hardening-default}

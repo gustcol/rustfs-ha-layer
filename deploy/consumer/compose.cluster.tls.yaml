@@ -1,0 +1,59 @@
+# TLS for the four-node cluster, private CA. Add with -f after compose.cluster.yaml.
+# The nodes serve TLS and talk to each other over TLS (the CA is in their TLS directory), HAProxy
+# terminates the application's TLS and verifies every node. See compose.single.tls.yaml for the variables.
+x-tls-node: &tlsnode
+  environment:
+    RUSTFS_TLS_PATH: /tls
+    RUSTFS_TLS_RELOAD_ENABLE: "true"
+    RUSTFS_TLS_RELOAD_INTERVAL: ${CONSUMER_TLS_RELOAD_INTERVAL:-30}
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "--cacert", "/tls/ca.crt", "https://localhost:9000/health/ready"]
+
+services:
+  node0:
+    <<: *tlsnode
+    environment:
+      RUSTFS_VOLUMES: https://node{0...3}:9000/data
+      RUSTFS_TLS_PATH: /tls
+      RUSTFS_TLS_RELOAD_ENABLE: "true"
+      RUSTFS_TLS_RELOAD_INTERVAL: ${CONSUMER_TLS_RELOAD_INTERVAL:-30}
+    volumes:
+      - node0-data:/data
+      - ${CONSUMER_TLS_DIR:?set CONSUMER_TLS_DIR}/node0:/tls:ro
+  node1:
+    <<: *tlsnode
+    environment:
+      RUSTFS_VOLUMES: https://node{0...3}:9000/data
+      RUSTFS_TLS_PATH: /tls
+      RUSTFS_TLS_RELOAD_ENABLE: "true"
+      RUSTFS_TLS_RELOAD_INTERVAL: ${CONSUMER_TLS_RELOAD_INTERVAL:-30}
+    volumes:
+      - node1-data:/data
+      - ${CONSUMER_TLS_DIR}/node1:/tls:ro
+  node2:
+    <<: *tlsnode
+    environment:
+      RUSTFS_VOLUMES: https://node{0...3}:9000/data
+      RUSTFS_TLS_PATH: /tls
+      RUSTFS_TLS_RELOAD_ENABLE: "true"
+      RUSTFS_TLS_RELOAD_INTERVAL: ${CONSUMER_TLS_RELOAD_INTERVAL:-30}
+    volumes:
+      - node2-data:/data
+      - ${CONSUMER_TLS_DIR}/node2:/tls:ro
+  node3:
+    <<: *tlsnode
+    environment:
+      RUSTFS_VOLUMES: https://node{0...3}:9000/data
+      RUSTFS_TLS_PATH: /tls
+      RUSTFS_TLS_RELOAD_ENABLE: "true"
+      RUSTFS_TLS_RELOAD_INTERVAL: ${CONSUMER_TLS_RELOAD_INTERVAL:-30}
+    volumes:
+      - node3-data:/data
+      - ${CONSUMER_TLS_DIR}/node3:/tls:ro
+  haproxy:
+    volumes:
+      - ./haproxy/haproxy-tls.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ${CONSUMER_TLS_DIR}/haproxy:/tls:ro
+  init:
+    volumes:
+      - ${CONSUMER_TLS_DIR}/ca/ca.crt:/tls/ca.crt:ro

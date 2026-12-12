@@ -124,3 +124,16 @@ docs/CONTAINER-HARDENING.md	re	and s[p]x9 had no free	and test host B had no fre
 docs/CONTAINER-HARDENING.md	re	only run on d[a]ileon\. A run	only run on test host A. A run
 # 12. The encrypted stack sits two levels below the repository here, three in the source.
 scripts/hardening/encryption-test.sh	lit	repo_src=$(cd "$src/../../.." && pwd)	repo_src=$(cd "$src/../.." && pwd)
+
+# 13. The consumer profile lives under deploy/consumer here.
+deploy/consumer/*	lit	.docker/compose/consumer	deploy/consumer
+scripts/consumer/*	lit	.docker/compose/consumer	deploy/consumer
+docs/CONSUMER-*.md	lit	.docker/compose/consumer	deploy/consumer
+
+# grep -q in a pipeline under pipefail can fail the pipe early (SC2337); read the whole input.
+scripts/consumer/acceptance.sh	lit	| grep -q 	| grep >/dev/null 
+scripts/consumer/audit.sh	lit	| grep -q 	| grep >/dev/null 
+scripts/consumer/migration-test.sh	lit	| grep -q 	| grep >/dev/null 
+# The audit predicates are called through "$@" (SC2329).
+scripts/consumer/audit.sh	re	\A(#![^\n]*\n)	$1# shellcheck disable=SC2329  # the predicates below are called through "$@"\n
+

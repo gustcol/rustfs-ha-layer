@@ -1,0 +1,18 @@
+# TLS between the application and the single node, private CA. Add with -f after compose.single.yaml.
+#   scripts/consumer/gen-tls.sh init "$CONSUMER_TLS_DIR"
+#   export CONSUMER_ENDPOINT=https://rustfs:9000 CONSUMER_CA_FILE_IN_CONTAINER=/tls/ca.crt
+# The application trusts $CONSUMER_TLS_DIR/ca/ca.crt (NODE_EXTRA_CA_CERTS, rclone ca_cert, ...).
+# RUSTFS_TLS_RELOAD_ENABLE makes the node pick up a replaced certificate within the reload interval.
+services:
+  rustfs:
+    environment:
+      RUSTFS_TLS_PATH: /tls
+      RUSTFS_TLS_RELOAD_ENABLE: "true"
+      RUSTFS_TLS_RELOAD_INTERVAL: ${CONSUMER_TLS_RELOAD_INTERVAL:-30}
+    volumes:
+      - ${CONSUMER_TLS_DIR:?set CONSUMER_TLS_DIR}/single:/tls:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--cacert", "/tls/ca.crt", "https://localhost:9000/health/ready"]
+  init:
+    volumes:
+      - ${CONSUMER_TLS_DIR}/ca/ca.crt:/tls/ca.crt:ro

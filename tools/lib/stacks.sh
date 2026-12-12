@@ -16,6 +16,16 @@ STACKS=(
   "encryption-hsm-plugin|deploy/encryption/hsm|docker-compose.hsm.yml docker-compose.hsm-plugin.yml|env_hsm"
   "encryption-hsm-apparmor|deploy/encryption/hsm|docker-compose.hsm.yml docker-compose.hsm-apparmor.yml|env_hsm_apparmor"
   "encryption-hsm-yubihsm|deploy/encryption/hsm/yubihsm|docker-compose.yml|env_yubihsm"
+  "consumer-single|deploy/consumer|compose.single.yaml|env_consumer"
+  "consumer-single-tls|deploy/consumer|compose.single.yaml compose.single.tls.yaml|env_consumer"
+  "consumer-single-apparmor|deploy/consumer|compose.single.yaml compose.single.apparmor.yaml|env_consumer"
+  "consumer-single-capped|deploy/consumer|compose.single.yaml compose.single.capped.yaml|env_consumer"
+  "consumer-single-monitor|deploy/consumer|compose.single.yaml compose.monitor.yaml|env_consumer"
+  "consumer-single-subnet|deploy/consumer|compose.single.yaml compose.subnet.yaml|env_consumer"
+  "consumer-cluster|deploy/consumer|compose.cluster.yaml|env_consumer"
+  "consumer-cluster-tls|deploy/consumer|compose.cluster.yaml compose.cluster.tls.yaml|env_consumer"
+  "consumer-cluster-apparmor|deploy/consumer|compose.cluster.yaml compose.cluster.apparmor.yaml|env_consumer"
+  "consumer-cluster-subnet|deploy/consumer|compose.cluster.yaml compose.subnet.yaml|env_consumer"
   "extkms-aws-seal|deploy/encryption/external-kms|common/docker-compose.rustfs.yml common/docker-compose.openbao.yml aws/docker-compose.seal.yml|env_extkms"
   "extkms-aws-seal-real|deploy/encryption/external-kms|common/docker-compose.rustfs.yml common/docker-compose.openbao.yml aws/docker-compose.seal.real.yml|env_extkms"
   "extkms-aws-native|deploy/encryption/external-kms|common/docker-compose.rustfs.yml aws/docker-compose.native.yml|env_extkms"
@@ -139,6 +149,14 @@ env_extkms() {
     XK_AZ_LOWKEY_ARGS='' XK_AZ_P12_PASS=ci-p12-value XK_AZ_RESOURCE=https://vault.example.invalid XK_AZ_TENANT_ID=ci-tenant \
     XK_AZ_VAULT_NAME=ci-vault XK_GCP_CRYPTO_KEY=ci-key XK_GCP_KEY_RING=ci-ring XK_GCP_PROJECT=ci-project \
     XK_GCP_REGION=europe-west4 XK_ROLE_ID=ci-role XK_VAULT_ADDRESS=https://bao.example.invalid:8200 XK_VAULT_NAMESPACE=''
+}
+
+# The consumer profile: gen-secrets.sh and gen-tls.sh write these directories; config does not
+# read the files.
+env_consumer() {
+  export CONSUMER_SECRETS_DIR="${CONSUMER_SECRETS_DIR_CI:-/nonexistent/consumer-secrets}" \
+    CONSUMER_TLS_DIR="${CONSUMER_TLS_DIR_CI:-/nonexistent/consumer-tls}" CONSUMER_DATA_VOLUME=consumer-ci-data \
+    CONSUMER_SUBNET=198.18.48.0/24 CONSUMER_APPARMOR_PROFILE=rustfs-hardening-default
 }
 
 # The SoftHSM-sealed OpenBao that scripts/pq/hsm-seal.sh starts in its own project.

@@ -1,0 +1,62 @@
+# Prometheus alert rules for the single-application profile. Metrics come from the probe (rustfs_probe_*)
+# and from RustFS OTLP metrics re-exported by the Collector (rustfs_s3_http_requests_total,
+# rustfs_io_get_object_request_duration_seconds). Thresholds are starting points, tune them to your load.
+groups:
+  - name: rustfs-consumer
+    rules:
+      - alert: RustfsNotReady
+        expr: rustfs_probe_ready_http_status != 200
+        for: 1m
+        labels: {severity: page}
+        annotations: {summary: "{{ $labels.target }} does not answer 200 on /health/ready"}
+      - alert: RustfsCanaryFailing
+        expr: rustfs_probe_canary_success == 0
+        for: 2m
+        labels: {severity: page}
+        annotations: {summary: "canary {{ $labels.op }} fails; /health/ready can stay 200 while writes fail (disk full)"}
+      - alert: RustfsCanarySlow
+        expr: rustfs_probe_canary_seconds{op="put"} > 1
+        for: 5m
+        labels: {severity: warn}
+        annotations: {summary: "a 4 KB PutObject takes more than 1 s"}
+      - alert: RustfsVolumeFreeLow
+        expr: rustfs_probe_volume_free_ratio < 0.15
+        for: 5m
+        labels: {severity: warn}
+        annotations: {summary: "volume {{ $labels.volume }} has less than 15% free"}
+      - alert: RustfsVolumeFreeCritical
+        expr: rustfs_probe_volume_free_ratio < 0.05 or rustfs_probe_volume_free_bytes < 536870912
+        for: 2m
+        labels: {severity: page}
+        annotations: {summary: "volume {{ $labels.volume }} is nearly full: writes and deletes start failing with 503"}
+      - alert: RustfsServerErrors
+        expr: |
+          sum(rate(rustfs_s3_http_requests_total{outcome="5xx"}[5m]))
+          / (sum(rate(rustfs_s3_http_requests_total[5m])) > 0) > 0.01
+        for: 5m
+        labels: {severity: page}
+        annotations: {summary: "more than 1% of S3 requests answer 5xx"}
+      - alert: RustfsClientErrorsHigh
+        expr: |
+          sum(rate(rustfs_s3_http_requests_total{outcome="4xx"}[5m]))
+          / (sum(rate(rustfs_s3_http_requests_total[5m])) > 0) > 0.2
+        for: 10m
+        labels: {severity: warn}
+        annotations: {summary: "more than 20% of S3 requests answer 4xx (credentials, policy or application bug)"}
+      - alert: RustfsGetSlow
+        expr: |
+          1 - (sum(rate(rustfs_io_get_object_request_duration_seconds_bucket{le=~"1|1.0"}[5m]))
+          / (sum(rate(rustfs_io_get_object_request_duration_seconds_count[5m])) > 0)) > 0.05
+        for: 10m
+        labels: {severity: warn}
+        annotations: {summary: "more than 5% of GetObject calls take over 1 s"}
+      - alert: RustfsMultipartLeftovers
+        expr: rustfs_probe_multipart_open_uploads > 0
+        for: 24h
+        labels: {severity: info}
+        annotations: {summary: "multipart uploads open for 24 h on {{ $labels.volume }}; this application should have none"}
+      - alert: RustfsTrashStuck
+        expr: rustfs_probe_trash_bytes > 0
+        for: 15m
+        labels: {severity: info}
+        annotations: {summary: "trash not emptied for 15 min (the sweep runs every 5 min); the node may be stuck"}

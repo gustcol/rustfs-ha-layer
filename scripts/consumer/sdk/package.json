@@ -1,0 +1,13 @@
+{
+  "name": "consumer-sdk-battery",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Checks the seven storage operations of a single-application consumer with the AWS SDK for JavaScript v3",
+  "type": "module",
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1179.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

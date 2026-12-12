@@ -1,6 +1,6 @@
 # ty settings. Scripts that import a sibling module are run from their own directory.
 [environment]
-extra-paths = ["deploy/two-site/scripts"]
+extra-paths = ["deploy/two-site/scripts", "deploy/consumer/init"]
 
 # The GCP IAM stub runs in a python image that installs grpcio at start; it is not a dependency of
 # anything else here.

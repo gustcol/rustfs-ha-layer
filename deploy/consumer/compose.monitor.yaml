@@ -1,0 +1,55 @@
+# Monitoring add-on for compose.single.yaml: an OTLP Collector (metrics only) and a small probe.
+# RustFS 1.0.7 has no Prometheus endpoint. Nothing here is published on the host; scrape
+# collector:8889 and probe:9100 from a Prometheus on the same network, or read them with the test tools.
+#   docker compose -f compose.single.yaml -f compose.monitor.yaml up -d
+services:
+  rustfs:
+    environment:
+      RUSTFS_OBS_ENDPOINT: http://collector:4318
+      RUSTFS_OBS_METER_INTERVAL: "5"
+      RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
+  collector:
+    image: ${CONSUMER_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:0.140.1@sha256:5901567d6f684547bafee53f02403869b5655e13a4e0af65aa6ae9f6301075d9}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "10001:10001"
+    restart: unless-stopped
+    volumes:
+      - ./monitor/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    networks: [storage]
+    pids_limit: 128
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+  probe:
+    image: ${CONSUMER_PYTHON_IMAGE:-python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "10001:10001"
+    restart: unless-stopped
+    command: ["python", "-I", "-B", "/monitor/probe.py", "--serve", "9100"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PROBE_TARGETS: ${CONSUMER_ENDPOINT:-http://rustfs:9000}
+      S3_ENDPOINT: ${CONSUMER_ENDPOINT:-http://rustfs:9000}
+      S3_BUCKET: ${CONSUMER_BUCKET:-app-data}
+      APP_ENV: /run/secrets/app_env
+      COLLECTOR_URL: http://collector:8889
+    secrets:
+      - app_env
+    volumes:
+      - ./init:/init:ro
+      - ./monitor:/monitor:ro
+      - data:/vols/0:ro
+    networks: [storage]
+    pids_limit: 64
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+secrets:
+  # file with S3_ACCESS_KEY= and S3_SECRET_KEY= lines (app.env from gen-secrets.sh)
+  app_env:
+    file: ${CONSUMER_SECRETS_DIR}/app.env

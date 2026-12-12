@@ -1,0 +1,30 @@
+# Smallest Collector for RustFS 1.0.7, which has no Prometheus endpoint: it pushes OTLP.
+# Receives OTLP over HTTP from the nodes and exposes the metrics in Prometheus text format on :8889
+# (internal network only). Any scraper, or the probe, can read them.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 1s
+
+exporters:
+  prometheus:
+    endpoint: "0.0.0.0:8889"
+    send_timestamps: true
+    metric_expiration: 5m
+    resource_to_telemetry_conversion:
+      enabled: true
+
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [prometheus]

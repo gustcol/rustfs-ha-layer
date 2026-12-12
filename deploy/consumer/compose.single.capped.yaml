@@ -1,0 +1,9 @@
+# Test only: run the single node on a volume that already exists (for example a size-capped tmpfs
+# volume made through Docker) instead of a fresh named volume. Used for the disk-full tests.
+#   docker volume create --driver local --opt type=tmpfs --opt device=tmpfs \
+#       --opt o=size=64m,uid=10001,gid=10001 my-capped-volume
+#   CONSUMER_DATA_VOLUME=my-capped-volume docker compose -f compose.single.yaml -f compose.single.capped.yaml up -d
+volumes:
+  data: !override
+    name: ${CONSUMER_DATA_VOLUME:?set CONSUMER_DATA_VOLUME}
+    external: true
