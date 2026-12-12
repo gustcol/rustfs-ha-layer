@@ -251,8 +251,10 @@ run_backup() {
     export TOOL_CPUS="${cpus}"
   fi
   if [[ -n "${APPARMOR}" ]]; then
-    sed -i.bak "s|^    - no-new-privileges:true\$|&\n    - apparmor=${APPARMOR}|" "${bk}/compose.drill.yml" && rm -f "${bk}/compose.drill.yml.bak"
-    grep -q "apparmor=${APPARMOR}" "${bk}/compose.drill.yml" || { echo "integration: could not set the AppArmor profile" >&2; return 1; }
+    # compose.drill.yml reads the profile from APPARMOR_PROFILE. Checked, so a changed file fails
+    # here instead of quietly running under the default profile.
+    grep -q -F 'apparmor=$''{APPARMOR_PROFILE:-' "${bk}/compose.drill.yml" || { echo "integration: compose.drill.yml no longer takes APPARMOR_PROFILE" >&2; return 1; }
+    export APPARMOR_PROFILE="${APPARMOR}"
   fi
   if [[ "${mode}" == backup ]]; then
     # The seed adds four objects of 100 MiB and more, one of them in a single part. BIG_MB=12 scales
