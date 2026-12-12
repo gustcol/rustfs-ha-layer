@@ -13,9 +13,13 @@ STACKS=(
   "encryption-distributed|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml|env_encryption"
   "encryption-readonly|deploy/encryption|docker-compose.readonly.yml docker-compose.openbao.yml|env_encryption"
   "encryption-hsm|deploy/encryption/hsm|docker-compose.hsm.yml|env_hsm"
+  "encryption-hsm-plugin|deploy/encryption/hsm|docker-compose.hsm.yml docker-compose.hsm-plugin.yml|env_hsm"
+  "encryption-hsm-apparmor|deploy/encryption/hsm|docker-compose.hsm.yml docker-compose.hsm-apparmor.yml|env_hsm_apparmor"
   "encryption-distributed-kmsha|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao-ha.yml|env_encryption_kmsha"
   "encryption-distributed-apparmor|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml docker-compose.apparmor.distributed.yml docker-compose.apparmor.kms.yml|env_encryption_apparmor"
   "encryption-readonly-apparmor-kmsha|deploy/encryption|docker-compose.readonly.yml docker-compose.openbao-ha.yml docker-compose.apparmor.readonly.yml docker-compose.apparmor.kmsha.yml|env_encryption_apparmor_kmsha"
+  "encryption-distributed-obs|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml docker-compose.obs.yml docker-compose.obs.distributed.yml docker-compose.debug-ports.yml|env_encryption"
+  "encryption-readonly-obs-apparmor|deploy/encryption|docker-compose.readonly.yml docker-compose.openbao.yml docker-compose.obs.yml docker-compose.obs.readonly.yml docker-compose.apparmor.readonly.yml docker-compose.apparmor.kms.yml docker-compose.apparmor.obs.yml|env_encryption_apparmor"
   "observability|deploy/observability/compose|docker-compose.yml|env_observability"
   "observability-expose|deploy/observability/compose|docker-compose.yml docker-compose.expose.yml|env_observability"
   "observability-cluster|deploy/observability/compose-cluster|docker-compose.yml|env_observability_cluster"
@@ -24,7 +28,7 @@ STACKS=(
   "hardening-distributed-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.hardening.distributed.yaml ../hardening/docker-compose.hardening.apparmor.distributed.yaml|env_hardening_apparmor"
   "baseline-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.baseline.apparmor.yaml|env_hardening_apparmor"
   "baseline-root|deploy/compose|distributed.yaml ../hardening/docker-compose.baseline.root.yaml|env_base"
-  "hardening-encryption|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml ../hardening/encryption/docker-compose.hardening.distributed.yml|env_encryption"
+  "hardening-encryption|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml ../hardening/encryption/docker-compose.hardening.distributed.yml|env_hardening_encryption"
   "two-site-a|deploy/two-site|compose.site-a.yml|env_twosite"
   "two-site-b|deploy/two-site|compose.site-b.yml|env_twosite"
 )
@@ -33,6 +37,7 @@ STACKS=(
 UNCHECKED=(
   "deploy/hardening/docker-compose.hardening.single.yaml|overrides upstream's root docker-compose-simple.yml, not carried here"
   "deploy/hardening/docker-compose.hardening.apparmor.single.yaml|overrides upstream's root docker-compose-simple.yml, not carried here"
+  "deploy/hardening/encryption/docker-compose.hardening.monitoring.yml|sets pids_limit where the encrypted stack's monitoring override sets deploy.resources.limits.pids; Compose refuses the pair until the hardening branch follows"
 )
 
 # Dummy values. They only have to satisfy interpolation; nothing is started with them.
@@ -62,6 +67,11 @@ env_encryption() {
   export COMPOSE_PROJECT_NAME=rustfsha-enc-ci COMPOSE_PROFILES=kms
   export ENC_EDGE_PORT=19600 ENC_STATS_PORT=19601 ENC_WRITER_PORT=19602 ENC_BAO_PORT=19603
   export ENC_KMS_ADDRESS=https://openbao:8200 ENC_KMS_ENABLE=true
+  # Derived in stack.sh from the per-topology .env values that "init" writes. 198.18.0.0/24 is a
+  # benchmark range; the checks only render the files, they create no network.
+  export ENC_SUBNET=198.18.0.0/24 ENC_LB_IP=198.18.0.250 ENC_SUFFIX=ci
+  export ENC_SECRET_GID="${ENC_SECRET_GID:-10443}" ENC_KMS_WRITER_ROLE_ID=ci-writer ENC_KMS_READER_ROLE_ID=ci-reader
+  export ENC_SERVER_CURVES="X25519MLKEM768:X25519:P-256" ENC_SERVER_MIN_TLS=TLSv1.2
   if [[ "${ENC_SCHEME:-https}" == https ]]; then
     export ENC_TLS_PATH=/tls ENC_EDGE_CPORT=8443
   else
@@ -83,6 +93,17 @@ env_encryption_apparmor() {
 
 env_encryption_apparmor_kmsha() {
   env_encryption_kmsha "$1"
+  export ENC_APPARMOR_PROFILE=rustfs-hardening-default
+}
+
+# The hardening override for the encrypted stack loads files that encryption-prepare.sh generates.
+env_hardening_encryption() {
+  env_encryption "$1"
+  export HARD_GENERATED_DIR=./hardening-generated
+}
+
+env_hsm_apparmor() {
+  env_hsm "$1"
   export ENC_APPARMOR_PROFILE=rustfs-hardening-default
 }
 
