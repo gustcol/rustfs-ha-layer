@@ -3,7 +3,8 @@
 # Rows are tab separated:
 #   term   <perl regex>              case-insensitive; checked against file contents and file paths
 #   deny   <glob>                    path glob an import refuses (matched against source and destination paths)
-#   allow  <path>  <fixed string>    a known, reviewed line in <path> that a term may match
+#   allow  <path>  <fixed string>    reviewed text in <path> that a term may match; only that
+#                                    text is exempt, the rest of the line is still checked
 #
 # Names of machines, people and accounts are not listed here, because this file is public.
 # Keep them in a local policy file with the same format and pass it with --policy or the
@@ -40,4 +41,10 @@ deny	*/secrets/*
 # Reviewed lines.
 allow	helm/rustfs-ha/values.yaml	loadBalancerSourceRanges: [] # Restrict client IPs (e.g. ["10.0.0.0/8"])
 allow	deploy/observability/scripts/check_ha_assets.py	if "/Users/" in raw or "/home/" in raw:
-allow	tools/import/rewrites.tsv	IP:10.0.0.5
+# deploy/two-site: the private bridge network the two-site test stacks create (not a host address).
+allow	deploy/two-site/compose.site-a.yml	172.30.200.
+allow	deploy/two-site/compose.site-b.yml	172.30.200.
+allow	deploy/two-site/README.md	172.30.200.
+allow	deploy/two-site/scripts/leastpriv.py	172.30.200.
+allow	deploy/two-site/scripts/server/prepare-site.sh	172.30.200.
+allow	deploy/two-site/scripts/lib.sh	172.30.200.

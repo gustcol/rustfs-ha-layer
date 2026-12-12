@@ -113,11 +113,15 @@ while (my $path = <STDIN>) {
   LINE: while (my $line = <$fh>) {
     $n++;
     chomp $line;
+    # An allow row removes its reviewed text from the line; the rest of the line is still checked.
+    my $scan = $line;
+    for my $a (@allow) {
+      next unless $a->[0] eq $path;
+      my $s = $a->[1];
+      $scan =~ s/\Q$s\E//g;
+    }
     for my $t (@terms) {
-      next unless $line =~ $t->[1];
-      for my $a (@allow) {
-        next LINE if $a->[0] eq $path && index($line, $a->[1]) >= 0;
-      }
+      next unless $scan =~ $t->[1];
       my $show = length($line) > 160 ? substr($line, 0, 160) . "..." : $line;
       $show = "(line not shown)" if $t->[2];
       print "$path:$n: matches $t->[0]: $show\n";
