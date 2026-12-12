@@ -1,0 +1,25 @@
+# Hooks for the pre-commit package. They only call tools/lint, which is the one implementation of
+# the checks CI runs. Without the package, tools/lint/install-hooks.sh installs plain git hooks.
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+repos:
+  - repo: local
+    hooks:
+      - id: lint-staged
+        name: lint (files staged for commit)
+        entry: tools/lint/run.sh --staged
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+      - id: commit-message
+        name: commit message
+        entry: tools/lint/commit-msg-check.sh
+        language: system
+        stages: [commit-msg]
+      - id: lint-changed
+        name: lint (files changed since the remote branch)
+        entry: bash -c 'tools/lint/run.sh --changed "${PRE_COMMIT_FROM_REF:-origin/main}" --head "${PRE_COMMIT_TO_REF:-HEAD}"'
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
