@@ -1,140 +1,92 @@
 # rustfs-ha
 
-A deployment layer for [RustFS](https://github.com/rustfs/rustfs) 1.0.7, the S3-compatible object
-store. It puts HAProxy in front of a four-node distributed cluster and adds what you need around it:
-TLS with hybrid post-quantum key exchange, server-side encryption with a key server, container
-hardening, backup and restore, two-site replication and monitoring. It runs the official
-`rustfs/rustfs:1.0.7` image, pinned by digest and unmodified. There is no RustFS source code here.
+An HA, encryption and operations layer around the unmodified official
+[RustFS](https://github.com/rustfs/rustfs) 1.0.7 image, which is pulled and pinned by digest. It is
+not a fork and there is no RustFS source code here. The layer is compose stacks, HAProxy configs,
+OpenBao and KMS profiles for server-side encryption, a container hardening profile, monitoring rules,
+backup and restore scripts, a two-site replication profile, a filesystem preflight, a single-application
+profile, and the tests and write-ups behind each of them.
 
-> This is an independent study project. It is not affiliated with, endorsed by or supported by the
-> RustFS project or RustFS, Inc. RustFS 1.0.7 is the upstream project's software, and problems with
-> it belong upstream (see [SECURITY.md](SECURITY.md)).
+> This is an independent project. It is not affiliated with, endorsed by or supported by the RustFS
+> project or RustFS, Inc. RustFS 1.0.7 is the upstream project's software, and problems with it belong
+> upstream (see [SECURITY.md](SECURITY.md)).
 
-**What it is not.** It is not a fork and not a replacement for anything upstream ships. It is not a
-benchmark study: there are no throughput numbers yet. And it is not a tested recipe for a real
-deployment. Everything was run on single hosts or two servers on one LAN.
+Release: `1.0.7-ha.1`, a pre-release. See [CHANGELOG.md](CHANGELOG.md) for what is in it.
 
-**What was measured, in one line.** With one of four nodes killed under load, 0 to 2 requests failed
-and traffic paused for about 2 seconds. The hybrid key exchange group `X25519MLKEM768` showed up in a
-packet capture on every hop of the encrypted stack. A second site was readable a median 25 ms after
-the primary acknowledged a 1 KB write. These are samples from 2026-12-12, not guarantees. The table
-under [What was tested](#what-was-tested) has the conditions.
+## Who it is for
+
+- Operators who want to run RustFS 1.0.7 behind HAProxy with failure behavior that has been measured.
+- Teams that need server-side encryption with a key server, and want to know exactly what that does
+  and does not protect.
+- A team moving one application from MinIO to RustFS that needs a small, checked setup
+  ([consumer profile](docs/CONSUMER-PROFILE.md)).
+- Anyone who wants to read what was tested, on what, and what was not.
+
+It is not a tested recipe for a production deployment. Everything was run on single hosts or on two
+servers on one LAN, usually busy ones. Read [What was tested](#what-was-tested) and
+[Known issues](#known-issues) before you rely on any part.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.svg">
   <img src="docs/images/overview-light.svg" alt="An S3 client talks to HAProxy, which balances over four RustFS nodes in one erasure set. Four optional parts hang off the cluster: OpenBao Transit for data keys, monitoring through a Collector, Prometheus and Grafana, a backup target filled by rclone, and a second site fed by asynchronous replication.">
 </picture>
 
-## What was tested
+## What is in it
 
-All rows are samples: single runs or a handful of runs, taken on 2026-12-12 on busy 128-thread
-servers on one LAN (the node-kill runs used one Linux host, the two-site runs two servers). Other
-hardware, a WAN link or a quieter or busier machine will give other numbers.
+**Topologies and HAProxy.** A four-node distributed cluster behind HAProxy 3.2 is the default and the
+best tested. Health checks use `/health/ready`, HAProxy retries only when no connection was opened, and
+a dead node is out of rotation in about 6 seconds. Read-only replicas, an HAProxy response cache and an
+object data cache exist as experimental variants. A Helm chart derived from upstream's is included.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PORTING-1.0.7.md](docs/PORTING-1.0.7.md),
+[docs/REPLICA-CONSISTENCY.md](docs/REPLICA-CONSISTENCY.md), [docs/SCALING.md](docs/SCALING.md).
 
-| Area | What was seen | Conditions |
-|------|---------------|------------|
-| One node killed | 0 to 2 failed requests (in-flight PUTs), longest gap about 2 s (1.6 to 2.3 s). Objects written during the outage were on all four nodes about 60 s after the restart, with no manual step. | 4-node compose stack, mixed loop of 8 workers, 70 percent GET, 64 KiB objects, `docker kill` |
-| Two nodes killed | No quorum: writes and reads fail with 503 until the nodes return, then service resumes about 5 s after they start. About 40 s without service in the run. No divergence. | Same stack |
-| HAProxy health check | `timeout check 3s` and `init-state fully-down` (HAProxy 3.2) keep one dead node from stalling the cluster. With `timeout check 1s`, one dead node looked like a 20 to 40 s outage of everything. | Same stack |
-| TLS | `X25519MLKEM768` confirmed by packet capture on HAProxy to node, node to node and node to key server. Client to HAProxy gets it when the client offers it. | OpenSSL 3.5 test clients, pinned images, connections observed during the test |
-| Encryption at rest | A 6-byte marker was absent from the disk for SSE-S3 and SSE-C objects, including small ones stored inside `xl.meta`, and present for the unencrypted control. Key rotation worked: old and new objects read back. | Marker search, not cryptanalysis |
-| Key server down | Encrypted reads and writes fail (503) and resume about 30 to 35 s after it returns and is unsealed. | OpenBao stopped and restarted |
-| Encrypted path performance | Being measured. | |
-| Two-site lag | From acknowledged write to readable on the second site: 1 KB p50 25 ms, p99 1.5 s (100 writes, one per second). 100 MB multipart about 1.1 s (8 writes). | Single-node sites, two servers on one LAN, sub-millisecond latency |
-| Two-site link cut | A 180 s cut recovered by itself in 35 s, with all 404 objects intact. | Same |
-| Two-site primary killed | 3 of 586 acknowledged writes (those from the last 1.5 s) had not reached the second site. Promotion took about 4 s. | One run, `docker kill` during a write loop |
-| Backup with rclone | 20,004 objects, 5.35 GB at about 100 MB/s. A full restore into an empty server took 86 s and was verified by an independent client. | One drill. Multipart objects have no hash rclone can use, so hash checks fall back to size for them. |
-| Container hardening | Non-root, read-only root filesystem, all capabilities dropped. No measurable performance cost. | Two kernels, six alternating runs of a short curl workload |
-| Read-only replicas | Not safe on 1.0.7: the server refuses a read-only data directory, and an overlay workaround served stale and deleted objects. They work with a 1.0.4 replica image. | Bucket configuration on replicas can be stale |
+**Encryption.** TLS with the hybrid key exchange group `X25519MLKEM768` on the hops where both ends
+offer it, and server-side encryption (SSE-S3 and SSE-C) with keys wrapped by OpenBao Transit. Key
+service options: a single OpenBao, a three-node OpenBao, AWS KMS, Azure Key Vault, Google Cloud KMS
+(each either sealing OpenBao or, for AWS, called by RustFS directly), or an OpenBao or Vault server you
+already run. OpenBao can be sealed by an HSM through PKCS#11, tested with SoftHSM2 and a YubiHSM 2.
+Authentication stays classical. [docs/ENCRYPTION.md](docs/ENCRYPTION.md),
+[docs/EXTERNAL-KMS.md](docs/EXTERNAL-KMS.md), [docs/HSM-YUBIHSM.md](docs/HSM-YUBIHSM.md).
 
-Where each number comes from: [PORTING-1.0.7.md](docs/PORTING-1.0.7.md) (cluster failure runs),
-[ENCRYPTION.md](docs/ENCRYPTION.md), [TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md),
-[CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md) and
-[REPLICA-CONSISTENCY.md](docs/REPLICA-CONSISTENCY.md).
+**Container hardening.** An override that runs the stacks as non-root with a read-only root
+filesystem, all capabilities dropped, `no-new-privileges`, resource limits, secrets as files and
+images pinned by digest, plus audit, negative-test, image scan, SBOM and signature scripts.
+[docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md).
 
-## Topologies
+**Monitoring and alerts.** RustFS 1.0.7 has no Prometheus endpoint, so metrics go through an
+OpenTelemetry Collector. Alert rules (unit tested with promtool and checked against live drills on a
+four-node cluster), a Grafana dashboard and a PrometheusRule template.
+[docs/MONITORING.md](docs/MONITORING.md).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/topologies-dark.svg">
-  <img src="docs/images/topologies-light.svg" alt="Three topologies side by side. A, the distributed cluster: HAProxy in front of four erasure-coded nodes, tested. B, read-only replicas: HAProxy answering GET and HEAD only in front of replicas that read one writer's volume, tested with caveats and only with a 1.0.4 replica image. C, the HAProxy cache: B plus a 256 MB cache that skips any request with credentials or a query string and stores only responses marked public, experimental, and on 1.0.7 it stores nothing.">
-</picture>
+**Backup and restore.** rclone-based scripts with a delete guard, an archive area for replaced and
+deleted objects, a hash manifest checked before anything is removed, and restore of one object, a
+prefix, a bucket or a point in time. [docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md).
 
-The distributed cluster is the default and the best tested. The replica
-topology needs a 1.0.4 replica image. The cache is for benchmarks. It skips every request that carries credentials or a query string and
-stores only responses marked public, and on 1.0.7 that means it stores nothing (see Known limits).
-More in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#topologies).
+**Two-site replication.** Asynchronous bucket replication between two single-node sites, with lag and
+recovery measurements and failover and failback runbooks.
+[docs/TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md).
 
-## What happens when a node dies
+**Filesystem preflight.** Checks of the storage and host before the first start (filesystem type,
+mount options, fsync latency, ownership, free space, shared devices and more), a gate that starts a
+compose stack only when nothing fails, and alert rules that keep watching the same conditions.
+[docs/PREFLIGHT.md](docs/PREFLIGHT.md).
 
-```mermaid
-sequenceDiagram
-    accTitle: One node killed in the default topology
-    accDescr: A node is killed under load. HAProxy loses its connections, a few in-flight requests fail, the health check takes the node out, traffic continues on three nodes. When the node returns it becomes ready, gets traffic back a few seconds later, and heals the objects written during the outage.
+**Consumer profile.** Drop-in single-node and four-node compose files for one application with one
+bucket, an idempotent init, TLS variants, monitoring, and an acceptance script.
+[docs/CONSUMER-PROFILE.md](docs/CONSUMER-PROFILE.md),
+[docs/CONSUMER-ACCEPTANCE.md](docs/CONSUMER-ACCEPTANCE.md).
 
-    participant C as Client
-    participant H as HAProxy
-    participant N as node2
-    participant R as Other nodes
-
-    C->>H: mixed reads and writes
-    H->>N: its share of the traffic
-    Note over N: docker kill
-    N--xH: connections lost
-    H-->>C: error for in-flight PUTs, 0 to 2 requests
-    C->>H: next requests
-    H->>R: retry where no connection opened
-    Note over C,H: longest gap 1.6 to 2.3 s
-    Note over H,N: marked down about 6 s after the kill
-    H->>R: all traffic, writes still reach quorum
-    Note over N: restart
-    N-->>H: /health/ready 503 for 1 to 6 s, then 200
-    Note over H,N: rise 2, back in rotation 3 to 4 s later
-    R->>N: heal missing shards in the background
-    Note over R,N: outage writes on all nodes in about 60 s
-```
-
-## Encryption
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/encryption-dark.svg">
-  <img src="docs/images/encryption-light.svg" alt="Four network hops, each TLS 1.3 with the hybrid key exchange group X25519MLKEM768 when both ends offer it: client to HAProxy, HAProxy to a RustFS node, node to node, and node to OpenBao Transit. RustFS generates a data key per object and sends it to OpenBao Transit, which wraps it. Objects are ciphertext on disk. An HSM can optionally seal OpenBao. Authentication stays classical.">
-</picture>
-
-Hybrid key exchange applies to the TLS handshakes on the hops in the picture, and only when both
-ends offer it. Certificates, request signing and key server logins are classical, so this is not
-post-quantum authentication and it is not end-to-end encryption: RustFS handles every object in
-plaintext. Details and the test behind each claim: [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
-
-## Status by component
-
-"Tested" means a script or a check in this repository exercised it. "Tested with caveats" means it
-was exercised, and the caveat column says what that does not cover. "Experimental" means the files
-exist and pass static checks without a real run behind them. "Not tested" means nothing was run, or
-the piece is not in this repository yet.
-
-| Component | Status | Where | Caveat |
-|-----------|--------|-------|--------|
-| Distributed cluster behind HAProxy, 4 nodes, erasure coded | tested | [deploy/compose](deploy/compose/README.md) | CI runs an S3 smoke test through HAProxy. The compose stack bypasses the shared-disk check, so it tests behavior, not availability. |
-| Read-only replicas | tested with caveats | [docs/REPLICA-CONSISTENCY.md](docs/REPLICA-CONSISTENCY.md) | 1.0.4 replica image only. Bucket configuration on replicas can be stale. |
-| HAProxy response cache | experimental | [deploy/haproxy/cached.cfg](deploy/haproxy/cached.cfg) | Never used for a request with credentials or a query string, so presigned URLs are not cached. Stores only responses marked `public`. RustFS 1.0.7 sends `Vary: Origin`, and with `process-vary off` HAProxy refuses to store such a response, so on 1.0.7 it stores nothing. No invalidation for what it does store, up to 5 minutes. Ran in a benchmark with 1.0.4 replicas. |
-| TLS with hybrid key exchange, SSE-S3 and SSE-C | tested with caveats | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | The runtime scripts in `scripts/pq` run by hand, CI runs static checks. Authentication is classical. Performance not measured. |
-| HSM-sealed OpenBao | tested with caveats | [docs/HSM-YUBIHSM.md](docs/HSM-YUBIHSM.md), [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | One run on a real YubiHSM 2 (firmware 2.4.1, 27 of 27 checks) with the OpenBao 2.6.6 HSM build, and runs on SoftHSM2 (the 2.7.3 plugin path only on SoftHSM2). The device has no AES-GCM, so the seal uses RSA, which is not post-quantum. |
-| External key service: AWS KMS, Azure Key Vault, Google Cloud KMS, an existing OpenBao or Vault | tested with caveats | [docs/EXTERNAL-KMS.md](docs/EXTERNAL-KMS.md) | Every cloud result is from a local emulator (moto, Lowkey Vault, a community Cloud KMS emulator), none from a real cloud account. The OpenBao or Vault case ran against a local OpenBao server. Scripts for real accounts exist and have only had a dry run. |
-| Container hardening | tested with caveats | [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md) | Two hosts. One needs a custom AppArmor profile. Helm values not installed on a cluster. |
-| Backup and restore | tested with caveats | [docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md), [scripts/backup](scripts/backup/backup.sh) | One drill on single-node instances without TLS or SSE. Not tested on a cluster. Multipart objects are verified against a SHA-256 manifest because rclone cannot hash them. |
-| Two-site replication | tested with caveats | [docs/TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md) | Single-node sites on one LAN. No WAN, SSE objects or Object Lock. |
-| Monitoring: alert rules, dashboard, PrometheusRule | tested with caveats | [docs/MONITORING.md](docs/MONITORING.md) | promtool unit tests in CI. Drive, quorum and heal alerts were not triggered on a live multi-node cluster. |
-| Filesystem preflight and gate | tested with caveats | [docs/PREFLIGHT.md](docs/PREFLIGHT.md), [scripts/preflight](scripts/preflight/gate.sh) | Run on two Linux hosts, with a gate run that stopped a stack and one that let it start. No power loss, no multi-host layout, no NFS data paths. |
-| Single-application consumer profile | tested with caveats | [docs/CONSUMER-PROFILE.md](docs/CONSUMER-PROFILE.md), [docs/CONSUMER-ACCEPTANCE.md](docs/CONSUMER-ACCEPTANCE.md) | One usage pattern on one shared Linux server. Not tested: versioned buckets, power loss, a second real host, the upgrade procedure. |
-| Helm chart `rustfs-ha` | experimental | [helm](helm/README.md) | Lint and render checks only. Not installed on a cluster. |
-| Performance harness | experimental | [bench/harness](bench/harness/README.md) | No results yet. |
-| Proxmox Backup Server as a client | not tested | [docs/PBS-INTEGRATION.md](docs/PBS-INTEGRATION.md) | Verified on an earlier RustFS version, not on 1.0.7. |
+**HA mitigations.** For defects of RustFS 1.0.7 that the layer can soften without touching RustFS: a
+write canary with write-aware HAProxy routing (writes get a fast 503 when the cluster cannot take
+them), a seamless HAProxy reload that keeps server states, a reserve file and alerts for full disks,
+and client guidance for the KMS failover gap. Described in `docs/HA-MITIGATIONS.md` and
+`docs/KMS-FAILOVER-CLIENT-GUIDANCE.md`.
 
 ## Quick start
 
 Needs Docker with Compose v2, `openssl` and `curl` 7.75 or newer. Ports bind to 127.0.0.1. The
-distributed stack starts four nodes with 2 GiB reserved each, so give Docker enough memory.
+distributed stack starts four nodes with 2 GiB reserved each, so give Docker enough memory. This
+takes a few minutes, most of it pulling images.
 
 ```bash
 cd deploy/compose
@@ -153,57 +105,141 @@ the stack and its volumes. The stack runs four nodes on one host, which is fine 
 pointless for availability. For real deployments give every node its own host and every drive its
 own disk.
 
-To run the same check CI runs: `make integration`.
+To run the same check CI runs: `make integration`. To run every static check: `make check`.
 
-Two optional layers have their own READMEs. The encrypted stack, with TLS on every hop and SSE-S3
-through OpenBao Transit:
+Three other starting points, each with its own README:
 
 ```bash
+# Encrypted stack: TLS on every hop, SSE-S3 through OpenBao Transit
 cd deploy/encryption
 ./stack.sh init
 ./stack.sh up distributed
 ../../scripts/pq/edge-groups.sh
 ```
 
-The hardened distributed stack (non-root, read-only root filesystem, no capabilities), from the
-repository root:
-
 ```bash
+# Hardened distributed stack: non-root, read-only root filesystem, no capabilities (from the repository root)
 scripts/hardening/gen-secrets.sh "$HOME/rustfs-secrets"
 export RUSTFS_SECRETS_DIR="$HOME/rustfs-secrets"
 scripts/hardening/compose.sh distributed up -d
 ```
 
+```bash
+# Single-application profile (from the repository root)
+scripts/consumer/gen-secrets.sh /path/to/secrets
+export CONSUMER_SECRETS_DIR=/path/to/secrets CONSUMER_BUCKET=app-data
+cd deploy/consumer
+docker compose -f compose.single.yaml up -d        # or compose.cluster.yaml
+```
+
 Switches, requirements and what to do when a container exits at start are in
-[deploy/encryption](deploy/encryption/README.md) and [deploy/hardening](deploy/hardening/README.md).
+[deploy/encryption](deploy/encryption/README.md), [deploy/hardening](deploy/hardening/README.md) and
+[deploy/consumer](deploy/consumer/README.md). To check a host before the first start, see
+[docs/PREFLIGHT.md](docs/PREFLIGHT.md).
 
-## Known limits
+## What was tested
 
-- The numbers above are samples from busy servers on one LAN. None is a bound or a promise, and
-  none covers a WAN.
-- The single-host compose stack shares one disk between its nodes and sets
-  `RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true`. Remove that on real hardware.
-- Hybrid key exchange covers the listed hops when both ends offer it. In the default mode, clients
+All rows are samples: single runs or a handful of runs, taken on 2026-12-12 on busy 128-thread
+servers on one LAN (the node-kill runs used one Linux host, the two-site runs two servers). Other
+hardware, a WAN link or a quieter or busier machine will give other numbers. They are not guarantees.
+
+| Area | What was seen | Conditions |
+|------|---------------|------------|
+| One node killed | 0 to 2 failed requests (in-flight PUTs), longest gap about 2 s (1.6 to 2.3 s). Objects written during the outage were on all four nodes about 60 s after the restart, with no manual step. | 4-node compose stack, mixed loop of 8 workers, 70 percent GET, 64 KiB objects, `docker kill` |
+| Two nodes killed | No quorum: writes and reads fail with 503 until the nodes return, then service resumes about 5 s after they start. About 40 s without service in the run. No divergence. | Same stack |
+| HAProxy health check | `timeout check 3s` and `init-state fully-down` (HAProxy 3.2) keep one dead node from stalling the cluster. With `timeout check 1s`, one dead node looked like a 20 to 40 s outage of everything. | Same stack |
+| TLS | `X25519MLKEM768` confirmed by packet capture on HAProxy to node, node to node and node to key server. Client to HAProxy gets it when the client offers it. | OpenSSL 3.5 test clients, pinned images, connections observed during the test |
+| Encryption at rest | A 6-byte marker was absent from the disk for SSE-S3 and SSE-C objects, including small ones stored inside `xl.meta`, and present for the unencrypted control. Key rotation worked: old and new objects read back. | Marker search, not cryptanalysis |
+| Key server down | Encrypted reads and writes fail (503) and resume about 30 to 35 s after it returns and is unsealed. | OpenBao stopped and restarted |
+| External key services | Each of AWS, Azure and Google sealing OpenBao passed its battery (29 of 29, 27 of 27, 28 of 28), RustFS calling AWS KMS directly 17 of 17, an existing OpenBao server 37 of 37. | Local emulators and a local OpenBao server, no real cloud account ([EXTERNAL-KMS.md](docs/EXTERNAL-KMS.md)) |
+| HSM seal | 27 of 27 checks on a YubiHSM 2; OpenBao unsealed itself in about 400 ms and Transit calls cost the same as with SoftHSM2 (about 5.3 ms against 5.0 ms). | One run, OpenBao 2.6.6 HSM build, RSA seal ([HSM-YUBIHSM.md](docs/HSM-YUBIHSM.md)) |
+| Two-site lag | From acknowledged write to readable on the second site: 1 KB p50 25 ms, p99 1.5 s (100 writes, one per second). 100 MB multipart about 1.1 s (8 writes). | Single-node sites, two servers on one LAN, sub-millisecond latency |
+| Two-site link cut | A 180 s cut recovered by itself in 35 s, with all 404 objects intact. | Same |
+| Two-site primary killed | 3 of 586 acknowledged writes (those from the last 1.5 s) had not reached the second site. Promotion took about 4 s. | One run, `docker kill` during a write loop |
+| Backup with rclone | 20,004 objects, 5.35 GB at about 100 MB/s. A full restore into an empty server took 86 s and was verified by an independent client. | One drill. Multipart objects have no hash rclone can use, so the scripts record SHA-256 for them ([BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md)). |
+| Filesystem preflight | The gate refused a stack whose data directory the container user could not write, and let the corrected stack start; 75 checks passed on the good run. | Two Linux hosts ([PREFLIGHT.md](docs/PREFLIGHT.md)) |
+| Consumer profile | Acceptance script on the four-node variant: 45 PASS, 0 FAIL, 2 SKIP in 202 s. | One shared Linux server ([CONSUMER-ACCEPTANCE.md](docs/CONSUMER-ACCEPTANCE.md)) |
+| Container hardening | Non-root, read-only root filesystem, all capabilities dropped. No measurable performance cost. | Two kernels, six alternating runs of a short curl workload |
+| Read-only replicas | Not safe on 1.0.7: the server refuses a read-only data directory, and an overlay workaround served stale and deleted objects. They work with a 1.0.4 replica image. | Bucket configuration on replicas can be stale |
+| HA mitigations | One node down: no failed PUTs with the canary routing, against 2 in one of two baseline runs. Two nodes down: PUTs fail either way, but after 3 to 5 s HAProxy answers them in about 1 ms with `Retry-After`. 20 HAProxy reloads under load: 0 requests answered 503, against 35 to 39 percent failed with a plain reload. | One four-node test stack, one run per arm (`docs/HA-MITIGATIONS.md`) |
+
+### Encrypted path performance
+
+<!-- PLACEHOLDER: numbers for the encrypted path (SSE-S3 with OpenBao Transit, TLS on every hop)
+     against the unencrypted base stack are being measured. Fill this section with the table and the
+     conditions, and link the document that holds the run. -->
+
+Not available yet. There are no throughput numbers for the encrypted path in this release.
+
+## Status by component
+
+"Tested" means a script or a check in this repository exercised it. "Tested with caveats" means it
+was exercised, and the caveat column says what that does not cover. "Experimental" means the files
+exist and pass static checks without a real run behind them. "Not tested" means nothing was run, or
+the piece is not in this repository yet.
+
+| Component | Status | Where | Caveat |
+|-----------|--------|-------|--------|
+| Distributed cluster behind HAProxy, 4 nodes, erasure coded | tested | [deploy/compose](deploy/compose/README.md) | CI runs an S3 smoke test through HAProxy. The compose stack bypasses the shared-disk check, so it tests behavior, not availability. |
+| Read-only replicas | tested with caveats | [docs/REPLICA-CONSISTENCY.md](docs/REPLICA-CONSISTENCY.md) | 1.0.4 replica image only. Bucket configuration on replicas can be stale. |
+| HAProxy response cache | experimental | [deploy/haproxy/cached.cfg](deploy/haproxy/cached.cfg) | Never used for a request with credentials or a query string, so presigned URLs are not cached. Stores only responses marked `public`. RustFS 1.0.7 sends `Vary: Origin`, and with `process-vary off` HAProxy refuses to store such a response, so on 1.0.7 it stores nothing. No invalidation for what it does store, up to 5 minutes. Ran in a benchmark with 1.0.4 replicas. |
+| TLS with hybrid key exchange, SSE-S3 and SSE-C | tested with caveats | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | The runtime scripts in `scripts/pq` run by hand, and CI runs an encrypted round trip. Authentication is classical. Performance not measured. |
+| HSM-sealed OpenBao | tested with caveats | [docs/HSM-YUBIHSM.md](docs/HSM-YUBIHSM.md), [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | One run on a real YubiHSM 2 (firmware 2.4.1, 27 of 27 checks) with the OpenBao 2.6.6 HSM build, and runs on SoftHSM2 (the 2.7.3 plugin path only on SoftHSM2). The device has no AES-GCM, so the seal uses RSA, which is not post-quantum. |
+| External key service: AWS KMS, Azure Key Vault, Google Cloud KMS, an existing OpenBao or Vault | tested with caveats | [docs/EXTERNAL-KMS.md](docs/EXTERNAL-KMS.md) | Every cloud result is from a local emulator (moto, Lowkey Vault, a community Cloud KMS emulator), none from a real cloud account. The OpenBao or Vault case ran against a local OpenBao server. Scripts for real accounts exist and have only had a dry run. |
+| Container hardening | tested with caveats | [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md) | Two hosts. One needs a custom AppArmor profile. Helm values not installed on a cluster. Image scans find HIGH issues (see Known issues). |
+| Backup and restore | tested with caveats | [docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md), [scripts/backup](scripts/backup/backup.sh) | One drill on single-node instances without TLS or SSE. Not tested on a cluster. Multipart objects are verified against a SHA-256 manifest because rclone cannot hash them. |
+| Two-site replication | tested with caveats | [docs/TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md) | Single-node sites on one LAN. No WAN, SSE objects or Object Lock. |
+| Monitoring: alert rules, dashboard, PrometheusRule | tested with caveats | [docs/MONITORING.md](docs/MONITORING.md) | promtool unit tests in CI, and most alerts were fired in live drills on a four-node cluster. The heal backlog alert only has a unit test; the doc lists what the live run could not show. |
+| Filesystem preflight and gate | tested with caveats | [docs/PREFLIGHT.md](docs/PREFLIGHT.md), [scripts/preflight](scripts/preflight/gate.sh) | Run on two Linux hosts, with a gate run that stopped a stack and one that let it start. No power loss, no multi-host layout, no NFS data paths. |
+| Single-application consumer profile | tested with caveats | [docs/CONSUMER-PROFILE.md](docs/CONSUMER-PROFILE.md), [docs/CONSUMER-ACCEPTANCE.md](docs/CONSUMER-ACCEPTANCE.md) | One usage pattern on one shared Linux server. Not tested: versioned buckets, power loss, a second real host, the upgrade procedure. |
+| HA mitigations: write canary, seamless reload, full-disk reserve | tested with caveats | `docs/HA-MITIGATIONS.md` | One four-node test stack, one run per arm. The KMS failover gap has guidance and alerts only. |
+| Helm chart `rustfs-ha` | experimental | [helm](helm/README.md) | Lint and render checks only. Not installed on a cluster. |
+| Performance harness | experimental | [bench/harness](bench/harness/README.md) | No results published yet. |
+| Proxmox Backup Server as a client | not tested | [docs/PBS-INTEGRATION.md](docs/PBS-INTEGRATION.md) | Verified on an earlier RustFS version, not on 1.0.7. |
+
+## Known issues
+
+- **RustFS answers 200 on `/health/ready` while it cannot write** (lost write quorum, full drive).
+  Workaround: the write canary and write-aware routing in `docs/HA-MITIGATIONS.md`. A real fix needs a
+  RustFS change.
+- **A full drive refuses DELETE as well as PUT.** Workaround: keep a reserve file on each drive and
+  follow the runbook in `docs/HA-MITIGATIONS.md`.
+- **A plain HAProxy reload gives a short burst of 503**, because servers start `fully-down`.
+  Workaround: the reload script that saves and loads server state, in `docs/HA-MITIGATIONS.md`.
+- **KMS circuit breaker.** After a KMS problem encrypted requests fail for about 31 seconds even if
+  another KMS node is healthy. The layer cannot shorten it; use client retries
+  (`docs/KMS-FAILOVER-CLIENT-GUIDANCE.md`). With the key server down, `/health/ready` still says 200,
+  so the load balancer will not notice. [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
+- **Read-only replicas do not start on 1.0.7** (the server refuses a read-only data directory).
+  Workaround: a 1.0.4 replica image, which is the default in the replica stacks, with the limits in
+  [docs/REPLICA-CONSISTENCY.md](docs/REPLICA-CONSISTENCY.md).
+- **The HAProxy cache stores nothing on 1.0.7**, because RustFS sends `Vary: Origin` and no
+  `Cache-Control` on object GETs. Do not count topology C as supported.
+  [docs/PORTING-1.0.7.md](docs/PORTING-1.0.7.md).
+- **Docker's stock AppArmor profile stops RustFS on some hosts** (`failed to create UnixStream`).
+  Workaround: the `rustfs-hardening-default` profile and the `*.apparmor` overlays.
+  [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md).
+- **Bind mounts and some named volumes are root-owned**, and the container user (10001) cannot write
+  them. The hardened stacks fix ownership with an init container; for your own layout run the
+  preflight ([docs/PREFLIGHT.md](docs/PREFLIGHT.md)).
+- **Image scans have HIGH findings.** The scans of 2026-12-12 found HIGH issues in Alpine packages of
+  the RustFS image (fixes available) and nine HIGH BusyBox findings without a fix in the HAProxy 3.2.28
+  image. Scan results age; run them again before you rely on an image.
+  [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md).
+- **Hybrid key exchange covers the listed hops when both ends offer it.** In the default mode, clients
   that do not offer it and TLS 1.2 fall back to classical exchange; strict mode refuses them.
-  Certificates (ECDSA P-256), SigV4 and OpenBao logins are classical.
-- With the key server down, encrypted reads and writes fail, and `/health/ready` on the nodes still
-  says 200, so the load balancer will not notice.
-- RustFS 1.0.7 has no Prometheus endpoint. Metrics reach Prometheus through an OpenTelemetry
-  Collector, and `up` describes the Collector, not a node.
-- The HAProxy cache (`deploy/haproxy/cached.cfg`) never looks up or stores a request that has an
-  `Authorization` header, a cookie, a security token header or any query string, so presigned URLs
-  are not cached. It stores only a 200 response that RustFS marks `public`, `max-age` or `s-maxage`,
-  and it has no invalidation: what it stores is served for up to 5 minutes even after the object
-  changes. RustFS 1.0.7 sends `Vary: Origin` and no `Cache-Control` on object GETs, so on 1.0.7 the
-  cache stores nothing and topology C measures an uncached proxy. Do not use it for buckets whose
-  policy depends on the caller.
-- Replication is asynchronous. Plan for a recovery point of a few seconds. It copies mistakes and
+  Certificates (ECDSA P-256), SigV4 and OpenBao logins are classical. This is not end-to-end
+  encryption.
+- **No Prometheus endpoint in RustFS 1.0.7.** Metrics reach Prometheus through an OpenTelemetry
+  Collector, and `up` describes the Collector, not a node. [docs/MONITORING.md](docs/MONITORING.md).
+- **Replication is asynchronous.** Plan for a recovery point of a few seconds. It copies mistakes and
   permanent version deletes too, so it is not a backup.
-- rclone cannot hash multipart objects, so backup verification falls back to size for them.
-- The scans of 2026-12-12 found HIGH findings in Alpine packages in the RustFS image and in the
-  HAProxy 3.0.30 image that the hardening doc uses, all with fixes available. The HAProxy 3.2 image
-  of the base stacks was not scanned. Scan results age; run them again before you rely on an image.
-- Image digests are pinned. A newer RustFS or HAProxy tag needs its own run of these checks.
+  [docs/TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md).
+- **The single-host compose stack shares one disk** between its nodes and sets
+  `RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true`. Remove that on real hardware.
+- **No numbers cover a WAN, and none is a bound or a promise.** The numbers above are samples from
+  busy servers on one LAN.
+- **Image digests are pinned.** A newer RustFS or HAProxy tag needs its own run of these checks.
 
 ## Documentation
 
@@ -211,27 +247,26 @@ Start at [docs/README.md](docs/README.md). The main pages:
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the diagrams for every part, and what depends on what
 - [docs/ENCRYPTION.md](docs/ENCRYPTION.md): TLS, key custody, HSM, and the test behind each claim
-- [docs/TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md): replication, failover and failback runbooks
-- [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md): the hardening profile and its tests
-- [docs/MONITORING.md](docs/MONITORING.md): metrics, alerts and dashboard
-- [docs/REPLICA-CONSISTENCY.md](docs/REPLICA-CONSISTENCY.md): read-only replicas on 1.0.7
 - [docs/EXTERNAL-KMS.md](docs/EXTERNAL-KMS.md): AWS KMS, Azure, Google and an existing OpenBao or Vault as the key root
 - [docs/HSM-YUBIHSM.md](docs/HSM-YUBIHSM.md): OpenBao sealed by a YubiHSM 2
+- [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md): the hardening profile and its tests
+- [docs/MONITORING.md](docs/MONITORING.md): metrics, alerts and dashboard
 - [docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md): backup and restore with rclone, and the drill
+- [docs/TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md): replication, failover and failback runbooks
 - [docs/PREFLIGHT.md](docs/PREFLIGHT.md): storage and host checks before the first start, and the gate
 - [docs/CONSUMER-PROFILE.md](docs/CONSUMER-PROFILE.md) and [docs/CONSUMER-ACCEPTANCE.md](docs/CONSUMER-ACCEPTANCE.md):
   one application on RustFS 1.0.7, and the evidence behind it
+- [docs/REPLICA-CONSISTENCY.md](docs/REPLICA-CONSISTENCY.md): read-only replicas on 1.0.7
 - [docs/SCALING.md](docs/SCALING.md): scaling and tuning
 - [docs/PORTING-1.0.7.md](docs/PORTING-1.0.7.md): what changed when the layer moved to 1.0.7
 - [docs/HISTORY.md](docs/HISTORY.md): where this started
+- [CHANGELOG.md](CHANGELOG.md): what is in this release
 
-## History
+## Security and support
 
-The project began on 2026-02-28 as a copy of an alpha-era RustFS snapshot with a benchmark study
-comparing read-only replicas with a distributed cluster. That snapshot carries known upstream
-advisories and is not suitable for real data. It is kept in a private archive, unsupported and not
-to be deployed; see [docs/HISTORY.md](docs/HISTORY.md). The layer was then rebuilt on top of the official
-1.0.7 image.
+Report problems in this repository through GitHub private vulnerability reporting, and problems in
+RustFS itself to the RustFS project. [SECURITY.md](SECURITY.md) says what is covered and which
+versions are supported. This is a small volunteer project and has no support commitment.
 
 ## Working on this repository
 
@@ -239,7 +274,8 @@ Most files are imported from working branches by `tools/import-layer.sh`; see
 [CONTRIBUTING.md](CONTRIBUTING.md) for how that works and how to run the checks (`make check`), and
 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for the lint gate.
 
-## License
+## License and attribution
 
-Apache License 2.0, see [LICENSE](LICENSE). Files derived from upstream RustFS are listed in
-[NOTICE](NOTICE).
+Apache License 2.0, see [LICENSE](LICENSE). The layer is built on RustFS 1.0.7, the upstream project's
+software, which this repository does not redistribute: the official image is pulled. Files derived from
+upstream RustFS, such as the Helm chart, are listed in [NOTICE](NOTICE).
