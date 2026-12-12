@@ -28,6 +28,24 @@ helm/rustfs-ha/
     the chart issues, and only skips verification with mtls.insecureSkipVerify=true.
   - values.yaml: mtls.insecureSkipVerify (default false). templates/NOTES.txt: warning when
     it is enabled.
+  - Safer defaults in values.yaml: ingress.enabled false, one S3 example host instead of
+    upstream's console and endpoint hosts, config.rustfs.console_enable "false",
+    serviceAccount.automount false (the server never calls the Kubernetes API),
+    podSecurityContext.seccompProfile RuntimeDefault, resource requests (cpu 500m, memory
+    1Gi), and the busybox init image pinned by version and digest instead of "stable".
+  - templates/ingress.yaml: a path without servicePort goes to the S3 port; upstream sends it
+    to the console.
+  - templates/ingress-certificate.yaml: added. Renders a cert-manager Certificate for the
+    ingress hosts from ingress.tls.certManager.issuerRef (required). Upstream accepts
+    ingress.tls.certManager.enabled but renders nothing for it, so the ingress TLS secret was
+    never created.
+  - templates/networkpolicy.yaml: added, optional (networkPolicy.enabled, default false).
+  - templates/statefulset.yaml: topology spread constraints without a labelSelector get the
+    chart's selector labels.
+  - values-production.yaml: the ingress host serves the S3 API, the console is off, the
+    certificate issuer must be set, and the spread constraint no longer selects the label
+    upstream's chart name produces (app.kubernetes.io/name: rustfs), which no pod of this
+    chart carries.
 
 deploy/compose/*.yaml
   Written for this project. The node settings follow upstream's

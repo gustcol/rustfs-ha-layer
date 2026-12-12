@@ -1,0 +1,30 @@
+{{- /*
+rustfs-ha: certificate for the ingress hosts when ingress.tls.certManager.enabled is true.
+Upstream's chart accepts that value but renders nothing for it, so the TLS secret the ingress
+names is never created. This template asks cert-manager for it explicitly.
+*/ -}}
+{{- $tls := .Values.ingress.tls -}}
+{{- if and .Values.ingress.enabled $tls.enabled $tls.certManager.enabled (not $tls.existingSecret.enabled) }}
+{{- $ref := $tls.certManager.issuerRef | default dict }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "rustfs.fullname" . }}-ingress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "rustfs.labels" . | nindent 4 }}
+    {{- with .Values.commonLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  # The ingress template names this secret when no existing secret is configured.
+  secretName: {{ include "rustfs.fullname" . }}-tls
+  dnsNames:
+    {{- range .Values.ingress.hosts }}
+    - {{ .host | quote }}
+    {{- end }}
+  issuerRef:
+    name: {{ required "ingress.tls.certManager.issuerRef.name must name a cert-manager Issuer or ClusterIssuer when ingress.tls.certManager.enabled is true" $ref.name | quote }}
+    kind: {{ $ref.kind | default "ClusterIssuer" | quote }}
+    group: {{ $ref.group | default "cert-manager.io" | quote }}
+{{- end }}

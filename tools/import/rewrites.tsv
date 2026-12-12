@@ -51,3 +51,32 @@ helm/rustfs-ha/templates/cert-manager-mtls/servers-transport.yaml	lit	  insecure
 helm/rustfs-ha/templates/cert-manager-mtls/servers-transport.yaml	lit	  {{- range .Values.ingress.hosts }}\n  serverName: {{ .host | quote }}\n  {{- end }}	  # Must be a DNS name in the server certificate (04-server-cert.yaml).\n  serverName: {{ printf "%s-svc.%s.svc.%s" (include "rustfs.fullname" .) .Release.Namespace (include "rustfs.clusterDomain" .) | quote }}
 helm/rustfs-ha/values.yaml	lit	  clientKeyPath: "/opt/tls/client_key.pem"\n	  clientKeyPath: "/opt/tls/client_key.pem"\n  # Traefik ServersTransport only. Leave false: true turns off verification of the backend\n  # certificate chain and name. Added by rustfs-ha; upstream's chart always set it to true.\n  insecureSkipVerify: false\n
 helm/rustfs-ha/templates/NOTES.txt	re	\z	{{- if and .Values.mtls.enabled .Values.mtls.insecureSkipVerify }}\nWARNING: mtls.insecureSkipVerify=true. Traefik does not verify the RustFS server\ncertificate, so anything that can intercept pod traffic can impersonate RustFS.\n{{- end }}\n
+
+# 6. Chart defaults and production values (deviations from upstream, listed in NOTICE and
+#    helm/upstream-deviations.txt; tools/check-helm.sh asserts each one).
+#    S3 API is the default ingress backend; upstream defaults to the console.
+helm/rustfs-ha/templates/ingress.yaml	lit	{{ .servicePort | default "console" }}	{{ .servicePort | default "endpoint" }}
+#    Spread constraints without a labelSelector get the chart's selector labels.
+helm/rustfs-ha/templates/statefulset.yaml	lit	        {{- toYaml $.Values.topologySpreadConstraints.constraints | nindent 8 }}	        {{- $tsc := list }}\n        {{- range $c := $.Values.topologySpreadConstraints.constraints }}\n        {{- if not (hasKey $c "labelSelector") }}\n        {{- $c = merge (dict "labelSelector" (dict "matchLabels" (include "rustfs.selectorLabels" $ | fromYaml))) $c }}\n        {{- end }}\n        {{- $tsc = append $tsc $c }}\n        {{- end }}\n        {{- toYaml $tsc | nindent 8 }}
+#    Init and test image pinned by digest instead of busybox:stable.
+helm/rustfs-ha/values*.yaml	lit	    tag: "stable"	    tag: "1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
+#    Web console off by default and in production.
+helm/rustfs-ha/values*.yaml	lit	    console_enable: "true"	    # rustfs-ha: the web console is off. Turn it on only behind an authenticated ingress.\n    console_enable: "false"
+#    No service account token: the server reads KUBERNETES_SERVICE_HOST but never calls the API.
+helm/rustfs-ha/values.yaml	lit	  automount: true	  # rustfs-ha: false. RustFS does not call the Kubernetes API, so it needs no token.\n  automount: false
+#    Runtime default seccomp profile.
+helm/rustfs-ha/values.yaml	lit	  runAsGroup: 10001\n\ncontainerSecurityContext:	  runAsGroup: 10001\n  seccompProfile:\n    type: RuntimeDefault\n\ncontainerSecurityContext:
+#    Ingress off by default, and one S3 host instead of upstream's console and endpoint hosts.
+helm/rustfs-ha/values.yaml	lit	ingress:\n  enabled: true\n	ingress:\n  # rustfs-ha: off by default. When enabled, the default host serves the S3 API.\n  enabled: false\n
+helm/rustfs-ha/values.yaml	re	  hosts:\n    - host: console\.rustfs\.com\n(?:.*\n)*?          servicePort: endpoint\n	  hosts:\n    - host: s3.example.com\n      paths:\n        - path: /\n          pathType: Prefix\n          servicePort: endpoint # the S3 API; "console" serves the web console\n
+#    cert-manager: the chart renders a Certificate for the ingress hosts from this issuer.
+helm/rustfs-ha/values.yaml	lit	      enabled: false # Enable certmanager to generate certificate for rustfs, default false.\n	      enabled: false # Enable certmanager to generate certificate for rustfs, default false.\n      # rustfs-ha: the Issuer or ClusterIssuer that signs the ingress certificate. Required when\n      # certManager.enabled is true; the chart renders a Certificate for the ingress hosts.\n      issuerRef:\n        name: ""\n        kind: ClusterIssuer\n        group: cert-manager.io\n
+#    Resource requests so the scheduler accounts for the pods; no limits.
+helm/rustfs-ha/values.yaml	lit	resources: {}\n	# rustfs-ha: requests only, so the scheduler reserves room for each node. Size them for your\n# load; values-production.yaml has a starting point.\nresources:\n  requests:\n    cpu: 500m\n    memory: 1Gi\n
+helm/rustfs-ha/values.yaml	lit	    #   labelSelector:\n    #     matchLabels:\n    #       app.kubernetes.io/name: rustfs\n	    #   # labelSelector omitted: rustfs-ha fills in the chart's selector labels\n
+#    Optional NetworkPolicy (templates/networkpolicy.yaml).
+helm/rustfs-ha/values.yaml	re	\nextraManifests: \[\]\n\z	\nextraManifests: []\n\n# rustfs-ha: optional NetworkPolicy for the RustFS pods (needs a CNI that enforces it). Pods of\n# this release may always reach each other on the S3 port. allowFrom lists the other peers that\n# may reach the S3 port (and the console port when the console is on), for example the ingress\n# controller:\n#   allowFrom:\n#     - namespaceSelector:\n#         matchLabels:\n#           kubernetes.io/metadata.name: ingress-nginx\nnetworkPolicy:\n  enabled: false\n  allowFrom: []\n
+#    Production: S3 API as the ingress backend, cert-manager issuer, chart selector labels.
+helm/rustfs-ha/values-production.yaml	lit	    - host: storage.example.com\n      paths:\n        - path: /\n          pathType: Prefix\n	    - host: storage.example.com\n      paths:\n        - path: /\n          pathType: Prefix\n          servicePort: endpoint # the S3 API\n
+helm/rustfs-ha/values-production.yaml	lit	    certManager:\n      enabled: true\n	    certManager:\n      enabled: true\n      issuerRef:\n        name: "" # required: your Issuer or ClusterIssuer\n        kind: ClusterIssuer\n
+helm/rustfs-ha/values-production.yaml	lit	      whenUnsatisfiable: DoNotSchedule\n      labelSelector:\n        matchLabels:\n          app.kubernetes.io/name: rustfs\n	      whenUnsatisfiable: DoNotSchedule\n      # labelSelector omitted: the chart fills in its own selector labels\n

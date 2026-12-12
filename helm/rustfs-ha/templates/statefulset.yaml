@@ -148,7 +148,14 @@ spec:
       {{- end }}
       {{- if and $.Values.topologySpreadConstraints.enabled $.Values.topologySpreadConstraints.constraints }}
       topologySpreadConstraints:
-        {{- toYaml $.Values.topologySpreadConstraints.constraints | nindent 8 }}
+        {{- $tsc := list }}
+        {{- range $c := $.Values.topologySpreadConstraints.constraints }}
+        {{- if not (hasKey $c "labelSelector") }}
+        {{- $c = merge (dict "labelSelector" (dict "matchLabels" (include "rustfs.selectorLabels" $ | fromYaml))) $c }}
+        {{- end }}
+        {{- $tsc = append $tsc $c }}
+        {{- end }}
+        {{- toYaml $tsc | nindent 8 }}
       {{- end }}
       priorityClassName: {{ $.Values.priorityClassName }}
       {{- with $.Values.terminationGracePeriodSeconds }}

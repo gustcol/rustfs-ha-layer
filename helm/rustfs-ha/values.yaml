@@ -64,7 +64,7 @@ image:
   initImage: # This sets the init container image repository and tag.
     repository: busybox
     pullPolicy: IfNotPresent
-    tag: "stable"
+    tag: "1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
 
 # This is for the secrets for pulling an image from a private repository more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
 imagePullSecrets: []
@@ -158,7 +158,8 @@ config:
     # (drivesPerNode). Mismatched values will cause broken volume discovery.
     volumes: ""
     address: ":9000"
-    console_enable: "true"
+    # rustfs-ha: the web console is off. Turn it on only behind an authenticated ingress.
+    console_enable: "false"
     console_address: ":9001"
     region: "us-east-1"
     # Optionally enable support for virtual-hosted-style requests.
@@ -289,7 +290,8 @@ serviceAccount:
   # Specifies whether a service account should be created
   create: true
   # Automatically mount a ServiceAccount's API credentials?
-  automount: true
+  # rustfs-ha: false. RustFS does not call the Kubernetes API, so it needs no token.
+  automount: false
   # Annotations to add to the service account
   annotations: {}
   # The name of the service account to use.
@@ -311,6 +313,8 @@ podSecurityContext:
   fsGroup: 10001
   runAsUser: 10001
   runAsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
 
 containerSecurityContext:
   capabilities:
@@ -349,7 +353,8 @@ service:
 
 # This block is for setting up the ingress for more information can be found here: https://kubernetes.io/docs/concepts/services-networking/ingress/
 ingress:
-  enabled: true
+  # rustfs-ha: off by default. When enabled, the default host serves the S3 API.
+  enabled: false
   className: "nginx" # Specify the classname, traefik or nginx. Different classname has different annotations for session sticky.
   traefikAnnotations: {} # Deprecated: use service.traefikAnnotations instead
   nginxAnnotations:
@@ -363,21 +368,22 @@ ingress:
   customAnnotations: # Deprecated: use ingress.annotations instead
     {}
   hosts:
-    - host: console.rustfs.com
+    - host: s3.example.com
       paths:
         - path: /
           pathType: Prefix
-          servicePort: console
-    - host: endpoint.rustfs.com
-      paths:
-        - path: /
-          pathType: Prefix
-          servicePort: endpoint
+          servicePort: endpoint # the S3 API; "console" serves the web console
   tls:
     enabled: false # Enable tls and access rustfs via https.
 
     certManager:
       enabled: false # Enable certmanager to generate certificate for rustfs, default false.
+      # rustfs-ha: the Issuer or ClusterIssuer that signs the ingress certificate. Required when
+      # certManager.enabled is true; the chart renders a Certificate for the ingress hosts.
+      issuerRef:
+        name: ""
+        kind: ClusterIssuer
+        group: cert-manager.io
 
     existingSecret:
       # To use an existing secret for tls certificates in the ingress enable this,
@@ -437,7 +443,12 @@ mtls:
     kind: ""
     group: ""
 
-resources: {}
+# rustfs-ha: requests only, so the scheduler reserves room for each node. Size them for your
+# load; values-production.yaml has a starting point.
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
   # We usually recommend not to specify default resources and to leave this as a conscious
   # choice for the user. This also increases chances charts run on environments with little
   # resources, such as Minikube. If you do want to specify resources, uncomment the following
@@ -507,9 +518,7 @@ topologySpreadConstraints:
     # - maxSkew: 1
     #   topologyKey: topology.kubernetes.io/zone
     #   whenUnsatisfiable: ScheduleAnyway
-    #   labelSelector:
-    #     matchLabels:
-    #       app.kubernetes.io/name: rustfs
+    #   # labelSelector omitted: rustfs-ha fills in the chart's selector labels
 
 storageclass:
   name: local-path
@@ -577,3 +586,15 @@ pdb:
 enableServiceLinks: false
 
 extraManifests: []
+
+# rustfs-ha: optional NetworkPolicy for the RustFS pods (needs a CNI that enforces it). Pods of
+# this release may always reach each other on the S3 port. allowFrom lists the other peers that
+# may reach the S3 port (and the console port when the console is on), for example the ingress
+# controller:
+#   allowFrom:
+#     - namespaceSelector:
+#         matchLabels:
+#           kubernetes.io/metadata.name: ingress-nginx
+networkPolicy:
+  enabled: false
+  allowFrom: []

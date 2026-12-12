@@ -1,9 +1,12 @@
-# Used together with helm/rustfs-ha/values-production.yaml. Pins the image by digest and
-# enables the HA alert rules.
-image:
-  rustfs:
-    tag: "1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c"
+# Used together with helm/rustfs-ha/values-production.yaml, which carries the digest-pinned
+# image. Adds what an operator must supply (credentials and the certificate issuer) and enables
+# the HA alert rules.
 secret:
   existingSecret: rustfs-credentials
+ingress:
+  tls:
+    certManager:
+      issuerRef:
+        name: letsencrypt-production
 prometheusRule:
   enabled: true

@@ -43,7 +43,7 @@ spec:
               service:
                 name: {{ include "rustfs.fullname" $ }}-svc
                 port:
-                  name: {{ .servicePort | default "console" }}
+                  name: {{ .servicePort | default "endpoint" }}
           {{- end }}
     {{- end }}
 {{- end }}

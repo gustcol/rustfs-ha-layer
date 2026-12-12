@@ -9,6 +9,9 @@ changed templates/_helpers.tpl
 changed templates/cert-manager-mtls/servers-transport.yaml
 changed templates/deployment.yaml
 added templates/hpa.yaml
+added templates/ingress-certificate.yaml
+changed templates/ingress.yaml
+added templates/networkpolicy.yaml
 added templates/prometheusrule-ha.yaml
 changed templates/pvc.yaml
 changed templates/statefulset.yaml

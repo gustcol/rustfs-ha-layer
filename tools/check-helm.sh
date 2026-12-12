@@ -78,6 +78,97 @@ else
 fi
 if [[ "$(kind_count "${work}/default.yaml" PrometheusRule)" == 0 ]]; then ok "no PrometheusRule by default"; else bad "PrometheusRule rendered by default"; fi
 
+# ---------------------------------------------------------------- yq-based assertions
+command -v yq >/dev/null 2>&1 || { bad "yq (mikefarah, v4) is needed for the chart assertions"; exit 1; }
+q() { yq ea -r "$2" "$1" 2>/dev/null; } # q FILE EXPR
+expect() { # expect DESCRIPTION ACTUAL EXPECTED
+  if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1: got [$2], want [$3]"; fi
+}
+# Every image of every pod template and pod, as one line each.
+images() { q "$1" '[.. | select(has("containers") or has("initContainers")) | ((.containers // []) + (.initContainers // []))[] | .image] | .[]' | LC_ALL=C sort -u; }
+# Selector labels of every topology spread constraint that are missing from the pod labels.
+spread_mismatch() {
+  local f="$1" n i
+  n="$(q "${f}" '[select(.kind=="StatefulSet" or .kind=="Deployment")] | length')"
+  for ((i = 0; i < n; i++)); do
+    comm -23 \
+      <(q "${f}" "[select(.kind==\"StatefulSet\" or .kind==\"Deployment\")] | .[${i}].spec.template.spec.topologySpreadConstraints // [] | .[].labelSelector.matchLabels // {} | to_entries[] | .key + \"=\" + .value" | LC_ALL=C sort -u) \
+      <(q "${f}" "[select(.kind==\"StatefulSet\" or .kind==\"Deployment\")] | .[${i}].spec.template.metadata.labels | to_entries[] | .key + \"=\" + .value" | LC_ALL=C sort -u)
+  done
+}
+
+# H1: production publishes the S3 API, not the console, with a certificate cert-manager creates.
+f="${work}/production.yaml"
+expect "production ingress backends are the S3 port" \
+  "$(q "${f}" 'select(.kind=="Ingress") | .spec.rules[].http.paths[].backend.service.port.name' | LC_ALL=C sort -u)" endpoint
+expect "production turns the console off" \
+  "$(q "${f}" 'select(.kind=="ConfigMap") | .data.RUSTFS_CONSOLE_ENABLE | select(. != null)')" false
+expect "production renders one cert-manager Certificate" "$(kind_count "${f}" Certificate)" 1
+expect "the Certificate writes the secret the Ingress uses" \
+  "$(q "${f}" 'select(.kind=="Certificate") | .spec.secretName')" \
+  "$(q "${f}" 'select(.kind=="Ingress") | .spec.tls[0].secretName')"
+expect "the Certificate covers the Ingress hosts" \
+  "$(q "${f}" 'select(.kind=="Certificate") | .spec.dnsNames[]' | LC_ALL=C sort | tr '\n' ' ')" \
+  "$(q "${f}" 'select(.kind=="Ingress") | .spec.tls[0].hosts[]' | LC_ALL=C sort | tr '\n' ' ')"
+expect "the Certificate names the configured issuer" \
+  "$(q "${f}" 'select(.kind=="Certificate") | .spec.issuerRef.name + "/" + .spec.issuerRef.kind')" "letsencrypt-production/ClusterIssuer"
+must_fail production-without-issuer "issuerRef.name" -f "${chart}/values-production.yaml" --set secret.existingSecret=x
+expect "production spread constraints select the pods' own labels" "$(spread_mismatch "${f}")" ""
+expect "production spread constraints exist" \
+  "$(q "${f}" 'select(.kind=="StatefulSet") | .spec.template.spec.topologySpreadConstraints | length')" 1
+# The digest must come from values-production.yaml itself, not from helm/ci.
+helm template t "${chart}" -f "${chart}/values-production.yaml" --set secret.existingSecret=x \
+  --set ingress.tls.certManager.issuerRef.name=x >"${work}/production-only.yaml" 2>/dev/null
+expect "values-production.yaml pins every image by digest" \
+  "$(images "${work}/production-only.yaml" | grep -v '@sha256:' || true)" ""
+
+# M5: safe defaults.
+for name in default standalone; do
+  f="${work}/${name}.yaml"
+  expect "${name}: no Ingress by default" "$(kind_count "${f}" Ingress)" 0
+  expect "${name}: console off by default" \
+    "$(q "${f}" 'select(.kind=="ConfigMap") | .data.RUSTFS_CONSOLE_ENABLE | select(. != null)')" false
+  expect "${name}: service account token not mounted" \
+    "$(q "${f}" 'select(.kind=="ServiceAccount") | .automountServiceAccountToken')" false
+  expect "${name}: RuntimeDefault seccomp profile" \
+    "$(q "${f}" 'select(.kind=="StatefulSet" or .kind=="Deployment") | .spec.template.spec.securityContext.seccompProfile.type')" RuntimeDefault
+  expect "${name}: every RustFS container requests CPU and memory" \
+    "$(q "${f}" 'select(.kind=="StatefulSet" or .kind=="Deployment") | .spec.template.spec.containers[] | select((.resources.requests.cpu // "") == "" or (.resources.requests.memory // "") == "") | .name')" ""
+  expect "${name}: every image pinned by digest" "$(images "${f}" | grep -v '@sha256:' || true)" ""
+  expect "${name}: no NetworkPolicy unless enabled" "$(kind_count "${f}" NetworkPolicy)" 0
+  expect "${name}: no spread selector mismatch" "$(spread_mismatch "${f}")" ""
+done
+
+# An ingress host without servicePort serves the S3 API.
+helm template t "${chart}" -f "${ci}/default.yaml" --set ingress.enabled=true \
+  --set 'ingress.hosts[0].host=s3.example.org' --set 'ingress.hosts[0].paths[0].path=/' >"${work}/ingress.yaml" 2>/dev/null
+expect "an ingress path without servicePort goes to the S3 port" \
+  "$(q "${work}/ingress.yaml" 'select(.kind=="Ingress") | .spec.rules[].http.paths[].backend.service.port.name')" endpoint
+# Spread constraints given without a labelSelector get the chart's labels.
+helm template t "${chart}" -f "${ci}/default.yaml" --set topologySpreadConstraints.enabled=true \
+  --set 'topologySpreadConstraints.constraints[0].maxSkew=1' \
+  --set 'topologySpreadConstraints.constraints[0].topologyKey=kubernetes.io/hostname' \
+  --set 'topologySpreadConstraints.constraints[0].whenUnsatisfiable=DoNotSchedule' >"${work}/spread.yaml" 2>/dev/null
+expect "spread constraints without a selector get the chart's selector labels" \
+  "$(q "${work}/spread.yaml" 'select(.kind=="StatefulSet") | .spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels | keys | join(",")')" \
+  "app.kubernetes.io/instance,app.kubernetes.io/name"
+
+# NetworkPolicy, when enabled: selects the release's pods, peers on the S3 port, console port
+# only while the console is on.
+np=(-f "${ci}/default.yaml" --set networkPolicy.enabled=true
+    --set 'networkPolicy.allowFrom[0].namespaceSelector.matchLabels.kubernetes\.io/metadata\.name=ingress-nginx')
+helm template t "${chart}" "${np[@]}" >"${work}/np.yaml" 2>/dev/null
+f="${work}/np.yaml"
+expect "networkPolicy.enabled renders one NetworkPolicy" "$(kind_count "${f}" NetworkPolicy)" 1
+expect "the NetworkPolicy selects the release's pods" \
+  "$(q "${f}" 'select(.kind=="NetworkPolicy") | .spec.podSelector.matchLabels | to_entries | map(.key + "=" + .value) | join(",")')" \
+  "$(q "${f}" 'select(.kind=="StatefulSet") | .spec.selector.matchLabels | to_entries | map(.key + "=" + .value) | join(",")')"
+expect "the NetworkPolicy opens only the S3 port while the console is off" \
+  "$(q "${f}" 'select(.kind=="NetworkPolicy") | [.spec.ingress[].ports[].port] | unique | join(",")')" 9000
+helm template t "${chart}" "${np[@]}" --set config.rustfs.console_enable=true >"${work}/np-console.yaml" 2>/dev/null
+expect "the NetworkPolicy opens the console port for allowFrom when the console is on" \
+  "$(q "${work}/np-console.yaml" 'select(.kind=="NetworkPolicy") | [.spec.ingress[1].ports[].port] | join(",")')" 9000,9001
+
 # Backend TLS verification stays on unless explicitly turned off.
 f="${work}/mtls-traefik.yaml"
 if [[ "$(kind_count "${f}" ServersTransport)" != 1 ]]; then

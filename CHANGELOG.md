@@ -12,5 +12,11 @@ First import of the layer for RustFS 1.0.7.
   an HPA and production values. Deviation from upstream: backend certificate verification in the
   Traefik ServersTransport is on (upstream turns it off); `mtls.insecureSkipVerify` turns it off
   explicitly and NOTES.txt warns.
+- Chart defaults that differ from upstream: no ingress, console off, no service account token,
+  RuntimeDefault seccomp, resource requests, init image pinned by digest, optional NetworkPolicy.
+  Ingress paths without `servicePort` go to the S3 API, and `ingress.tls.certManager.enabled`
+  now renders a cert-manager Certificate.
+- `values-production.yaml` publishes the S3 API (not the console), needs a certificate issuer,
+  and its spread constraint selects the chart's real pod labels.
 - Performance harness, without results yet.
 - Import tool, publication checks and CI.

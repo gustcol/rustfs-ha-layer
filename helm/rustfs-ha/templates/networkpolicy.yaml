@@ -1,0 +1,46 @@
+{{- /*
+rustfs-ha: optional NetworkPolicy. Pods of this release reach each other on the S3 port (the
+distributed peers use it for their internal traffic); the peers in networkPolicy.allowFrom
+reach the S3 port and, when the console is on, the console port. Kubelet probes from the
+pod's own node are always allowed by Kubernetes.
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $endpoint := .Values.service.endpoint.port | default 9000 | int }}
+{{- $console := .Values.service.console.port | default 9001 | int }}
+{{- $consoleOn := eq (toString .Values.config.rustfs.console_enable) "true" }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "rustfs.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "rustfs.labels" . | nindent 4 }}
+    {{- with .Values.commonLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "rustfs.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "rustfs.selectorLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ $endpoint }}
+    {{- with .Values.networkPolicy.allowFrom }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $endpoint }}
+        {{- if $consoleOn }}
+        - protocol: TCP
+          port: {{ $console }}
+        {{- end }}
+    {{- end }}
+{{- end }}
