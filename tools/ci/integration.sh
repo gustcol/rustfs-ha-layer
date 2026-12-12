@@ -166,8 +166,10 @@ run_hardened() {
       inb && /^    internal: true$/ { print; print b; inb = 0; next }
       /^  edge: \{\}$/ { print "  edge:"; print e; next }
       { print }' "${hf}" >"${hf}.new" && mv "${hf}.new" "${hf}"
-    grep -q "subnet: ${NET_PREFIX}.45.0/24" "${hf}" && grep -q "subnet: ${NET_PREFIX}.46.0/24" "${hf}" ||
-      { echo "integration: could not set the networks of the hardened stack" >&2; return 1; }
+    if ! { grep -q "subnet: ${NET_PREFIX}.45.0/24" "${hf}" && grep -q "subnet: ${NET_PREFIX}.46.0/24" "${hf}"; }; then
+      echo "integration: could not set the networks of the hardened stack" >&2
+      return 1
+    fi
   fi
   export RUSTFS_SECRETS_DIR="${secrets}" RUSTFS_PROJECT_NAME="${RUSTFS_PROJECT_NAME:-${P}-hard}"
   export RUSTFS_PROXY_PORT="${RUSTFS_PROXY_PORT:-18092}"
