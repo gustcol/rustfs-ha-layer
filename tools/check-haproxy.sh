@@ -36,7 +36,7 @@ check_stack() { # check_stack LABEL DIR ENVFN FILES...
 for entry in "${STACKS[@]}"; do
   IFS='|' read -r id dir files envfn <<<"${entry}"
   # shellcheck disable=SC2086  # files is a space separated list
-  if [[ "${envfn}" == env_encryption ]]; then
+  if [[ "${envfn}" == env_encryption* ]]; then
     # Keep the deploy/ layout: overrides refer to sibling directories (../hardening).
     mkdir -p "${work}/${id}"
     cp -R "${root}/deploy/encryption" "${root}/deploy/hardening" "${work}/${id}/"

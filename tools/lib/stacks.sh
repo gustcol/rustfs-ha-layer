@@ -13,6 +13,9 @@ STACKS=(
   "encryption-distributed|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml|env_encryption"
   "encryption-readonly|deploy/encryption|docker-compose.readonly.yml docker-compose.openbao.yml|env_encryption"
   "encryption-hsm|deploy/encryption/hsm|docker-compose.hsm.yml|env_hsm"
+  "encryption-distributed-kmsha|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao-ha.yml|env_encryption_kmsha"
+  "encryption-distributed-apparmor|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml docker-compose.apparmor.distributed.yml docker-compose.apparmor.kms.yml|env_encryption_apparmor"
+  "encryption-readonly-apparmor-kmsha|deploy/encryption|docker-compose.readonly.yml docker-compose.openbao-ha.yml docker-compose.apparmor.readonly.yml docker-compose.apparmor.kmsha.yml|env_encryption_apparmor_kmsha"
   "observability|deploy/observability/compose|docker-compose.yml|env_observability"
   "hardening-distributed|deploy/compose|distributed.yaml ../hardening/docker-compose.hardening.distributed.yaml|env_hardening"
   "hardening-distributed-apparmor|deploy/compose|distributed.yaml ../hardening/docker-compose.hardening.distributed.yaml ../hardening/docker-compose.hardening.apparmor.distributed.yaml|env_hardening_apparmor"
@@ -55,6 +58,23 @@ env_encryption() {
   else
     export ENC_TLS_PATH="" ENC_EDGE_CPORT=8080
   fi
+}
+
+# Three-node OpenBao behind its own HAProxy (ENC_KMS_HA=1 in stack.sh).
+env_encryption_kmsha() {
+  env_encryption "$1"
+  export ENC_KMS_HA=1 COMPOSE_PROFILES=kmsha
+}
+
+# Every container under a loaded AppArmor profile (ENC_APPARMOR_PROFILE in stack.sh).
+env_encryption_apparmor() {
+  env_encryption "$1"
+  export ENC_APPARMOR_PROFILE=rustfs-hardening-default
+}
+
+env_encryption_apparmor_kmsha() {
+  env_encryption_kmsha "$1"
+  export ENC_APPARMOR_PROFILE=rustfs-hardening-default
 }
 
 # The SoftHSM-sealed OpenBao that scripts/pq/hsm-seal.sh starts in its own project.
