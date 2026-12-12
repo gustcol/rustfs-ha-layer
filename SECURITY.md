@@ -22,6 +22,7 @@ say so.
 
 ## Supported versions
 
-Only the `main` branch. The alpha-era snapshot and its study (see [docs/HISTORY.md](docs/HISTORY.md))
-are kept in a private archive, are unsupported and known to be affected by published upstream
-advisories. Do not deploy it.
+The supported line is the 1.0.7-ha releases, built from the `layer-1.0.7` branch. The `main` branch
+will follow later. The alpha-era snapshot and its study (see [docs/HISTORY.md](docs/HISTORY.md)) are
+kept in a private archive, are unsupported and known to be affected by published upstream advisories.
+Do not deploy it.
