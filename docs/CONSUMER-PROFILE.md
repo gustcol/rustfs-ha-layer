@@ -31,7 +31,7 @@ root account. The root credentials are used by the node and by init only; keep t
 
 `docker compose run --rm init` creates the bucket, the policy and the service user through the admin API. Run it at
 every deploy: it converges to the same state (three runs and a run over a different pre-existing policy were
-tested). It exits 2 and prints a reason if the bucket is anonymously readable or has a public bucket policy. It never
+tested). It exits 2 and prints a reason if an unsigned list, read or write is not answered with 403, or if the bucket has any bucket policy (the profile uses IAM alone; `INIT_REQUIRE_NO_BUCKET_POLICY=false` tolerates only a policy it can show is private). It never
 prints a secret. The policy for the seven operations:
 
 ```json
@@ -50,6 +50,10 @@ as that user.
 (reads work, writes and deletes return 503, the surviving nodes still say ready). Do not use it alone as an alert.
 Add a write probe: `monitor/probe.py` writes, reads and deletes a 4 KB object as the service user every 15 seconds and
 exposes `rustfs_probe_canary_success`. Alert when it is 0 for 2 minutes. `monitor/alerts.yml` has the full rule set.
+
+The collector's OTLP receiver has no authentication, so keep it off the application's network. `compose.monitor.yaml`
+puts it on its own internal `otlp` network (node and collector only) and its Prometheus output on a `mon` network
+(collector, probe, your Prometheus). Do not attach the application or the collector's receiver to anything else.
 
 ## Disk full
 

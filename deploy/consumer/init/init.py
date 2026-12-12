@@ -10,9 +10,11 @@ Environment:
   INIT_EXTRA_MULTIPART_ACTIONS   "true" adds the three multipart management actions to the policy
   INIT_READY_TIMEOUT             seconds to wait for the endpoint (default 120)
   INIT_VERIFY_TIMEOUT            seconds to wait until the service user works (default 180)
-  INIT_REQUIRE_NO_BUCKET_POLICY  "true" fails on any bucket policy, not only on a public one
+  INIT_REQUIRE_NO_BUCKET_POLICY  default "true": any bucket policy fails (the profile uses IAM alone).
+                                 "false" tolerates a bucket policy that policycheck.py can show is private;
+                                 anything it cannot show private still fails
 
-Exit codes: 0 converged, 1 failure, 2 the bucket is public (or has a public policy).
+Exit codes: 0 converged, 1 failure, 2 the bucket is public, or has a policy not provably private.
 Secrets are read from files and never printed.
 """
 from __future__ import annotations
@@ -26,6 +28,7 @@ import uuid
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from policycheck import text_problems  # noqa: E402
 from s3admin import Client  # noqa: E402
 
 BASE_ACTIONS = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
@@ -75,16 +78,6 @@ def normalize(policy: Any) -> str:
     return json.dumps({"Version": policy.get("Version"), "Statement": stmts}, sort_keys=True)
 
 
-def is_public_principal(p: Any) -> bool:
-    if p == "*":
-        return True
-    if isinstance(p, dict):
-        for v in p.values():
-            if v == "*" or (isinstance(v, list) and "*" in v):
-                return True
-    return False
-
-
 def main() -> int:
     endpoint = os.environ.get("S3_ENDPOINT", "http://rustfs:9000")
     ca = os.environ.get("S3_CA_FILE", "")
@@ -96,7 +89,7 @@ def main() -> int:
     extra = os.environ.get("INIT_EXTRA_MULTIPART_ACTIONS", "false").lower() == "true"
     ready_timeout = float(os.environ.get("INIT_READY_TIMEOUT", "120"))
     verify_timeout = float(os.environ.get("INIT_VERIFY_TIMEOUT", "180"))
-    require_no_policy = os.environ.get("INIT_REQUIRE_NO_BUCKET_POLICY", "false").lower() == "true"
+    require_no_policy = os.environ.get("INIT_REQUIRE_NO_BUCKET_POLICY", "true").lower() == "true"
 
     root_ak = read_secret("ROOT_ACCESS_KEY_FILE")
     root_sk = read_secret("ROOT_SECRET_KEY_FILE")
@@ -186,26 +179,28 @@ def main() -> int:
     if got.status != 403:
         log(f"FAIL anonymous GetObject of a missing key answered HTTP {got.status}, expected 403: anonymous read is allowed")
         return 2
+    put = anon.request("PUT", f"/{bucket}/{probe}-put", body=b"nt-init-probe", anonymous=True)
+    if put.status != 403:
+        if put.status < 300:
+            root.request("DELETE", f"/{bucket}/{probe}-put")
+        log(f"FAIL anonymous PutObject answered HTTP {put.status}, expected 403: anonymous write is allowed")
+        return 2
     pol = root.request("GET", f"/{bucket}", {"policy": ""})
     if pol.status == 200:
-        try:
-            doc = json.loads(pol.text)
-        except ValueError:
-            doc = {}
-        public = [s for s in doc.get("Statement", []) if s.get("Effect") == "Allow" and is_public_principal(s.get("Principal"))]
-        if public:
-            log(f"FAIL bucket {bucket} has a bucket policy with {len(public)} public Allow statement(s)")
+        problems = text_problems(pol.text)
+        if problems:
+            log(f"FAIL bucket {bucket} has a bucket policy that is not provably private: {'; '.join(problems[:3])}")
             return 2
         if require_no_policy:
-            log(f"FAIL bucket {bucket} has a bucket policy and INIT_REQUIRE_NO_BUCKET_POLICY is set")
+            log(f"FAIL bucket {bucket} has a bucket policy and INIT_REQUIRE_NO_BUCKET_POLICY is true (the profile uses IAM alone)")
             return 2
-        log(f"WARN bucket {bucket} has a bucket policy (not public); the profile expects IAM alone")
+        log(f"WARN bucket {bucket} has a bucket policy (private); the profile expects IAM alone")
     elif pol.error_code() == "NoSuchBucketPolicy" or pol.status == 404:
         log("no bucket policy")
     else:
         log(f"FAIL could not read the bucket policy: HTTP {pol.status} {pol.error_code()}")
         return 1
-    log("bucket is not anonymously readable")
+    log("bucket is not anonymously readable or writable")
 
     # 5. the service user works through this endpoint (other nodes may need a moment to learn it)
     app = Client(endpoint, app_ak, app_sk, ca)

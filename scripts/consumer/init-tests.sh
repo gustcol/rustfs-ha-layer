@@ -18,12 +18,13 @@ fail=0
 # shellcheck disable=SC2206
 cargs=($CONSUMER_COMPOSE_ARGS)
 
-run_init() { (cd "$cdir" && docker compose "${cargs[@]}" run --rm init 2>&1 | grep -v '^ Container'); return "${PIPESTATUS[0]}"; }
+run_init() { (cd "$cdir" && docker compose "${cargs[@]}" run --rm "${INIT_RUN_ARGS[@]}" init 2>&1 | grep -v '^ Container'); return "${PIPESTATUS[0]}"; }
+INIT_RUN_ARGS=()
 state() {
     # shellcheck disable=SC2034  # read by run_py in lib.sh
     PY_ENV=(-e "S3_ENDPOINT=$endpoint" -e "BUCKET=$bucket" -e ROOT_ACCESS_KEY_FILE=/s/root_access_key -e ROOT_SECRET_KEY_FILE=/s/root_secret_key -e APP_ACCESS_KEY_FILE=/s/app_access_key)
     PY_DOCKER_OPTS=(-v "$sdir/root_access_key:/s/root_access_key:ro" -v "$sdir/root_secret_key:/s/root_secret_key:ro" -v "$sdir/app_access_key:/s/app_access_key:ro")
-    run_py "$net" "$here/py/state.py" "$1"
+    run_py "$net" "$here/py/state.py" "$@"
 }
 expect() { # expect <label> <wanted exit> <actual exit>
     if [ "$2" -eq "$3" ]; then echo "PASS $1 (exit $3)"; else echo "FAIL $1 (exit $3, wanted $2)"; fail=1; fi
@@ -37,6 +38,25 @@ state show | sed 's/"updatedAt":"[^"]*"//'
 echo "--- public bucket policy: init must refuse"
 state public
 run_init; expect "init refuses a public bucket policy" 2 $?
+state unpublic
+echo "--- other public policy shapes: init must refuse each (even with the no-policy rule off)"
+INIT_RUN_ARGS=(-e INIT_REQUIRE_NO_BUCKET_POLICY=false)
+for shape in single-object aws-star aws-star-list wildcard-arn effect-lower not-principal; do
+    state unpublic > /dev/null
+    put=$(state shape "$shape")
+    echo "$put"
+    case $put in
+    *" 204") run_init; expect "init refuses policy shape $shape" 2 $? ;;
+    *) echo "PASS the server refuses to store policy shape $shape (the unit tests cover it): $put" ;;
+    esac
+done
+echo "--- private bucket policy: refused by default, tolerated only when the rule is switched off"
+state shape private
+INIT_RUN_ARGS=()
+run_init; expect "init refuses any bucket policy by default" 2 $?
+INIT_RUN_ARGS=(-e INIT_REQUIRE_NO_BUCKET_POLICY=false)
+run_init; expect "init tolerates a private policy with the rule off" 0 $?
+INIT_RUN_ARGS=()
 state unpublic
 echo "--- policy removed again: init must pass"
 run_init; expect "init passes after the public policy is gone" 0 $?

@@ -135,7 +135,7 @@ Node (all services named `rustfs` or `node0` to `node3`):
 | `RUSTFS_OBS_LOG_DIRECTORY` | empty | log to stdout (the default `/logs` is not writable on a read-only root) | no |
 | `RUSTFS_OBS_LOGGER_LEVEL` | `info` | log level | no |
 | `RUSTFS_TLS_PATH`, `RUSTFS_TLS_RELOAD_ENABLE`, `RUSTFS_TLS_RELOAD_INTERVAL` | `/tls`, `true`, `30` (TLS add-on only) | certificate directory; reload without restart every 30 s | the key file in that directory is |
-| `RUSTFS_OBS_ENDPOINT`, `RUSTFS_OBS_METER_INTERVAL`, `RUSTFS_OBS_TRACES_EXPORT_ENABLED`, `RUSTFS_OBS_LOGS_EXPORT_ENABLED` | `http://collector:4318`, `5`, `false`, `false` (monitor add-on only) | push metrics to the Collector | no |
+| `RUSTFS_OBS_ENDPOINT`, `RUSTFS_OBS_METER_INTERVAL`, `RUSTFS_OBS_TRACES_EXPORT_ENABLED`, `RUSTFS_OBS_LOGS_EXPORT_ENABLED` | `http://otlp-receiver:4318`, `5`, `false`, `false` (monitor add-on only) | push metrics to the Collector | no |
 
 No durability variable is set on purpose: the default is `strict` (section 5).
 
@@ -151,7 +151,7 @@ Init (`python -I -B /init/init.py`):
 | `INIT_EXTRA_MULTIPART_ACTIONS` | `false` | add the three multipart actions | no |
 | `INIT_VERIFY_TIMEOUT` | `180` | seconds to wait until the service user works through the endpoint | no |
 | `ROOT_ACCESS_KEY_FILE`, `ROOT_SECRET_KEY_FILE`, `APP_ACCESS_KEY_FILE`, `APP_SECRET_KEY_FILE` | `/run/secrets/...` | paths of the credential files | the files are |
-| `INIT_READY_TIMEOUT`, `INIT_REQUIRE_NO_BUCKET_POLICY` | not set (120, false) | wait for the endpoint; fail on any bucket policy | no |
+| `INIT_READY_TIMEOUT`, `INIT_REQUIRE_NO_BUCKET_POLICY` | not set (120, true) | wait for the endpoint; fail on any bucket policy (the profile uses IAM alone; set `false` to tolerate a policy that is provably private) | no |
 
 Compose-level variables (`.env.example`): `CONSUMER_SECRETS_DIR` (required), `CONSUMER_BUCKET`, `CONSUMER_PROJECT`,
 `CONSUMER_NETWORK`, `CONSUMER_POLICY_NAME`, `CONSUMER_NODE_MEMORY`, `CONSUMER_NODE_CPUS`, `CONSUMER_MULTIPART_ACTIONS`,
@@ -229,10 +229,24 @@ Evidence, single node (`init-tests-single.txt`):
 
 Also on the 4-node cluster: first run created everything and the service user worked through HAProxy at once.
 
-Public-access check details: an unsigned ListObjectsV2 must answer 403; an unsigned GetObject of a random key must answer
-403 (a 404 would mean the request was authorized); a bucket policy with an `Allow` for `*` or `{"AWS": "*"}` fails
-(`INIT_REQUIRE_NO_BUCKET_POLICY=true` makes any bucket policy fail). Not tested: a public-read ACL (RustFS 1.0.7 ignores
-canned ACLs on PutObject according to the earlier report); the anonymous checks would catch an effective one.
+Public-access check details. After the bucket, policy and user exist, init probes the endpoint without credentials: an
+unsigned ListObjectsV2 must answer 403, an unsigned GetObject of a random key must answer 403 (a 404 would mean the
+request was authorized), and an unsigned PutObject of a random key must answer 403 (if it is accepted, init deletes the
+probe object and fails). Then it reads the bucket policy. `INIT_REQUIRE_NO_BUCKET_POLICY` defaults to `true`, so any
+bucket policy fails with exit 2. With `false`, the policy is still checked and fails closed: it passes only if every
+statement is provably private (`init/policycheck.py`). Anything else counts as public: `Statement` as a single object, a
+missing or non-string `Effect`, any casing of `Allow`, `NotPrincipal` with `Allow`, an `Allow` without `Principal`,
+`Principal` as `"*"`, `{"AWS": "*"}`, `{"AWS": ["*"]}`, a list containing `*`, any wildcard (`*` or `?`) inside an ARN,
+an empty or unknown principal form, and a policy that is not valid JSON. `Deny` statements are ignored. 22 unit tests
+cover these shapes (`python -B -m unittest test_policycheck` in the init directory).
+
+Evidence of 2026-12-12 on the single node (`init-tests-single2.txt`), after this change: three runs and the convergence
+case pass; bucket policies stored through the API are refused with exit 2 for `Principal: "*"`, `{"AWS": "*"}`,
+`{"AWS": ["*"]}` and `arn:aws:iam::*:root`; a policy with a named principal is refused by default (exit 2) and passes
+only with `INIT_REQUIRE_NO_BUCKET_POLICY=false` (exit 0); the passing run after removing the policy exits 0. RustFS
+1.0.7 answers 400 when asked to store a single-object `Statement`, a lowercase `allow` or a `NotPrincipal`, so those three
+shapes cannot be created on the server and are covered by the unit tests only. Not tested: a public-read ACL (RustFS
+1.0.7 ignores canned ACLs on PutObject according to the earlier report); the anonymous checks would catch an effective one.
 
 **Does rclone with objects up to 10 MB need the multipart actions?** No.
 
@@ -461,13 +475,21 @@ RustFS 1.0.7 pushes OTLP metrics and has no scrape endpoint. Smallest set that w
 `monitor/`):
 
 - An OpenTelemetry Collector (contrib 0.140.1, metrics only, config of 22 lines) receives OTLP over HTTP from the
-  node and exposes Prometheus text on `collector:8889` (internal only). Series used: `rustfs_s3_http_requests_total{method,op,outcome}`,
+  node and exposes Prometheus text on `metrics:8889` (internal only). Series used: `rustfs_s3_http_requests_total{method,op,outcome}`,
   `rustfs_io_get_object_request_duration_seconds_*` (the metric names come from the observability layer's rules).
 - `monitor/probe.py` (standard library, 140 lines): readiness of each target, a write, read and delete canary of 4 KB
   as the restricted user with latencies, free space and size of every data volume (`statvfs`, volumes mounted
   read-only), open multipart uploads and bytes, trash and tmp bytes, and per-outcome request counts and the GET duration
   sum and count taken from the Collector. Serves `/metrics` on 9100 or prints once.
 - `monitor/alerts.yml`: Prometheus rules.
+
+Networks. The OTLP receiver has no authentication, so anything that can reach port 4318 can push forged series and
+hide or trigger alerts. The add-on uses three internal networks: `storage` (application, init, probe and the node:
+S3 traffic only), `otlp` (the node and the collector) and `mon` (the collector's Prometheus output, the probe and
+your Prometheus). The receiver binds to the address of the alias `otlp-receiver`, which exists only on `otlp`, and the
+Prometheus exporter binds to the alias `metrics` on `mon`. Checked on 2026-12-12 after this change: from a container
+on `storage`, `otlp-receiver` and `collector` do not resolve and every collector address on 4318 refuses or times out;
+from `mon`, 4318 is refused; node metrics keep arriving.
 
 Recommended alerts (starting values; tune to the load):
 

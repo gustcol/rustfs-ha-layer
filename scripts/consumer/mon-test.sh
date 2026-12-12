@@ -3,6 +3,8 @@
 #
 #   mon-test.sh <network> <endpoint> <bucket> <app.env> <workdir> <node container> <volume>...
 # Volumes are mounted read-only like the probe does. The fill step fills the volume: use a size-capped one.
+# MON_NETWORK: the monitor add-on's mon network, where the collector's Prometheus output is
+# (default rustfsha-consumer-single-mon). The probe joins it as a second network.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
@@ -12,8 +14,8 @@ shift 6
 vols=("$@")
 shared_dir "$work"
 probe() {
-    PY_ENV=(-e "PROBE_TARGETS=$endpoint" -e "S3_ENDPOINT=$endpoint" -e "S3_BUCKET=$bucket" -e APP_ENV=/s/app.env -e COLLECTOR_URL=http://collector:8889)
-    PY_DOCKER_OPTS=(-v "$creds:/s/app.env:ro")
+    PY_ENV=(-e "PROBE_TARGETS=$endpoint" -e "S3_ENDPOINT=$endpoint" -e "S3_BUCKET=$bucket" -e APP_ENV=/s/app.env -e COLLECTOR_URL=http://metrics:8889)
+    PY_DOCKER_OPTS=(--network "${MON_NETWORK:-rustfsha-consumer-single-mon}" -v "$creds:/s/app.env:ro")
     local i=0
     for v in "${vols[@]}"; do PY_DOCKER_OPTS+=(-v "$v:/vols/$i:ro"); i=$((i + 1)); done
     run_py "$net" "$CONSUMER_COMPOSE_DIR/monitor/probe.py" --once

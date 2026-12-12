@@ -2,6 +2,7 @@
 
   state.py preexisting   user bound to a different, wider policy of the same name plus a second policy
   state.py public        bucket policy granting anonymous read
+  state.py shape NAME    put a bucket policy of a given shape (see SHAPES); NAME private is a named, non-wildcard principal
   state.py unpublic      remove the bucket policy
   state.py mkbucket|rmbucket NAME   create or delete a bucket as root
   state.py show          print policy documents and user info (no secrets)
@@ -15,6 +16,26 @@ import sys
 
 sys.path.insert(0, "/init")
 from s3admin import Client  # noqa: E402
+
+
+ARN = "arn:aws:iam::123456789012:user/someone"
+
+
+def _stmt(**kw: object) -> dict[str, object]:
+    base: dict[str, object] = {"Effect": "Allow", "Principal": "*", "Action": ["s3:GetObject"], "Resource": ["arn:aws:s3:::BUCKET/*"]}
+    base.update(kw)
+    return base
+
+
+SHAPES: dict[str, object] = {
+    "single-object": _stmt(),
+    "aws-star": [_stmt(Principal={"AWS": "*"})],
+    "aws-star-list": [_stmt(Principal={"AWS": ["*"]})],
+    "wildcard-arn": [_stmt(Principal={"AWS": "arn:aws:iam::*:root"})],
+    "effect-lower": [_stmt(Effect="allow")],
+    "not-principal": [{"Effect": "Allow", "NotPrincipal": {"AWS": ARN}, "Action": ["s3:GetObject"], "Resource": ["arn:aws:s3:::BUCKET/*"]}],
+    "private": [_stmt(Principal={"AWS": ARN})],
+}
 
 
 def rd(name: str) -> str:
@@ -37,6 +58,9 @@ def main() -> int:
     elif cmd == "public":
         doc = {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": "*", "Action": ["s3:GetObject"], "Resource": [f"arn:aws:s3:::{bucket}/*"]}]}
         print("put bucket policy", c.request("PUT", f"/{bucket}", {"policy": ""}, json.dumps(doc).encode()).status)
+    elif cmd == "shape":
+        body = json.dumps({"Version": "2012-10-17", "Statement": SHAPES[sys.argv[2]]}).replace("BUCKET", bucket)
+        print("put bucket policy", sys.argv[2], c.request("PUT", f"/{bucket}", {"policy": ""}, body.encode()).status)
     elif cmd == "unpublic":
         print("delete bucket policy", c.request("DELETE", f"/{bucket}", {"policy": ""}).status)
     elif cmd == "mkbucket":
