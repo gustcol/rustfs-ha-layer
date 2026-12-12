@@ -32,6 +32,17 @@ must_fail() { # must_fail NAME EXPECTED-TEXT ARGS...
   fi
 }
 
+# helm template never renders NOTES.txt, and a client-side install dry run needs a cluster on
+# Helm 3 because the chart uses lookup. Render a copy of NOTES.txt as an ordinary template;
+# --debug prints it even though it is not YAML.
+render_notes() { # render_notes VALUES-ARGS...
+  local copy="${work}/notes-chart"
+  rm -rf "${copy}"
+  cp -R "${chart}" "${copy}"
+  cp "${copy}/templates/NOTES.txt" "${copy}/templates/zz-notes.txt"
+  helm template t "${copy}" "$@" --show-only templates/zz-notes.txt --debug 2>/dev/null || true
+}
+
 kind_count() { # kind_count FILE KIND
   grep -c -E "^kind: $2\$" "$1" || true
 }
@@ -82,9 +93,7 @@ else
   fi
 fi
 helm template t "${chart}" -f "${ci}/mtls-traefik.yaml" --set mtls.insecureSkipVerify=true >"${work}/insecure.yaml" 2>/dev/null
-# helm template does not render NOTES.txt; a client-side dry run does, without a cluster.
-KUBECONFIG=/dev/null helm install t "${chart}" -f "${ci}/mtls-traefik.yaml" --set mtls.insecureSkipVerify=true \
-  --dry-run=client >"${work}/insecure-notes.txt" 2>/dev/null || true
+render_notes -f "${ci}/mtls-traefik.yaml" --set mtls.insecureSkipVerify=true >"${work}/insecure-notes.txt"
 if grep -q 'insecureSkipVerify: true' "${work}/insecure.yaml" && grep -q 'WARNING: mtls.insecureSkipVerify=true' "${work}/insecure-notes.txt"; then
   ok "mtls.insecureSkipVerify=true is honored and NOTES.txt warns"
 else

@@ -1,0 +1,8 @@
+# Findings gitleaks may ignore, one fingerprint per line. Keep this list exact; never add a rule
+# or path allowlist here.
+#
+# scripts/pq/aws-kms-emulator.sh: fixed credentials of the local KMS emulator, used only by the
+# encryption test stack. The source branch is changing them to values generated at run time;
+# the fingerprints name the commit that introduced them, so they stay valid for that history.
+71bea4288e27df8b12ff57d0c54774537bc3b6e1:scripts/pq/aws-kms-emulator.sh:generic-api-key:27
+71bea4288e27df8b12ff57d0c54774537bc3b6e1:scripts/pq/aws-kms-emulator.sh:generic-api-key:39

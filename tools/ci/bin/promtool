@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# promtool from the pinned Prometheus image, run as the calling user so it can read files in
+# private (0700) temporary directories. Put tools/ci/bin on PATH to use it; the observability
+# scripts prefer a promtool found on PATH over their own docker call.
+set -euo pipefail
+: "${PROMETHEUS_IMAGE:?set PROMETHEUS_IMAGE (the Makefile exports it)}"
+exec docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:${PWD}:ro" -w "${PWD}" \
+  --entrypoint promtool "${PROMETHEUS_IMAGE}" "$@"

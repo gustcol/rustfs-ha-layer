@@ -41,6 +41,8 @@ for entry in "${STACKS[@]}"; do
     cp -R "${root}/${dir}" "${copy}"
     rm -rf "${copy}/certs" "${copy}/secrets"
     "${copy}/gen-certs.sh" >/dev/null
+    # The HAProxy image runs as an unprivileged user; let it read the throwaway certificates.
+    chmod -R a+rX "${copy}"
     for mode in classical hybrid strict; do
       ENC_SCHEME=https ENC_TLS_MODE="${mode}" check_stack "${id}/https-${mode}" "${copy}" "${envfn}" ${files}
     done
