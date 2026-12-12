@@ -450,7 +450,7 @@ check_helm() {
   heavy "tools/check-helm.sh"
 }
 
-check_private() { (cd "${ROOT}" && tools/check-private.sh); }
+check_private() { (cd "${ROOT}" && tools/check-private.sh && { [[ ! -x tools/check-branch-names.sh ]] || tools/check-branch-names.sh; }); }
 
 # ---------------------------------------------------------------------------------------------
 # Normalizers: raw output to "tool SEP file SEP line SEP rule SEP message" lines
