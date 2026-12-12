@@ -20,8 +20,10 @@ spec:
   ports:
     - name: endpoint
       port: {{ .Values.service.endpoint.port }}
+    {{- if eq (toString .Values.config.rustfs.console_enable) "true" }}
     - name: console
       port: {{ .Values.service.console.port }}
+    {{- end }}
   selector:
     {{- include "rustfs.selectorLabels" . | nindent 4 }}
 {{- end }}
@@ -75,11 +77,13 @@ spec:
       {{- if eq $serviceType "NodePort" }}
       nodePort: {{ .Values.service.endpoint.nodePort }}
       {{- end }}
+    {{- if eq (toString .Values.config.rustfs.console_enable) "true" }}
     - name: console
       port: {{ .Values.service.console.port }}
       targetPort: {{ .Values.service.console.port }}
       {{- if eq $serviceType "NodePort" }}
       nodePort: {{ .Values.service.console.nodePort }}
       {{- end }}
+    {{- end }}
   selector:
     {{- include "rustfs.selectorLabels" . | nindent 4 }}

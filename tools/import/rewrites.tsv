@@ -137,3 +137,8 @@ scripts/consumer/migration-test.sh	lit	| grep -q 	| grep >/dev/null
 # The audit predicates are called through "$@" (SC2329).
 scripts/consumer/audit.sh	re	\A(#![^\n]*\n)	$1# shellcheck disable=SC2329  # the predicates below are called through "$@"\n
 
+# 14. D14: the Service publishes the console port only when the console is on
+#     (config.rustfs.console_enable), as the network policy already does.
+helm/rustfs-ha/templates/service.yaml	lit	    - name: console\n      port: {{ .Values.service.console.port }}\n  selector:	    {{- if eq (toString .Values.config.rustfs.console_enable) "true" }}\n    - name: console\n      port: {{ .Values.service.console.port }}\n    {{- end }}\n  selector:
+helm/rustfs-ha/templates/service.yaml	lit	    - name: console\n      port: {{ .Values.service.console.port }}\n      targetPort: {{ .Values.service.console.port }}\n	    {{- if eq (toString .Values.config.rustfs.console_enable) "true" }}\n    - name: console\n      port: {{ .Values.service.console.port }}\n      targetPort: {{ .Values.service.console.port }}\n
+helm/rustfs-ha/templates/service.yaml	lit	      nodePort: {{ .Values.service.console.nodePort }}\n      {{- end }}\n  selector:	      nodePort: {{ .Values.service.console.nodePort }}\n      {{- end }}\n    {{- end }}\n  selector:
