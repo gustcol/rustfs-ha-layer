@@ -19,7 +19,7 @@ PY_FILES = $(shell git ls-files -co --exclude-standard '*.py')
 DOCKERFILES = $(shell git ls-files -co --exclude-standard | grep -E '(^|/)Dockerfile[^/]*$$')
 
 .PHONY: check shellcheck compose haproxy helm helm-upstream promtool links hadolint actionlint \
-        python secrets private tests integration import-dry-run help
+        python secrets private tests integration integration-all import-dry-run help
 
 check: shellcheck tests compose haproxy helm promtool links hadolint actionlint python secrets private ## everything without network or a running stack
 
@@ -70,8 +70,11 @@ secrets: ## gitleaks on the history of the checked-out branch
 private: ## private details check (set RUSTFS_HA_POLICY to the local policy file)
 	tools/check-private.sh
 
-integration: ## start the distributed stack and run the S3 smoke test through HAProxy
-	tools/ci/integration.sh
+integration: ## distributed stack, S3 smoke test through HAProxy
+	tools/ci/integration.sh distributed
+
+integration-all: ## every integration mode: distributed, hardened, encryption, backup (backup needs Linux)
+	for m in distributed hardened encryption backup; do tools/ci/integration.sh $$m || exit 1; done
 
 import-dry-run: ## dry run of the import (set RUSTFS_HA_SOURCE_REPO, RUSTFS_HA_REPORTS_DIR, RUSTFS_HA_POLICY)
 	tools/import-layer.sh --dry-run
