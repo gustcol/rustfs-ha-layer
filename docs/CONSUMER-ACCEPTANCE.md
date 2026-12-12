@@ -22,7 +22,7 @@ Short status table
 
 | Item | Status | One line |
 |------|--------|----------|
-| 1 draft | draft, maintainer to confirm | image digest and an upgrade and rollback procedure, section 1 |
+| 1 image digest, upgrade, rollback | done, procedure not run end to end | pinned digests, acceptance criteria and the upgrade and rollback steps, section 1 |
 | 2 compose definitions | done | single and 4-node; only TCP 9000 listens; console off; audit 13 of 13 per container |
 | 3 init | done | converges, refuses a public bucket, no secrets in logs; multipart actions not needed |
 | 4 operations evidence | done, with one limit | SDK, rclone, both variants and TLS; raw non-ASCII `tipo` is refused (same on MinIO) |
@@ -34,7 +34,7 @@ Short status table
 | 11 migration from MinIO | done | 3,000 objects, verify script, cutover and rollback tested |
 | 13 acceptance script | done | `scripts/consumer/acceptance.sh` |
 
-## 1. Image digest, upgrade and rollback (draft for the maintainer to confirm)
+## 1. Image digest, acceptance criteria, upgrade and rollback
 
 Image to pin: `rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c`. The digest
 is the index of the official tag; it resolved to the same image ID
@@ -44,7 +44,15 @@ probe: `python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5
 `node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070`,
 `rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134`.
 
-This procedure was not run end to end (only one RustFS version, 1.0.7, was tested). Treat it as a draft.
+**Acceptance criteria.** The profile's tested contract is the set of checks that `scripts/consumer/acceptance.sh` and the
+test scripts in sections 2 to 11 run against the pinned images above. A deployment meets the profile when all of them
+pass: the hardening audit of every container, init converging and refusing public access, the seven operations with the
+SDK and rclone as the restricted user, strict durability with no acknowledged write lost, the erasure bounds of section
+6, the health, capacity and canary signals of section 9, and (for the cluster) the node-loss and propagation checks of
+section 10. The same checks are the gate for any change of image digest or layer version.
+
+The upgrade and rollback steps below follow from those checks, but they were not run end to end: only RustFS 1.0.7 was
+tested (see "Open questions" at the end).
 
 **Before the change**
 
@@ -708,6 +716,12 @@ Versioned or suspended buckets in this profile; multipart objects on delete and 
 loss (only SIGKILL); a real second host; network partitions; CA rotation; the upgrade procedure; a change of IAM while a
 node is down; SDK retries during an HAProxy reload; `@aws-sdk/lib-storage`; read-only MinIO during migration;
 sizes above 10 MB; any browser path (there is none by design).
+
+## Open questions
+
+- The upgrade and rollback procedure in section 1 has not been run between two RustFS versions or two layer versions.
+  Run it once on a test stack and record the result before relying on it.
+- The maintainer decides how often the pinned digests are refreshed and who signs off a digest change.
 
 ## Evidence files
 
