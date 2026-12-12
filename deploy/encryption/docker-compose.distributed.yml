@@ -1,0 +1,150 @@
+# Encrypted HA stack, approach A: HAProxy + 4-node erasure-coded cluster.
+# Node-to-node traffic uses RUSTFS_VOLUMES with the scheme from ENC_SCHEME, so with https the
+# inter-node RPC and data calls are TLS. Do not run this file by hand: stack.sh computes ENC_*.
+
+x-rustfs-env: &rustfs-env
+  RUSTFS_ADDRESS: "0.0.0.0:9000"
+  RUSTFS_CONSOLE_ENABLE: "false"
+  RUSTFS_OBS_LOGGER_LEVEL: "info"
+  # Root credentials come from files (RUSTFS_ACCESS_KEY_FILE / RUSTFS_SECRET_KEY_FILE, handled by
+  # the image entrypoint), so they never appear in `docker inspect` output.
+  RUSTFS_ACCESS_KEY_FILE: /run/secrets/root-access-key
+  RUSTFS_SECRET_KEY_FILE: /run/secrets/root-secret-key
+  # Server certificate directory. rustfs_cert.pem, rustfs_key.pem and ca.crt are read from it;
+  # ca.crt is also the trust anchor for node-to-node calls. Empty value means plain HTTP.
+  RUSTFS_TLS_PATH: "${ENC_TLS_PATH:-}"
+  # Server-side encryption through OpenBao Transit. All of these are no-ops when
+  # RUSTFS_KMS_ENABLE is false (ENC_SSE is off or sse-c).
+  RUSTFS_KMS_ENABLE: "${ENC_KMS_ENABLE:-false}"
+  RUSTFS_KMS_BACKEND: "vault-transit"
+  RUSTFS_KMS_VAULT_ADDRESS: "${ENC_KMS_ADDRESS:-https://openbao:8200}"
+  RUSTFS_KMS_VAULT_CA_CERT: "/tls/ca.crt"
+  RUSTFS_KMS_DEFAULT_KEY_ID: "${ENC_KMS_KEY:-rustfs-sse}"
+
+  # Test stack only: each node serves four directories on one volume and 1.0.7 refuses local
+  # erasure endpoints that share a physical device. Give every drive its own disk and remove
+  # this line on a real deployment.
+  RUSTFS_UNSAFE_BYPASS_DISK_CHECK: "true"
+  RUSTFS_VOLUMES: "${ENC_SCHEME:-https}://node{0...3}:9000/data/rustfs{0...3}"
+  RUSTFS_KMS_VAULT_APPROLE_ROLE_ID: "${ENC_KMS_WRITER_ROLE_ID:-}"
+  RUSTFS_KMS_VAULT_APPROLE_SECRET_ID_FILE: /run/kms/secret-id
+
+x-rustfs-base: &rustfs-base
+  image: "${RUSTFS_IMAGE:?run ./stack.sh init}"
+  restart: unless-stopped
+  group_add:
+    - "${CERT_GID:-0}"
+  networks: [default]
+  healthcheck:
+    # /health is liveness only; /health/ready also checks storage and IAM.
+    test: ["CMD", "curl", "-fsS", "--cacert", "/tls/ca.crt", "${ENC_SCHEME:-https}://localhost:9000/health/ready"]
+    interval: 10s
+    timeout: 5s
+    retries: 12
+    start_period: 30s
+
+services:
+  haproxy:
+    image: "${HAPROXY_IMAGE:?run ./stack.sh init}"
+    container_name: "${COMPOSE_PROJECT_NAME}-haproxy"
+    group_add:
+      - "${CERT_GID:-0}"
+    ports:
+      - "${ENC_BIND_ADDR:-127.0.0.1}:${ENC_EDGE_PORT:?}:${ENC_EDGE_CPORT:?}"
+      - "${ENC_BIND_ADDR:-127.0.0.1}:${ENC_STATS_PORT:?}:8404"
+    environment:
+      ENC_SCHEME: "${ENC_SCHEME:-https}"
+      ENC_TLS_MODE: "${ENC_TLS_MODE:-hybrid}"
+      ENC_MIN_TLS: "${ENC_MIN_TLS:-TLSv1.2}"
+      HAPROXY_STATS_PASSWORD: "${HAPROXY_STATS_PASSWORD:?run ./stack.sh init}"
+    volumes:
+      - ./haproxy/haproxy-distributed.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./certs/haproxy:/certs:ro
+    depends_on:
+      node0:
+        condition: service_healthy
+      node1:
+        condition: service_healthy
+      node2:
+        condition: service_healthy
+      node3:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "${ENC_LB_CPUS:-1}"
+          memory: 512M
+
+  node0:
+    <<: *rustfs-base
+    container_name: "${COMPOSE_PROJECT_NAME}-node0"
+    hostname: node0
+    environment: *rustfs-env
+    volumes:
+      - dist-node0-data:/data
+      - ./certs/node0:/tls:ro
+      - ./secrets/root:/run/secrets:ro
+      - ./secrets/kms-writer:/run/kms:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "${ENC_NODE_CPUS:-2}"
+          memory: "${ENC_NODE_MEM:-2G}"
+
+  node1:
+    <<: *rustfs-base
+    container_name: "${COMPOSE_PROJECT_NAME}-node1"
+    hostname: node1
+    environment: *rustfs-env
+    volumes:
+      - dist-node1-data:/data
+      - ./certs/node1:/tls:ro
+      - ./secrets/root:/run/secrets:ro
+      - ./secrets/kms-writer:/run/kms:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "${ENC_NODE_CPUS:-2}"
+          memory: "${ENC_NODE_MEM:-2G}"
+
+  node2:
+    <<: *rustfs-base
+    container_name: "${COMPOSE_PROJECT_NAME}-node2"
+    hostname: node2
+    environment: *rustfs-env
+    volumes:
+      - dist-node2-data:/data
+      - ./certs/node2:/tls:ro
+      - ./secrets/root:/run/secrets:ro
+      - ./secrets/kms-writer:/run/kms:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "${ENC_NODE_CPUS:-2}"
+          memory: "${ENC_NODE_MEM:-2G}"
+
+  node3:
+    <<: *rustfs-base
+    container_name: "${COMPOSE_PROJECT_NAME}-node3"
+    hostname: node3
+    environment: *rustfs-env
+    volumes:
+      - dist-node3-data:/data
+      - ./certs/node3:/tls:ro
+      - ./secrets/root:/run/secrets:ro
+      - ./secrets/kms-writer:/run/kms:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "${ENC_NODE_CPUS:-2}"
+          memory: "${ENC_NODE_MEM:-2G}"
+
+volumes:
+  dist-node0-data:
+  dist-node1-data:
+  dist-node2-data:
+  dist-node3-data:
+
+networks:
+  default:
+    name: "${COMPOSE_PROJECT_NAME}_default"

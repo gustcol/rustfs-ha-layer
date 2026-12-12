@@ -1,0 +1,559 @@
+{{- /*
+Generated from deploy/observability/rules/rustfs-ha-alerts.yml by
+deploy/observability/scripts/gen_helm_rule.py. Do not edit by hand: change the
+rules file and regenerate. Renders nothing unless prometheusRule.enabled is true.
+Requires the Prometheus Operator CRDs (monitoring.coreos.com/v1).
+*/ -}}
+{{- $pr := default dict .Values.prometheusRule }}
+{{- $hp := default dict $pr.haproxy }}
+{{- $runbook := default "deploy/observability/README.md" $pr.runbookUrl }}
+{{- if $pr.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "rustfs.fullname" . }}-ha
+  namespace: {{ default .Release.Namespace $pr.namespace }}
+  labels:
+    {{- include "rustfs.labels" . | nindent 4 }}
+    {{- with .Values.commonLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- with $pr.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: rustfs-ha-recording
+      interval: 30s
+      rules:
+        - record: rustfs_ha:haproxy_frontend_responses:rate5m
+          expr: |
+            sum by (proxy, code) (
+              rate(haproxy_frontend_http_responses_total{proxy=~"{{ default "rustfs_frontend.*" $hp.frontendRegex }}"}[5m])
+            )
+        - record: rustfs_ha:haproxy_frontend_requests:rate5m
+          expr: sum by (proxy) (rustfs_ha:haproxy_frontend_responses:rate5m)
+        - record: rustfs_ha:haproxy_frontend_5xx_ratio:rate5m
+          expr: |
+            sum by (proxy) (rustfs_ha:haproxy_frontend_responses:rate5m{code="5xx"})
+            / (rustfs_ha:haproxy_frontend_requests:rate5m > 0)
+        - record: rustfs_ha:haproxy_frontend_4xx_ratio:rate5m
+          expr: |
+            sum by (proxy) (rustfs_ha:haproxy_frontend_responses:rate5m{code="4xx"})
+            / (rustfs_ha:haproxy_frontend_requests:rate5m > 0)
+        - record: rustfs_ha:haproxy_backend_servers_up
+          expr: |
+            sum by (proxy) (haproxy_server_status{proxy=~"{{ default "rustfs_(distributed|writer|readonly)" $hp.backendRegex }}", state="UP"})
+        - record: rustfs_ha:rustfs_http_requests:rate5m
+          expr: sum by (rustfs_cluster_id) (rate(rustfs_http_server_requests_total[5m]))
+        - record: rustfs_ha:rustfs_http_5xx_ratio:rate5m
+          expr: |
+            sum by (rustfs_cluster_id) (rate(rustfs_http_server_failures_total{status_class="5xx"}[5m]))
+            / (rustfs_ha:rustfs_http_requests:rate5m > 0)
+        - record: rustfs_ha:rustfs_http_slow_ratio:rate5m
+          expr: |
+            1 - (
+              sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_bucket{le="5"}[5m]))
+              / (sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_count[5m])) > 0)
+            )
+        - record: rustfs_ha:rustfs_http_slow_ratio:rate30m
+          expr: |
+            1 - (
+              sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_bucket{le="5"}[30m]))
+              / (sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_count[30m])) > 0)
+            )
+        - record: rustfs_ha:rustfs_http_slow_ratio:rate1h
+          expr: |
+            1 - (
+              sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_bucket{le="5"}[1h]))
+              / (sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_count[1h])) > 0)
+            )
+        - record: rustfs_ha:rustfs_http_slow_ratio:rate6h
+          expr: |
+            1 - (
+              sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_bucket{le="5"}[6h]))
+              / (sum by (rustfs_cluster_id) (rate(rustfs_http_server_request_duration_seconds_count[6h])) > 0)
+            )
+        - record: rustfs_ha:capacity_used_ratio
+          expr: |
+            max by (rustfs_cluster_id) (
+              rustfs_cluster_capacity_used_bytes{collection_scope="cluster"}
+              / (rustfs_cluster_capacity_usable_total_bytes{collection_scope="cluster"} > 0)
+            )
+        - record: rustfs_ha:node_metrics_age_seconds
+          expr: |
+            time() - max_over_time(timestamp(rustfs_system_process_uptime_seconds)[1h:1m])
+    - name: rustfs-ha-haproxy
+      rules:
+        - alert: HAProxyBackendNoHealthyServer
+          expr: |
+            haproxy_backend_status{proxy=~"{{ default "rustfs_(distributed|readonly)" $hp.readBackendRegex }}", state="DOWN"} == 1
+          for: 1m
+          labels:
+            severity: critical
+            component: haproxy
+            topology: both
+          annotations:
+            summary: "HAProxy backend {{ "{{" }} $labels.proxy {{ "}}" }} has no healthy server"
+            description: >-
+              Every server in backend {{ "{{" }} $labels.proxy {{ "}}" }} is failing its health
+              check, so HAProxy answers requests for it with 503. Check the
+              servers on the HAProxy stats page or in haproxy_server_check_status
+              to see whether checks fail at connect time (process or network down)
+              or with a non-200 answer (RustFS up but not ready). Then check
+              RustFS logs and rustfs_runtime_readiness_ready on each node.
+            runbook: "{{ $runbook }}#haproxybackendnohealthyserver"
+        - alert: HAProxyServerDown
+          expr: |
+            haproxy_server_status{proxy=~"{{ default "rustfs_(distributed|writer|readonly)" $hp.backendRegex }}", state="UP"} == 0
+            and on (proxy) haproxy_backend_status{state="UP"} == 1
+          for: 2m
+          labels:
+            severity: warning
+            component: haproxy
+            topology: both
+          annotations:
+            summary: "Server {{ "{{" }} $labels.server {{ "}}" }} is not UP in backend {{ "{{" }} $labels.proxy {{ "}}" }}"
+            description: >-
+              {{ "{{" }} $labels.server {{ "}}" }} is DOWN, in MAINT or DRAIN, but the backend
+              still has other healthy servers, so traffic flows with less
+              redundancy. If you did not put it in maintenance, look at the
+              HAProxy log: "DNS NX status" means the name stopped resolving (a
+              stopped container or removed pod), a check reason such as Layer4
+              timeout or Layer7 wrong status points at the process or at
+              readiness. Then check the RustFS process, its disks and its peers.
+              Silence this alert during planned maintenance.
+            runbook: "{{ $runbook }}#haproxyserverdown"
+        - alert: RustFSWriterDown
+          expr: |
+            haproxy_backend_status{proxy="{{ default "rustfs_writer" $hp.writerBackend }}", state="DOWN"} == 1
+          for: 1m
+          labels:
+            severity: critical
+            component: haproxy
+            topology: B
+          annotations:
+            summary: "RustFS writer backend {{ "{{" }} $labels.proxy {{ "}}" }} is down"
+            description: >-
+              Writes cannot be served: the only writer failed its health checks.
+              Reads that go to the read-only backend keep working unless that
+              backend is down too. Check the writer process, its readiness
+              (rustfs_runtime_readiness_ready) and its data volume. Do not start
+              a second writer on the same data; fail over only with a procedure
+              that guarantees the old writer is stopped.
+            runbook: "{{ $runbook }}#rustfswriterdown"
+        - alert: RustFSReplicaNotReady
+          expr: |
+            haproxy_server_check_status{proxy="{{ default "rustfs_readonly" $hp.readonlyBackend }}", state="L7STS"} == 1
+          for: 2m
+          labels:
+            severity: warning
+            component: haproxy
+            topology: B
+          annotations:
+            summary: "Replica {{ "{{" }} $labels.server {{ "}}" }} answers but is not ready"
+            description: >-
+              The RustFS process on {{ "{{" }} $labels.server {{ "}}" }} is up and answers the
+              readiness check, but not with 200, so HAProxy keeps it out of
+              rotation. This usually means storage or IAM is not ready yet, or a
+              lock or peer quorum is missing. Check /health/ready on the replica,
+              its logs, and whether its data volume is mounted and readable.
+            runbook: "{{ $runbook }}#rustfsreplicanotready"
+        - alert: HAProxy5xxRatioHigh
+          expr: rustfs_ha:haproxy_frontend_5xx_ratio:rate5m > 0.02
+          for: 10m
+          labels:
+            severity: warning
+            component: haproxy
+            topology: both
+          annotations:
+            summary: "{{ "{{" }} $value | humanizePercentage {{ "}}" }} of responses from {{ "{{" }} $labels.proxy {{ "}}" }} are 5xx"
+            description: >-
+              More than 2% of the responses HAProxy returned on frontend
+              {{ "{{" }} $labels.proxy {{ "}}" }} were 5xx over the last 5 minutes. These include
+              503s that HAProxy generates itself when no server is available and
+              502/504s from a failing or slow backend. Compare with the RustFS
+              5xx ratio: if only HAProxy shows errors, look at backend health,
+              queueing and connection errors; if both show them, look at RustFS.
+            runbook: "{{ $runbook }}#haproxy5xxratiohigh"
+        - alert: HAProxy5xxRatioCritical
+          expr: rustfs_ha:haproxy_frontend_5xx_ratio:rate5m > 0.20
+          for: 5m
+          labels:
+            severity: critical
+            component: haproxy
+            topology: both
+          annotations:
+            summary: "{{ "{{" }} $value | humanizePercentage {{ "}}" }} of responses from {{ "{{" }} $labels.proxy {{ "}}" }} are 5xx"
+            description: >-
+              One in five responses on frontend {{ "{{" }} $labels.proxy {{ "}}" }} is a 5xx.
+              This is an outage for a large share of clients. Check for a backend
+              with no healthy server first, then RustFS health.
+            runbook: "{{ $runbook }}#haproxy5xxratiohigh"
+        - alert: HAProxy4xxRatioHigh
+          expr: |
+            rustfs_ha:haproxy_frontend_4xx_ratio:rate5m > 0.25
+            and rustfs_ha:haproxy_frontend_requests:rate5m > 0.2
+          for: 15m
+          labels:
+            severity: warning
+            component: haproxy
+            topology: both
+          annotations:
+            summary: "{{ "{{" }} $value | humanizePercentage {{ "}}" }} of responses from {{ "{{" }} $labels.proxy {{ "}}" }} are 4xx"
+            description: >-
+              A sustained share of client errors on frontend {{ "{{" }} $labels.proxy {{ "}}" }}.
+              Typical causes are a rotated or wrong access key (403), clients
+              probing keys that do not exist (404), a clock skew that breaks
+              request signatures, or a scanner. HAProxy and RustFS 1.0.7 only
+              expose the 4xx class, so confirm the exact codes in the HAProxy
+              access log or the RustFS audit log.
+            runbook: "{{ $runbook }}#haproxy4xxratiohigh"
+        - alert: HAProxyBackendResponseSlow
+          expr: |
+            haproxy_backend_response_time_average_seconds{proxy=~"{{ default "rustfs_(distributed|writer|readonly)" $hp.backendRegex }}"} > 1
+          for: 10m
+          labels:
+            severity: warning
+            component: haproxy
+            topology: both
+          annotations:
+            summary: "Average response time of {{ "{{" }} $labels.proxy {{ "}}" }} is {{ "{{" }} $value | humanizeDuration {{ "}}" }}"
+            description: >-
+              The average time RustFS takes to start answering (last 1024
+              requests) stayed above 1 second. Check disk latency and load on
+              the RustFS nodes, the RustFS latency panels, and whether the
+              backend is queueing. See HAProxy's own queue and connect times to
+              rule out the proxy itself.
+            runbook: "{{ $runbook }}#haproxybackendresponseslow"
+        - alert: HAProxyBackendQueueing
+          expr: |
+            haproxy_backend_current_queue{proxy=~"{{ default "rustfs_(distributed|writer|readonly)" $hp.backendRegex }}"} > 0
+          for: 3m
+          labels:
+            severity: warning
+            component: haproxy
+            topology: both
+          annotations:
+            summary: "Requests are queueing in backend {{ "{{" }} $labels.proxy {{ "}}" }}"
+            description: >-
+              Requests wait in the HAProxy queue because every server is at its
+              connection limit or no server is available. Check servers at
+              maxconn, slow RustFS responses, and whether a node was lost. Queued
+              requests that exceed timeout queue become 503s.
+            runbook: "{{ $runbook }}#haproxybackendqueueing"
+        - alert: HAProxyBackendConnectionErrors
+          expr: |
+            sum by (proxy) (rate(haproxy_backend_connection_errors_total{proxy=~"{{ default "rustfs_(distributed|writer|readonly)" $hp.backendRegex }}"}[5m])) > 0.1
+          for: 5m
+          labels:
+            severity: warning
+            component: haproxy
+            topology: both
+          annotations:
+            summary: "HAProxy cannot connect to servers in {{ "{{" }} $labels.proxy {{ "}}" }} ({{ "{{" }} $value | printf \"%.2f\" {{ "}}" }}/s)"
+            description: >-
+              HAProxy fails to open connections to backend servers. Check that
+              RustFS listens on the expected port, whether the server is
+              overloaded (accept queue full, file descriptor limit), and DNS or
+              network problems between HAProxy and the nodes.
+            runbook: "{{ $runbook }}#haproxybackendconnectionerrors"
+        - alert: HAProxyServerFlapping
+          expr: |
+            increase(haproxy_server_check_up_down_total{proxy=~"{{ default "rustfs_(distributed|writer|readonly)" $hp.backendRegex }}"}[15m]) >= 3
+          for: 0m
+          labels:
+            severity: warning
+            component: haproxy
+            topology: both
+          annotations:
+            summary: "Server {{ "{{" }} $labels.server {{ "}}" }} in {{ "{{" }} $labels.proxy {{ "}}" }} went DOWN {{ "{{" }} $value | printf \"%.0f\" {{ "}}" }} times in 15 minutes"
+            description: >-
+              Health checks keep flipping between UP and DOWN. Under saturation
+              the readiness endpoint can miss the check timeout even though the
+              node is alive. Check CPU and disk saturation on the node, the
+              check timeout and fall/rise settings, and RustFS readiness history.
+              Do not just raise the check timeout without finding the load.
+            runbook: "{{ $runbook }}#haproxyserverflapping"
+        - alert: HAProxyRestarted
+          expr: time() - haproxy_process_start_time_seconds < 300
+          for: 0m
+          labels:
+            severity: info
+            component: haproxy
+            topology: both
+          annotations:
+            summary: "HAProxy restarted less than 5 minutes ago"
+            description: >-
+              The HAProxy process started within the last 5 minutes. After a
+              planned reload this is normal. After an unplanned restart, check
+              the container or service logs for the reason (out of memory,
+              configuration error, crash).
+            runbook: "{{ $runbook }}#haproxyrestarted"
+    - name: rustfs-ha-rustfs
+      rules:
+        - alert: RustFSNodeNotReady
+          expr: rustfs_runtime_readiness_ready == 0
+          for: 2m
+          labels:
+            severity: warning
+            component: rustfs
+            topology: both
+          annotations:
+            summary: "RustFS node {{ "{{" }} $labels.rustfs_node {{ "}}" }} reports not ready"
+            description: >-
+              The node's own readiness gauge is 0. It is 0 when storage, IAM,
+              lock quorum or peer health is not ready. Check the node logs, its
+              drives, and connectivity to the other nodes. HAProxy takes the node
+              out of rotation through /health/ready.
+            runbook: "{{ $runbook }}#rustfsnodenotready"
+        - alert: RustFS5xxRatioHigh
+          expr: rustfs_ha:rustfs_http_5xx_ratio:rate5m > 0.02
+          for: 10m
+          labels:
+            severity: warning
+            component: rustfs
+            topology: both
+          annotations:
+            summary: "{{ "{{" }} $value | humanizePercentage {{ "}}" }} of RustFS requests in {{ "{{" }} $labels.rustfs_cluster_id {{ "}}" }} fail with 5xx"
+            description: >-
+              RustFS itself returns 5xx for more than 2% of requests (health
+              checks included in the denominator). Check drive and quorum
+              alerts, KMS availability for encrypted objects, node logs for
+              internal errors, and whether one node is the source.
+            runbook: "{{ $runbook }}#rustfs5xxratiohigh"
+        - alert: RustFSLatencyBudgetBurnFast
+          expr: |
+            rustfs_ha:rustfs_http_slow_ratio:rate1h > (14.4 * 0.01)
+            and rustfs_ha:rustfs_http_slow_ratio:rate5m > (14.4 * 0.01)
+          for: 2m
+          labels:
+            severity: critical
+            component: rustfs
+            topology: both
+          annotations:
+            summary: "RustFS latency budget burning fast in {{ "{{" }} $labels.rustfs_cluster_id {{ "}}" }}"
+            description: >-
+              More than 14.4% of requests take longer than 5 seconds, over both 5
+              minutes and 1 hour. With a 99% target this spends the monthly
+              budget in about two days. Large object transfers count here, so
+              confirm it is not a batch job, then check disk latency, node load
+              and network.
+            runbook: "{{ $runbook }}#rustfslatencybudgetburn"
+        - alert: RustFSLatencyBudgetBurnSlow
+          expr: |
+            rustfs_ha:rustfs_http_slow_ratio:rate6h > (6 * 0.01)
+            and rustfs_ha:rustfs_http_slow_ratio:rate30m > (6 * 0.01)
+          for: 15m
+          labels:
+            severity: warning
+            component: rustfs
+            topology: both
+          annotations:
+            summary: "RustFS latency budget burning in {{ "{{" }} $labels.rustfs_cluster_id {{ "}}" }}"
+            description: >-
+              More than 6% of requests take longer than 5 seconds over both 30
+              minutes and 6 hours. This is a slow leak of the latency budget. Look
+              for a gradual cause: growing load, a degrading disk, or a
+              backlog of heal or scanner work.
+            runbook: "{{ $runbook }}#rustfslatencybudgetburn"
+        - alert: RustFSCapacityHigh
+          expr: rustfs_ha:capacity_used_ratio > 0.80
+          for: 15m
+          labels:
+            severity: warning
+            component: rustfs
+            topology: both
+          annotations:
+            summary: "RustFS cluster {{ "{{" }} $labels.rustfs_cluster_id {{ "}}" }} is {{ "{{" }} $value | humanizePercentage {{ "}}" }} full"
+            description: >-
+              Usable capacity is above 80% used. Plan to add capacity or expire
+              data now: erasure-coded stores slow down and heal poorly when
+              nearly full. Check which buckets grew and whether lifecycle rules
+              run.
+            runbook: "{{ $runbook }}#rustfscapacityhigh"
+        - alert: RustFSCapacityCritical
+          expr: rustfs_ha:capacity_used_ratio > 0.90
+          for: 5m
+          labels:
+            severity: critical
+            component: rustfs
+            topology: both
+          annotations:
+            summary: "RustFS cluster {{ "{{" }} $labels.rustfs_cluster_id {{ "}}" }} is {{ "{{" }} $value | humanizePercentage {{ "}}" }} full"
+            description: >-
+              Usable capacity is above 90% used. Writes will start failing soon.
+              Free space or add capacity immediately.
+            runbook: "{{ $runbook }}#rustfscapacityhigh"
+        - alert: RustFSCapacityFillingFast
+          expr: |
+            predict_linear(rustfs_ha:capacity_used_ratio[6h], 24 * 3600) > 1
+            and rustfs_ha:capacity_used_ratio > 0.5
+          for: 30m
+          labels:
+            severity: warning
+            component: rustfs
+            topology: both
+          annotations:
+            summary: "RustFS cluster {{ "{{" }} $labels.rustfs_cluster_id {{ "}}" }} is projected to fill within 24 hours"
+            description: >-
+              At the growth rate of the last 6 hours the cluster reaches 100%
+              used within a day. Find the writer that grew (bucket usage, a
+              runaway job, replication catch-up) or add capacity.
+            runbook: "{{ $runbook }}#rustfscapacityfillingfast"
+        - alert: RustFSDrivesOffline
+          expr: |
+            max by (rustfs_cluster_id) (rustfs_cluster_health_drives_offline_count{collection_scope="cluster"}) > 0
+          for: 5m
+          labels:
+            severity: warning
+            component: rustfs
+            topology: both
+          annotations:
+            summary: "{{ "{{" }} $value {{ "}}" }} drive(s) offline in RustFS cluster {{ "{{" }} $labels.rustfs_cluster_id {{ "}}" }}"
+            description: >-
+              Some drives are not seen online by the node reporting the cluster
+              view. The count includes drives on unreachable nodes. Check
+              rustfs_cluster_drive_runtime_state to find which drives, then the
+              disk, mount and node. Redundancy is reduced until they return.
+            runbook: "{{ $runbook }}#rustfsdrivesoffline"
+        - alert: RustFSErasureSetWriteQuorumLost
+          expr: rustfs_cluster_erasure_set_health{collection_scope="cluster"} == 0
+          for: 1m
+          labels:
+            severity: critical
+            component: rustfs
+            topology: A
+          annotations:
+            summary: "Erasure set {{ "{{" }} $labels.pool_id {{ "}}" }}/{{ "{{" }} $labels.set_id {{ "}}" }} lost write quorum (seen by {{ "{{" }} $labels.rustfs_node {{ "}}" }})"
+            description: >-
+              Fewer drives are online than the write quorum needs, so writes to
+              this set fail. Reads may still work while read quorum holds
+              (rustfs_cluster_erasure_set_read_health). Bring the missing drives
+              or nodes back first, and do not restart healthy nodes meanwhile.
+            runbook: "{{ $runbook }}#rustfserasuresetwritequorumlost"
+        - alert: RustFSHealBacklog
+          expr: |
+            min_over_time(rustfs_heal_mrf_queue_depth[30m]) > 0
+          for: 0m
+          labels:
+            severity: warning
+            component: rustfs
+            topology: both
+          annotations:
+            summary: "RustFS node {{ "{{" }} $labels.rustfs_node {{ "}}" }} has a heal queue that has not drained in 30 minutes"
+            description: >-
+              The MRF heal queue stayed above zero for 30 minutes. Healing is not
+              keeping up or is blocked, often because a drive or peer is
+              offline. Check rustfs_heal_mrf_queue_depth and queue_bytes,
+              offline drives, and heal logs.
+            runbook: "{{ $runbook }}#rustfshealbacklog"
+        - alert: RustFSKmsProbeFailing
+          expr: rustfs_kms_probe_consecutive_failures >= 3
+          for: 2m
+          labels:
+            severity: critical
+            component: kms
+            topology: both
+          annotations:
+            summary: "KMS probe failing on {{ "{{" }} $labels.rustfs_node {{ "}}" }} ({{ "{{" }} $value {{ "}}" }} rounds in a row)"
+            description: >-
+              The synthetic KMS round trip (generate a data key, decrypt it) is
+              failing, so reads and writes of encrypted objects will fail on this
+              node. Check the KMS backend (Vault or AWS) reachability, its token
+              or credentials, and its seal state. See also the backend alerts in
+              prometheus-rules/rustfs-kms-alerts.yml.
+            runbook: "{{ $runbook }}#rustfskmsprobefailing"
+        - alert: RustFSProcessRestarted
+          expr: time() - rustfs_system_process_start_time_seconds < 900
+          for: 0m
+          labels:
+            severity: warning
+            component: rustfs
+            topology: both
+          annotations:
+            summary: "RustFS on {{ "{{" }} $labels.rustfs_node {{ "}}" }} started {{ "{{" }} $value | humanizeDuration {{ "}}" }} ago"
+            description: >-
+              The process started within the last 15 minutes. It also fires on
+              planned rollouts. If nobody restarted it, check the container or
+              pod for out-of-memory kills, panics in the logs, and drive errors.
+            runbook: "{{ $runbook }}#rustfsprocessrestarted"
+        - alert: RustFSRestartLoop
+          expr: changes(rustfs_system_process_start_time_seconds[30m]) >= 3
+          for: 0m
+          labels:
+            severity: critical
+            component: rustfs
+            topology: both
+          annotations:
+            summary: "RustFS on {{ "{{" }} $labels.rustfs_node {{ "}}" }} restarted {{ "{{" }} $value | printf \"%.0f\" {{ "}}" }} times in 30 minutes"
+            description: >-
+              The same node keeps restarting. Check the last log lines before
+              each exit, memory limits, drive mounts and the configuration. Stop
+              the restart loop if it risks repeated heal or scan load.
+            runbook: "{{ $runbook }}#rustfsrestartloop"
+        - alert: RustFSNodeMetricsStale
+          expr: rustfs_ha:node_metrics_age_seconds > 180
+          for: 1m
+          labels:
+            severity: critical
+            component: rustfs
+            topology: both
+          annotations:
+            summary: "No RustFS metrics from {{ "{{" }} $labels.rustfs_node {{ "}}" }} for {{ "{{" }} $value | humanizeDuration {{ "}}" }}"
+            description: >-
+              The node stopped pushing metrics while the collector may still be
+              up. Likely the RustFS process is down or cannot reach the
+              OpenTelemetry Collector. Check the process first, then the OTLP
+              endpoint. Needs send_timestamps: true on the collector exporter.
+              Resolves one hour after the node's last sample.
+            runbook: "{{ $runbook }}#rustfsnodemetricsstale"
+    - name: rustfs-ha-scrape
+      rules:
+        - alert: ScrapeTargetDown
+          expr: up{job=~"{{ default "haproxy.*|rustfs.*" $pr.scrapeJobRegex }}"} == 0
+          for: 2m
+          labels:
+            severity: critical
+            component: monitoring
+            topology: both
+          annotations:
+            summary: "Scrape target {{ "{{" }} $labels.job {{ "}}" }}/{{ "{{" }} $labels.instance {{ "}}" }} is down"
+            description: >-
+              Prometheus cannot scrape this target. For the rustfs job the target
+              is the OpenTelemetry Collector, not RustFS itself, so this means
+              the collector is down. For haproxy it means the exporter frontend
+              is unreachable. All alerts that depend on the missing metrics are
+              blind until this is fixed.
+            runbook: "{{ $runbook }}#scrapetargetdown"
+    - name: rustfs-ha-certificates
+      rules:
+        - alert: CertificateExpiresSoon
+          expr: |
+            (probe_ssl_earliest_cert_expiry{job=~"{{ default "blackbox.*" $pr.blackboxJobRegex }}"} - time()) < 14 * 86400
+          for: 1h
+          labels:
+            severity: warning
+            component: tls
+            topology: both
+          annotations:
+            summary: "Certificate for {{ "{{" }} $labels.instance {{ "}}" }} expires in {{ "{{" }} $value | humanizeDuration {{ "}}" }}"
+            description: >-
+              The certificate served at this endpoint expires in under 14 days.
+              Renew it on HAProxy (and on RustFS if it terminates TLS itself)
+              and reload.
+            runbook: "{{ $runbook }}#certificateexpiressoon"
+        - alert: CertificateExpiresVerySoon
+          expr: |
+            (probe_ssl_earliest_cert_expiry{job=~"{{ default "blackbox.*" $pr.blackboxJobRegex }}"} - time()) < 3 * 86400
+          for: 10m
+          labels:
+            severity: critical
+            component: tls
+            topology: both
+          annotations:
+            summary: "Certificate for {{ "{{" }} $labels.instance {{ "}}" }} expires in {{ "{{" }} $value | humanizeDuration {{ "}}" }}"
+            description: >-
+              The certificate expires in under 3 days. Renew and reload now.
+            runbook: "{{ $runbook }}#certificateexpiressoon"
+{{- end }}

@@ -1,0 +1,113 @@
+# Approach A: HAProxy + Distributed Cluster (erasure coded)
+# Each node owns different data shards; any node can serve any request.
+# HAProxy distributes load across all 4 nodes.
+#
+# Required environment (see .env.example in this directory, or let benchmark.sh generate it):
+#   RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY, HAPROXY_STATS_PASSWORD
+# Optional:
+#   RUSTFS_BIND_ADDR  host address the published ports bind to (default 127.0.0.1)
+#   RUSTFS_IMAGE      RustFS image (default is the 1.0.7 release image pinned by digest; a local build works too, see Dockerfile.local)
+#   RUSTFS_PROJECT_NAME  compose project name, prefix of every container, volume and network
+#   RUSTFS_PROXY_PORT / RUSTFS_WRITER_PORT / HAPROXY_STATS_PORT  host ports (defaults 8090 / 8091 / 8405)
+
+# Project name: defaults to a fixed name so that teardown (down -v) never depends on the directory name.
+# Set RUSTFS_PROJECT_NAME to run a second copy next to another deployment. Container, volume and
+# network names all derive from it (no container_name is set), and -p / COMPOSE_PROJECT_NAME still win.
+name: ${RUSTFS_PROJECT_NAME:-rustfs-ha-test-distributed}
+
+x-rustfs-distributed: &rustfs-distributed
+  image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+  environment: &rustfs-env
+    RUSTFS_VOLUMES: "http://node{0...3}:9000/data/rustfs{0...3}"
+    RUSTFS_ADDRESS: "0.0.0.0:9000"
+    RUSTFS_CONSOLE_ENABLE: "false"
+    RUSTFS_ACCESS_KEY: "${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY}"
+    RUSTFS_SECRET_KEY: "${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY}"
+    RUSTFS_OBS_LOGGER_LEVEL: "error"
+    # Test stack only. Each node serves four directories that live on one volume, and 1.0.7
+    # refuses local erasure endpoints that share a physical device ("must use distinct physical
+    # disks"). On a real deployment give every drive its own disk and remove this line.
+    RUSTFS_UNSAFE_BYPASS_DISK_CHECK: "true"
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  deploy:
+    resources:
+      limits:
+        cpus: "2"
+        memory: 2G
+      reservations:
+        cpus: "0.5"
+        memory: 2G
+  networks:
+    - test-distributed
+  healthcheck:
+    # /health is liveness only; /health/ready also checks storage and IAM.
+    test: ["CMD", "curl", "-f", "http://localhost:9000/health/ready"]
+    interval: 15s
+    timeout: 5s
+    retries: 20
+    start_period: 120s
+
+services:
+  haproxy:
+    image: haproxy:3.2.28-alpine@sha256:eafff59d618230cbbfac285637a1d4e8320b44f36d5fafde41926e86b2bb126e
+    ports:
+      - "${RUSTFS_BIND_ADDR:-127.0.0.1}:${RUSTFS_PROXY_PORT:-8090}:8080"
+      - "${RUSTFS_BIND_ADDR:-127.0.0.1}:${HAPROXY_STATS_PORT:-8405}:8404"
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HAPROXY_STATS_PASSWORD: "${HAPROXY_STATS_PASSWORD:?set HAPROXY_STATS_PASSWORD}"
+    volumes:
+      - ../haproxy/distributed.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      node0:
+        condition: service_healthy
+      node1:
+        condition: service_healthy
+      node2:
+        condition: service_healthy
+      node3:
+        condition: service_healthy
+    networks:
+      - test-distributed
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 2G
+
+  node0:
+    <<: *rustfs-distributed
+    hostname: node0
+    volumes:
+      - dist-node0-data:/data
+
+  node1:
+    <<: *rustfs-distributed
+    hostname: node1
+    volumes:
+      - dist-node1-data:/data
+
+  node2:
+    <<: *rustfs-distributed
+    hostname: node2
+    volumes:
+      - dist-node2-data:/data
+
+  node3:
+    <<: *rustfs-distributed
+    hostname: node3
+    volumes:
+      - dist-node3-data:/data
+
+volumes:
+  dist-node0-data:
+  dist-node1-data:
+  dist-node2-data:
+  dist-node3-data:
+
+networks:
+  test-distributed:
+    driver: bridge

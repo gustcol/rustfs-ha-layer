@@ -1,0 +1,7 @@
+# Generated material: private keys, tokens, credentials. Never commit.
+certs/
+secrets/
+.env
+.env.*
+!.env.example
+.stack-state

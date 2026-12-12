@@ -1,0 +1,252 @@
+{{- $tls := .Values.tls | default dict -}}
+{{- $tlsEnabled := $tls.enabled | default false -}}
+{{- $logDir := .Values.config.rustfs.obs_log_directory }}
+{{- $logDirEnabled := ne $logDir "" }}
+{{- /* With an empty storageclass.dataStorageSize and no existingClaim.dataClaim,
+       the data volume is supplied through extraVolumes/extraVolumeMounts. */}}
+{{- $dataVolumeEnabled := or .Values.mode.standalone.existingClaim.dataClaim (not (empty .Values.storageclass.dataStorageSize)) }}
+
+{{- if .Values.mode.standalone.enabled }}
+{{- $readOnly := .Values.mode.standalone.readOnly }}
+{{- if and $readOnly (not .Values.mode.standalone.existingClaim.dataClaim) }}
+{{- fail "mode.standalone.readOnly=true needs mode.standalone.existingClaim.dataClaim: a read-only replica must mount the volume that the writer release owns." }}
+{{- end }}
+{{- if $readOnly }}
+{{- /* lookup returns an empty map in "helm template" and with --dry-run, so this only fires on a live cluster. */}}
+{{- $dataClaim := lookup "v1" "PersistentVolumeClaim" .Release.Namespace .Values.mode.standalone.existingClaim.dataClaim }}
+{{- if and $dataClaim (gt (int .Values.replicaCount) 1) }}
+{{- $modes := default (list) $dataClaim.spec.accessModes }}
+{{- if not (or (has "ReadWriteMany" $modes) (has "ReadOnlyMany" $modes)) }}
+{{- fail (printf "PVC %q has access modes %v. With replicaCount=%d the reader pods may land on different nodes, which needs a ReadWriteMany or ReadOnlyMany data claim. Use an RWX/ROX volume for the writer (storageclass.dataAccessMode=ReadWriteMany on the writer release), or set replicaCount=1." .Values.mode.standalone.existingClaim.dataClaim $modes (int .Values.replicaCount)) }}
+{{- end }}
+{{- end }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "rustfs.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "rustfs.labels" . | nindent 4 }}
+    {{- with .Values.commonLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  replicas: {{ if $readOnly }}{{ .Values.replicaCount }}{{ else }}{{ min 1 .Values.replicaCount }}{{ end }}
+  {{- with .Values.mode.standalone.strategy }}
+  {{- $type := default "RollingUpdate" .type }}
+  strategy:
+    type: {{ $type }}
+    {{- if and (eq $type "RollingUpdate") .rollingUpdate }}
+    rollingUpdate:
+      {{- toYaml .rollingUpdate | nindent 6 }}
+    {{- end }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "rustfs.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "rustfs.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "rustfs.serviceAccountName" . }}
+      {{- with include "chart.imagePullSecrets" . }}
+      imagePullSecrets:
+        {{- . | nindent 8 }}
+      {{- end }}
+      {{- if and .Values.nodeSelector (not .Values.affinity.nodeAffinity) }}
+      nodeSelector:
+        {{- toYaml .Values.nodeSelector | nindent 8 }}
+      {{- end }}
+      {{- if .Values.affinity }}
+      affinity:
+        {{- if .Values.affinity.nodeAffinity }}
+        nodeAffinity:
+        {{- toYaml .Values.affinity.nodeAffinity | nindent 10 }}
+        {{- if .Values.affinity.podAntiAffinity.enabled }}
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchExpressions:
+                  - key: app.kubernetes.io/name
+                    operator: In
+                    values:
+                      - {{ include "rustfs.name" . }}
+              topologyKey: {{ .Values.affinity.podAntiAffinity.topologyKey }}
+        {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- if .Values.tolerations }}
+      tolerations:
+        {{- toYaml .Values.tolerations | nindent 8 }}
+      {{- end }}
+      priorityClassName: {{ .Values.priorityClassName }}
+      {{- with .Values.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ . }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if or $dataVolumeEnabled $logDirEnabled }}
+      initContainers:
+        - name: init-step
+          image: "{{ .Values.image.initImage.repository }}:{{ .Values.image.initImage.tag }}"
+          imagePullPolicy: {{ .Values.image.initImage.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          command:
+            - sh
+            - -c
+            - |
+              {{- if and $dataVolumeEnabled (not $readOnly) }}
+              mkdir -p /data
+              {{- end }}
+              {{- if $logDirEnabled }}
+              mkdir -p /mnt/rustfs/logs
+              chmod 755 /mnt/rustfs/logs
+              {{- end }}
+          volumeMounts:
+            {{- if $dataVolumeEnabled }}
+            - name: data
+              mountPath: /data
+              {{- if $readOnly }}
+              readOnly: true
+              {{- end }}
+            {{- end }}
+            {{- if $logDirEnabled }}
+            - name: logs
+              mountPath: /mnt/rustfs
+            {{- end }}
+      {{- end }}
+      containers:
+        - name: {{ .Chart.Name }}
+          image: "{{ .Values.image.rustfs.repository }}:{{ .Values.image.rustfs.tag | default .Chart.AppVersion }}"
+          command: ["/usr/bin/rustfs"]
+          imagePullPolicy: {{ .Values.image.rustfs.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          ports:
+            - name: endpoint
+              containerPort: {{ .Values.service.endpoint.port }}
+            - name: console
+              containerPort: {{ .Values.service.console.port }}
+          {{- if or .Values.extraEnv $readOnly }}
+          env:
+            {{- if $readOnly }}
+            # Read-only replica: never scan or heal files that the writer owns.
+            - name: RUSTFS_SCANNER_ENABLED
+              value: "false"
+            - name: RUSTFS_HEAL_ENABLED
+              value: "false"
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "rustfs.fullname" . }}-config
+            - secretRef:
+                name: {{ include "rustfs.secretName" . }}
+            {{- if include "rustfs.kmsVaultToken" . }}
+            - secretRef:
+                name: {{ include "rustfs.kmsSecretName" . }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          {{- include "rustfs.probes" . | nindent 10 }}
+          volumeMounts:
+            {{- if or .Values.mtls.enabled $tlsEnabled }}
+            - name: tls-material
+              mountPath: /opt/tls
+              readOnly: true
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            {{- if $logDirEnabled }}
+            - name: logs
+              mountPath: {{ $logDir }}
+              subPath: logs
+            {{- end }}
+            {{- if $dataVolumeEnabled }}
+            - name: data
+              mountPath: /data
+              {{- if $readOnly }}
+              readOnly: true
+              {{- end }}
+            {{- end }}
+      volumes:
+      {{- with .Values.extraVolumes }}
+      {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if or .Values.mtls.enabled $tlsEnabled }}
+        - name: tls-material
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ if .Values.mtls.enabled }}{{ include "rustfs.fullname" . }}-server-tls{{ else }}{{ required "tls.existingSecret is required when tls.enabled=true" $tls.existingSecret }}{{ end }}
+                  items:
+                    - key: tls.crt
+                      path: rustfs_cert.pem
+                    - key: tls.key
+                      path: rustfs_key.pem
+                    {{- if .Values.mtls.enabled }}
+                    - key: ca.crt
+                      path: ca.crt
+                    {{- end }}
+              {{- if .Values.mtls.enabled }}
+              - secret:
+                  name: {{ include "rustfs.fullname" . }}-client-tls
+                  items:
+                    - key: tls.crt
+                      path: client_cert.pem
+                    - key: tls.key
+                      path: client_key.pem
+                    - key: ca.crt
+                      path: client_ca.crt
+              {{- end }}
+              {{- if and $tlsEnabled $tls.trustSecret }}
+              - secret:
+                  name: {{ $tls.trustSecret }}
+                  items:
+                    - key: ca.crt
+                      path: public.crt
+              {{- end }}
+      {{- end }}
+      {{- if $logDirEnabled }}
+        - name: logs
+          {{- if $readOnly }}
+          # Readers do not share a logs claim (it is usually ReadWriteOnce and would pin every
+          # reader to one node), so each pod gets its own scratch volume.
+          emptyDir: {}
+          {{- else }}
+          persistentVolumeClaim:
+            {{- if .Values.mode.standalone.existingClaim.logsClaim }}
+            claimName: {{ .Values.mode.standalone.existingClaim.logsClaim }}
+            {{- else }}
+            claimName: {{ include "rustfs.fullname" $ }}-logs
+            {{- end }}
+          {{- end }}
+      {{- end }}
+      {{- if $dataVolumeEnabled }}
+        - name: data
+          persistentVolumeClaim:
+            {{- if .Values.mode.standalone.existingClaim.dataClaim }}
+            claimName: {{ .Values.mode.standalone.existingClaim.dataClaim }}
+            {{- else }}
+            claimName: {{ include "rustfs.fullname" $ }}-data
+            {{- end }}
+            {{- if $readOnly }}
+            readOnly: true
+            {{- end }}
+      {{- end }}
+{{- end }}

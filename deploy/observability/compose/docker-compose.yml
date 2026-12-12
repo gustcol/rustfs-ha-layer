@@ -1,0 +1,89 @@
+# Demo stack: Prometheus + Grafana + HAProxy + two RustFS instances + an
+# OpenTelemetry Collector. RustFS 1.0.7 has no native Prometheus endpoint; it
+# pushes OTLP and the Collector exposes the Prometheus side.
+#
+#   cp .env.example .env   # fill in generated values
+#   docker compose -p rustfsha-observ up -d
+#
+# All published ports bind to loopback. Override with the *_PORT variables.
+name: rustfsha-observ
+
+services:
+  rustfs-a:
+    image: rustfs/rustfs:1.0.7
+    environment: &rustfs-env
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set in .env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set in .env}
+      RUSTFS_OBS_ENDPOINT: http://otel-collector:4318
+      RUSTFS_OBS_METER_INTERVAL: "5"
+      RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
+      RUSTFS_OBS_LOGGER_LEVEL: warn
+      OTEL_RESOURCE_ATTRIBUTES: rustfs.cluster.id=demo
+    volumes: ["rustfs_a:/data"]
+    mem_limit: 1g
+    cpus: 1.0
+    healthcheck: &rustfs-hc
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health/ready >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  rustfs-b:
+    image: rustfs/rustfs:1.0.7
+    environment: *rustfs-env
+    volumes: ["rustfs_b:/data"]
+    mem_limit: 1g
+    cpus: 1.0
+    healthcheck: *rustfs-hc
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.140.1
+    volumes: ["./otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
+    ports: ["127.0.0.1:${COLLECTOR_PORT:-18889}:8889"]
+    mem_limit: 256m
+    cpus: 0.5
+
+  haproxy:
+    image: haproxy:3.0.30-alpine
+    volumes: ["./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
+    ports:
+      - "127.0.0.1:${HAPROXY_A_PORT:-18080}:8080"
+      - "127.0.0.1:${HAPROXY_B_PORT:-18081}:8081"
+      - "127.0.0.1:${HAPROXY_METRICS_PORT:-18405}:8405"
+    depends_on: [rustfs-a, rustfs-b]
+    mem_limit: 128m
+    cpus: 0.5
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=2h
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../rules:/etc/prometheus/rules:ro
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-19090}:9090"]
+    mem_limit: 512m
+    cpus: 0.5
+
+  grafana:
+    image: grafana/grafana-oss:13.0.2
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set in .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../dashboards:/dashboards:ro
+    ports: ["127.0.0.1:${GRAFANA_PORT:-13000}:3000"]
+    mem_limit: 512m
+    cpus: 0.5
+
+volumes:
+  rustfs_a:
+  rustfs_b:

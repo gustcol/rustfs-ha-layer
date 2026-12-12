@@ -1,0 +1,146 @@
+# Approach C: HAProxy Cache + Read-Only Replicas
+# Same as Approach B but with HAProxy's built-in HTTP cache enabled.
+# Caches GET responses in shared RAM (256 MB), avoiding backend hits for hot objects.
+# The cache has no invalidation: overwrites and deletes on the writer stay invisible for
+# up to 5 minutes. The writer is published on port 8091 for data loading.
+#
+# Required environment (see .env.example in this directory, or let benchmark.sh generate it):
+#   RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY, HAPROXY_STATS_PASSWORD
+# Optional:
+#   RUSTFS_BIND_ADDR  host address the published ports bind to (default 127.0.0.1)
+#   RUSTFS_IMAGE      RustFS image (default is the 1.0.7 release image pinned by digest; a local build works too, see Dockerfile.local)
+#   RUSTFS_PROJECT_NAME  compose project name, prefix of every container, volume and network
+#   RUSTFS_PROXY_PORT / RUSTFS_WRITER_PORT / HAPROXY_STATS_PORT  host ports (defaults 8090 / 8091 / 8405)
+#
+# Replica safety: replicas mount the volume read-only and run with the scanner and heal
+# disabled, so nothing on a replica ever tries to repair, expire or rewrite files that the
+# writer owns. Do not remove the ":ro" mount or re-enable the scanner/heal on replicas.
+
+# Project name: defaults to a fixed name so that teardown (down -v) never depends on the directory name.
+# Set RUSTFS_PROJECT_NAME to run a second copy next to another deployment. Container, volume and
+# network names all derive from it (no container_name is set), and -p / COMPOSE_PROJECT_NAME still win.
+name: ${RUSTFS_PROJECT_NAME:-rustfs-ha-test-cached}
+
+x-rustfs-env: &rustfs-env
+  RUSTFS_VOLUMES: "/data"
+  RUSTFS_ADDRESS: "0.0.0.0:9000"
+  RUSTFS_CONSOLE_ENABLE: "false"
+  RUSTFS_ACCESS_KEY: "${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY}"
+  RUSTFS_SECRET_KEY: "${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY}"
+  RUSTFS_OBS_LOGGER_LEVEL: "error"
+
+x-rustfs-base: &rustfs-base
+  image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+  environment: *rustfs-env
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  deploy:
+    resources:
+      limits:
+        cpus: "2"
+        memory: 2G
+      reservations:
+        cpus: "0.5"
+        memory: 2G
+  networks:
+    - test-cached
+  healthcheck:
+    # /health is liveness only; /health/ready also checks storage and IAM.
+    test: ["CMD", "curl", "-f", "http://localhost:9000/health/ready"]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+    start_period: 30s
+
+x-rustfs-replica-env: &rustfs-replica-env
+  <<: *rustfs-env
+  # Current names. The old RUSTFS_ENABLE_SCANNER and RUSTFS_ENABLE_HEAL still work as deprecated aliases.
+  RUSTFS_SCANNER_ENABLED: "false"
+  RUSTFS_HEAL_ENABLED: "false"
+
+x-rustfs-replica: &rustfs-replica
+  <<: *rustfs-base
+  environment: *rustfs-replica-env
+
+services:
+  haproxy:
+    image: haproxy:3.2.28-alpine@sha256:eafff59d618230cbbfac285637a1d4e8320b44f36d5fafde41926e86b2bb126e
+    ports:
+      - "${RUSTFS_BIND_ADDR:-127.0.0.1}:${RUSTFS_PROXY_PORT:-8090}:8080"
+      - "${RUSTFS_BIND_ADDR:-127.0.0.1}:${HAPROXY_STATS_PORT:-8405}:8404"
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HAPROXY_STATS_PASSWORD: "${HAPROXY_STATS_PASSWORD:?set HAPROXY_STATS_PASSWORD}"
+    volumes:
+      - ../haproxy/cached.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      replica0:
+        condition: service_healthy
+      replica1:
+        condition: service_healthy
+      replica2:
+        condition: service_healthy
+      replica3:
+        condition: service_healthy
+    networks:
+      - test-cached
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 2G
+
+  # Writer node: used only for uploading data and for any write. Never put it behind the read proxy.
+  writer:
+    <<: *rustfs-base
+    hostname: writer
+    ports:
+      - "${RUSTFS_BIND_ADDR:-127.0.0.1}:${RUSTFS_WRITER_PORT:-8091}:9000"
+    volumes:
+      - shared-data:/data
+
+  # Read replicas all mount the same volume read-only
+  replica0:
+    <<: *rustfs-replica
+    hostname: replica0
+    volumes:
+      - shared-data:/data:ro
+    depends_on:
+      writer:
+        condition: service_healthy
+
+  replica1:
+    <<: *rustfs-replica
+    hostname: replica1
+    volumes:
+      - shared-data:/data:ro
+    depends_on:
+      writer:
+        condition: service_healthy
+
+  replica2:
+    <<: *rustfs-replica
+    hostname: replica2
+    volumes:
+      - shared-data:/data:ro
+    depends_on:
+      writer:
+        condition: service_healthy
+
+  replica3:
+    <<: *rustfs-replica
+    hostname: replica3
+    volumes:
+      - shared-data:/data:ro
+    depends_on:
+      writer:
+        condition: service_healthy
+
+volumes:
+  shared-data:
+
+networks:
+  test-cached:
+    driver: bridge

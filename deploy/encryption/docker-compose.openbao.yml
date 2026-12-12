@@ -1,0 +1,38 @@
+# Throwaway OpenBao (Transit) for the encrypted stacks. Real server mode, TLS listener, raft
+# storage on a named volume, so keys survive a restart of the container (dev mode would not).
+# Overlay for docker-compose.readonly.yml or docker-compose.distributed.yml; stack.sh adds it.
+#
+# For the HSM-sealed variant set ENC_OPENBAO_VARIANT=hsm (see hsm/README in this directory).
+services:
+  openbao:
+    image: "${OPENBAO_IMAGE:?run ./stack.sh init}"
+    container_name: "${COMPOSE_PROJECT_NAME}-openbao"
+    hostname: openbao
+    command: ["server", "-config=/openbao/config/openbao.hcl"]
+    group_add:
+      - "${CERT_GID:-0}"
+    environment:
+      BAO_ADDR: "https://127.0.0.1:8200"
+      BAO_CACERT: /certs/ca.crt
+    ports:
+      - "${ENC_BIND_ADDR:-127.0.0.1}:${ENC_BAO_PORT:?}:8200"
+    volumes:
+      - openbao-data:/openbao/file
+      - ./openbao/openbao.hcl:/openbao/config/openbao.hcl:ro
+      - ./certs/openbao:/certs:ro
+    healthcheck:
+      # Exit 0 only when initialized and unsealed.
+      test: ["CMD", "bao", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+    profiles: ["kms"]
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+
+volumes:
+  openbao-data:
