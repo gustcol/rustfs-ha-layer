@@ -170,7 +170,6 @@ Tooling
   stopped, quorum loss, flapping after an HAProxy start). They were corrected.
 - IAM records were stored in plain form. They are now encrypted at rest with a master key file, with
   rotation, in all stacks and in the Helm chart.
-- A wrong IAM key now fails closed on four-node clusters.
 - Forwarded-address headers from clients could be trusted. The trusted proxy is pinned and spoofed
   forwarding headers are dropped.
 - TLS is limited to AEAD cipher suites.
@@ -180,6 +179,17 @@ Tooling
 - `stack.sh` remembers its switches between commands.
 - The write canary was hardened (see [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md)).
 - The external-KMS and HSM harnesses run on OpenBao 2.7.3 with the seal plugins.
+- An IAM key file that held only whitespace passed the length check, so the server started without a
+  key and stored new users in plain form. Every stack now uses one wrapper that trims the key and
+  refuses fewer than 32 characters, and two-site mounts that wrapper read-only from the host.
+- The preflight gate refused the base stacks because its secret check ignored `group_add`. A 0640
+  file whose group the container gets is now accepted; world-readable files still fail.
+- The rclone checks of the consumer profile never trusted the private CA (rclone has no per-remote CA
+  option for S3), so they failed against TLS endpoints and appeared to hang. They pass the CA through
+  `RCLONE_CA_CERT` together with the system roots.
+- With the encrypted stack's monitoring on, HAProxy's S3 front and stats page answered on the
+  monitoring network. They now refuse connections from it, and the HAProxy exporter can be bound to an
+  extra address for a separate monitoring stack (`ENC_HAP_EXPORTER_ADDR`).
 
 ### Security
 
@@ -231,5 +241,13 @@ See [docs/HISTORY.md](docs/HISTORY.md) and [docs/PORTING-1.0.7.md](docs/PORTING-
   consumer profile were each run on one host.
 - Encrypted path performance is only partly measured (see the README), and the performance harness has no published results.
 - Helm values were checked with lint and render only, not installed on a cluster.
+- Node memory grew by about 30% during a 20-minute soak and had not leveled off by the end. Longer
+  runs are in progress; watch node RSS in production.
+- The YubiHSM 2 device results were measured on OpenBao 2.6.6. The harness now targets 2.7.3 and its
+  plugin path was checked without the device.
+- A wrong but well-formed IAM key behaves differently per stack. The encrypted, mitigated and consumer
+  clusters stay unhealthy and refuse even the root credential until the right key is restored; the
+  base distributed stack started in tests with the users missing. Check `/health/ready` and a user
+  login after any key change.
 - Authentication is classical everywhere, so the hybrid key exchange is not post-quantum
   authentication.
