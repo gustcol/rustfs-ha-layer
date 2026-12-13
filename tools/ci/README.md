@@ -1,6 +1,7 @@
 # Integration checks
 
-The integration jobs of CI (`Integration (distributed)`, `(hardened)`, `(encryption)`, `(backup)`, `(preflight)` and `(consumer)`) are one script, `integration.sh MODE`. You can run the same script, with the same
+The integration jobs of CI (`Integration (distributed)`, `(hardened)`, `(encryption)`, `(backup)`,
+`(preflight)`, `(consumer)`, `(twosite)`, `(extkms)`, `(hsm)` and `(kmsha)`) are one script, `integration.sh MODE`. You can run the same script, with the same
 images and environment, on a Docker host before you push.
 
 **Run it before you push changes that touch `deploy/`, `scripts/` or `tools/ci/`.**
@@ -38,6 +39,11 @@ logs (`tail -f`), and each suite stays bounded.
 | `backup` | small and self-contained (`backup-ci.sh`): seed about 150 objects, full backup, incremental, the delete guard (refused with exit 3, applied with `ALLOW_MASS_DELETE=1`), restore into an empty server, point-in-time restore. Every restore is checked by an independent client (own SigV4 code) that lists, downloads and hashes each object against the manifest |
 | `preflight` | `scripts/preflight/tests/run.sh`: 90 checks of `preflight.sh` (ownership as uid 10001, space, inodes, fsync, xattrs, symlinks, ports, output formats) and `gate.sh` in front of the distributed stack (a wrong data directory stops it, a right one starts it, put and get work). About 12 to 20 minutes |
 | `consumer` | the `policycheck` unit tests (22), then a single-node consumer stack and `scripts/consumer/init-tests.sh`: three init runs, convergence from a wider policy, refusal of public bucket policies, a passing run again. About 3 minutes |
+| `twosite` | `deploy/two-site` on one host: `deploy.sh up` (certificates, both sites with TLS, relays), `t1_setup.sh a2b` (replication user, target, rule, target check) and one object that must arrive on site B. `tools/ci/twosite-ssh` stands in for ssh and gives each site its own home directory. About 30 seconds |
+| `extkms` | `scripts/pq/aws-kms-emulator.sh`: RustFS with `RUSTFS_KMS_BACKEND=aws` against the moto emulator, SSE-S3 round trip, KMS calls seen by the emulator, an unread object fails closed with the emulator stopped. About 2 minutes |
+| `extkms-full` | the full battery of `scripts/pq/external-kms/aws-native.sh` (17 checks). Weekly and on request: `.github/workflows/kms-batteries.yml`. About 15 minutes. The Azure, Google and external-bao batteries and the `real-*` ones are not run in CI, the reasons are in that workflow file |
+| `hsm` | `scripts/pq/hsm-seal.sh`: OpenBao sealed by a PKCS#11 token (SoftHSM2): initializes without unseal keys, unseals itself after a restart, stays down with the token missing or the PIN wrong, unseals again with the token back. This tests the seal mechanics, not hardware. The YubiHSM profile needs a device and is not run. About 2 minutes |
+| `kmsha` | the encryption stack with the three-node KMS (`ENC_KMS_HA=1`): the encrypted round trip of the `encryption` job, then `scripts/pq/kms-ha.sh baseline leader` (raft leader killed under load, new leader, client gap under 60 s, node rejoins). `KMSHA_SCENARIOS` adds more. If the first `stack.sh up` fails, it runs once more, as the docs describe. About 8 to 14 minutes |
 | `backup-large` | the same sequence with `OBJECTS` (default 5000) objects and the full-size large objects. Weekly and on request: `.github/workflows/backup-drill.yml` |
 
 The exploratory drill steps (consistency under concurrent writes, cold copy, failure injection)
@@ -55,6 +61,7 @@ are not part of CI. Run them by hand from `scripts/backup/drill/`.
 | `CI_TIMEOUT` | seconds per job in `run-local.sh` (default 1500) |
 | `KEEP=1` | leave the stack running after the job |
 | `OBJECTS` | number of small objects in the backup case |
+| `CI_PASS` | names of more variables `run-local.sh` forwards to the host (`TWOSITE_S3_PORT`, `TWOSITE_RELAY_PORT_A`, `TWOSITE_RELAY_PORT_B` when the default ports are taken; `EXTKMS_SCRIPTS`; `KMSHA_SCENARIOS`) |
 
 ## Notes on how it works
 
@@ -62,7 +69,8 @@ are not part of CI. Run them by hand from `scripts/backup/drill/`.
   copy of the tree in a temporary directory. The copy is where the AppArmor profile, the network,
   the project names and the HAProxy file limit are applied, so the files under `deploy/` and
   `scripts/` are never edited here.
-- The modes after `backup-large` in the table are in `extra-modes.sh`, which `integration.sh` sources.
+- The modes of the second group (`preflight` to `kmsha`) are in `extra-modes.sh`, which
+  `integration.sh` sources.
 - Cleanup runs in an `EXIT` trap, in a subshell, with everything it needs in global variables. A
   `local` variable of the mode function is unset when the trap runs, and with `set -u` that used to
   turn a passing job into exit status 1.

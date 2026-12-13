@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the integration jobs of CI on a Docker host, with the same script, images and environment.
 #
-#   tools/ci/run-local.sh <distributed|hardened|encryption|backup|preflight|consumer|all>
+#   tools/ci/run-local.sh <distributed|hardened|encryption|backup|preflight|consumer|twosite|extkms|hsm|kmsha|all>
 #
 #   CI_REMOTE=host        run over ssh: the tree is copied with rsync to a scratch directory on the
 #                         host, the suite runs there, the log is fetched, the directory is removed.
@@ -11,6 +11,7 @@
 #   CI_NET_PREFIX         for example 10.251: give each stack its own /24 (a, b, c, d) instead of a
 #                         Docker default pool, on hosts where those are used up
 #   CI_FAULT=1            break one check on purpose (encryption, backup); the suite must FAIL
+#   CI_PASS               names of more variables to forward to the host, for example "TWOSITE_S3_PORT EXTKMS_SCRIPTS"
 #   CI_TIMEOUT            seconds per suite (default 1500)
 #   CI_LOG_DIR            where the logs go (default ${TMPDIR:-/tmp}/rustfsha-ci-logs)
 #
@@ -20,10 +21,10 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${here}/../.." && pwd)"
-suites=(distributed hardened encryption backup preflight consumer)
+suites=(distributed hardened encryption backup preflight consumer twosite extkms hsm kmsha)
 case "${1:-}" in
   all) run=("${suites[@]}") ;;
-  distributed | hardened | encryption | backup | preflight | consumer) run=("$1") ;;
+  distributed | hardened | encryption | backup | preflight | consumer | twosite | extkms | extkms-full | hsm | kmsha) run=("$1") ;;
   *) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 host="${CI_REMOTE:-}"
@@ -46,6 +47,8 @@ cleanup() {
 trap cleanup EXIT
 
 envs="CI_PREFIX='${prefix}' CI_APPARMOR_PROFILE='${CI_APPARMOR_PROFILE:-}' CI_FAULT='${CI_FAULT:-}' CI_NET_PREFIX='${CI_NET_PREFIX:-}'"
+# CI_PASS="NAME ..." forwards more variables to the host (ports, EXTKMS_SCRIPTS and the like).
+for v in ${CI_PASS:-}; do envs+=" ${v}='${!v:-}'"; done
 if [[ -n "${host}" ]]; then
   # shellcheck disable=SC2016  # $HOME is expanded on the host
   scratch="$(rssh 'mktemp -d "$HOME/rustfsha-ci-run.XXXXXX"')"

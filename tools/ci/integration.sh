@@ -250,7 +250,14 @@ run_encryption() {
     grep -q CI-FAULT-INJECTED "${rt}" || { echo "integration: fault injection did not apply" >&2; return 1; }
   fi
   step "bring the encrypted stack up"
-  "${enc}/stack.sh" up distributed
+  if ! "${enc}/stack.sh" up distributed; then
+    [[ "${ENC_KMS_HA:-0}" == 1 ]] || return 1
+    # With the three-node KMS the RustFS nodes can start before every peer resolves, and the first
+    # "up" then fails (local-host detection). "up" again restarts them together once the KMS is
+    # unsealed, which is the documented recovery (deploy/encryption/README.md, KMS restarts).
+    echo "first start of the KMS HA stack failed; running stack.sh up again"
+    "${enc}/stack.sh" up distributed
+  fi
   echo "encrypted stack up after $(( $(date +%s) - start ))s"
   step "encrypted multipart, range and copy round trip"
   "${rt}"
@@ -301,6 +308,10 @@ case "${mode}" in
   distributed) run_distributed ;;
   preflight) run_preflight ;;
   consumer) run_consumer ;;
+  twosite) run_twosite ;;
+  extkms | extkms-full) run_extkms ;;
+  hsm) run_hsm ;;
+  kmsha) run_kmsha ;;
   hardened) run_hardened ;;
   encryption) run_encryption ;;
   backup | backup-large) run_backup ;;

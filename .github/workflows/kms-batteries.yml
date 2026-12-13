@@ -1,0 +1,47 @@
+name: External KMS batteries
+
+# The push checks run the short emulator case (Integration (extkms) in ci.yml). This one runs the
+# full AWS KMS battery against the moto emulator: endpoint outage, key rotation, disabled key,
+# revoked credential, wrong credential at startup (17 checks, about 15 minutes). Weekly and on
+# request, not on every push.
+#
+# What does not run on a hosted runner, and why:
+#   - Azure and Google seal batteries (scripts/pq/external-kms/azure.sh, gcp.sh): they need the
+#     Lowkey Vault and Cloud KMS emulator images, a TLS-terminating proxy and a long observation
+#     window. Compose config is checked on every push; the batteries were run by hand and the
+#     results are in docs/EXTERNAL-KMS.md.
+#   - external-bao.sh: it watches AppRole token renewal for 300 s and restarts and seals the
+#     server several times. It needs more than 20 minutes and is run by hand before a release.
+#   - *real-*.sh and the YubiHSM profile (deploy/encryption/hsm/yubihsm): they need a cloud
+#     account or a hardware device. SoftHSM2 covers the seal mechanics in Integration (hsm).
+on:
+  schedule:
+    - cron: "43 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      scripts:
+        description: Scripts of scripts/pq/external-kms to run, space separated
+        default: aws-native
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  battery:
+    name: External KMS battery (${{ inputs.scripts || 'aws-native' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the battery
+        timeout-minutes: 40
+        env:
+          EXTKMS_SCRIPTS: ${{ inputs.scripts || 'aws-native' }}
+        run: tools/ci/integration.sh extkms-full

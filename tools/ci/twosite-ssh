@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Stand-in for ssh in the two-site CI job (tools/ci/extra-modes.sh, run_twosite). It ignores the
+# options, takes the first argument that is not an option as the host name and runs the command
+# on this machine with its own HOME ($TWOSITE_FAKE_ROOT/<host>), so two "servers" can share one
+# host. Standard input and output pass through, which the tar pipes of deploy.sh need.
+set -euo pipefail
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -o | -i | -p | -l | -F) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+host="${1:?no host}"
+shift
+home="${TWOSITE_FAKE_ROOT:?TWOSITE_FAKE_ROOT is not set}/${host}"
+mkdir -p "${home}"
+export HOME="${home}"
+cd "${home}"
+exec bash -c "$*"

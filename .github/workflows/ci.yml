@@ -129,6 +129,14 @@ jobs:
           - {mode: preflight, minutes: 30}
           # policycheck unit tests, then init.py against a real single node (init-tests.sh)
           - {mode: consumer, minutes: 15}
+          # both two-site sites with TLS on one host, replication A to B, one object arrives
+          - {mode: twosite, minutes: 15}
+          # RustFS with the AWS KMS backend against the moto emulator: round trip, fails closed
+          - {mode: extkms, minutes: 15}
+          # OpenBao sealed by a SoftHSM2 token: self-unseal, restart, missing token, wrong PIN
+          - {mode: hsm, minutes: 15}
+          # three-node KMS: encrypted round trip, then leader kill under load
+          - {mode: kmsha, minutes: 30}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
