@@ -23,6 +23,10 @@ while IFS=$'\t' read -r kind dest _src _path _from want; do
   got="$(sha "${root}/${dest}")"
   if [[ "${got}" != "${want}" ]]; then echo "FAIL ${dest}: differs from the imported file recorded in import.lock" >&2; fail=1; fi
 done <"${lock}"
+if [[ "${fail}" -ne 0 ]]; then
+  echo "  Imported files change at their source, then through tools/import-layer.sh. For a Dependabot" >&2
+  echo "  update of an imported file, apply its diff to the source branch and import it (CONTRIBUTING.md)." >&2
+fi
 [[ "${fail}" -eq 0 ]] && echo "ok   ${n} imported files match import.lock"
 
 if [[ "${1:-}" == --replay ]]; then

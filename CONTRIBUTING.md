@@ -13,6 +13,12 @@ maintained here: the top-level files, `docs/README.md`, `docs/ARCHITECTURE.md`, 
 `deploy/compose/README.md`, `deploy/systemd/`, `helm/rustfs-ha/Chart.yaml`, `helm/ci/`,
 `helm/README.md`, `helm/upstream-deviations.txt`, `tools/` and `.github/`.
 
+Dependabot opens its updates against this repository, and some of them touch imported files (the
+consumer SDK manifest, images in imported compose files). Those pull requests fail the `import-lock`
+check by design. Apply the same diff to the source branch, import it, and close the Dependabot pull
+request in favor of the import (see #29 and #31). Updates to files maintained here, such as the
+workflows, can be merged as they are.
+
 Rerunning the import:
 
 ```bash
