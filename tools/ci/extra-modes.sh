@@ -197,9 +197,13 @@ run_hsm() {
   [[ -z "${APPARMOR}" ]] || export ENC_APPARMOR_PROFILE="${APPARMOR}"
   diag() { docker ps -a --filter "name=^${P}-enc" --format '{{.Names}} {{.Status}}'; }
   down() { remove_by_prefix "${P}-enc"; }
+  # hsm-seal.sh runs a plain chgrp on the PIN files, which a runner that is not root cannot do to
+  # the default secret group; such a runner uses its own group, in the environment and in .env.
+  if [[ "$(id -u)" -ne 0 ]]; then ENC_SECRET_GID="$(id -g)"; export ENC_SECRET_GID; fi
   step "generate certificates and secrets"
   "${enc}/stack.sh" init >/dev/null
   sed -i.bak "s/^ENC_PROJECT_BASE=.*/ENC_PROJECT_BASE=${P}-enc/" "${enc}/.env" && rm -f "${enc}/.env.bak"
+  if [[ -n "${ENC_SECRET_GID:-}" ]]; then sed -i.bak "s/^ENC_SECRET_GID=.*/ENC_SECRET_GID=${ENC_SECRET_GID}/" "${enc}/.env" && rm -f "${enc}/.env.bak"; fi
   step "SoftHSM2-sealed OpenBao (hsm-seal.sh)"
   "${work}/tree/scripts/pq/hsm-seal.sh" || rc=$?
   return "${rc}"
