@@ -24,6 +24,10 @@ if [ -n "${ENC_DEBUG_PUBLISH:-}" ] && [ "${ENC_DEBUG_PUBLISH}" = 1 ]; then info 
 reach() {
   docker run --rm --net "container:${P}-$1" "${TOOLS_IMAGE}" sh -c "nc -z -w 3 $2 $3 >/dev/null 2>&1 && echo yes || echo no" 2>/dev/null | tail -1
 }
+# http_code <container> <url>: HTTP status of a request made from the container's network namespace, 000 when none.
+http_code() {
+  docker run --rm --net "container:${P}-$1" "${TOOLS_IMAGE}" curl -sk -m 5 -o /dev/null -w '%{http_code}' "$2" 2>/dev/null | tail -1
+}
 check_eq "HAProxy cannot reach OpenBao (openbao:8200)" no "$(reach haproxy openbao 8200)"
 check_eq "a RustFS node reaches OpenBao (openbao:8200)" yes "$(reach "${NODE}" openbao 8200)"
 check_eq "HAProxy reaches the RustFS nodes (${NODE}:9000)" yes "$(reach haproxy "${NODE}" 9000)"
@@ -34,9 +38,30 @@ if [ "$(docker inspect -f '{{.State.Running}}' "${P}-prometheus" 2>/dev/null)" =
   check_eq "Prometheus cannot reach OpenBao" no "$(reach prometheus openbao 8200)"
   check_eq "a node reaches the collector (otel-collector:4318)" yes "$(reach "${NODE}" otel-collector 4318)"
   check_eq "Prometheus cannot push to the collector's OTLP receiver (otel-collector:4318)" no "$(reach prometheus otel-collector 4318)"
+  # HAProxy drops these connections after the TCP handshake (tcp-request connection reject), so a bare
+  # connect test would say "open". Ask for an HTTPS response: 000 means none came.
+  check_eq "Prometheus gets no answer from the S3 front of HAProxy (haproxy:8443)" 000 "$(http_code prometheus https://haproxy:8443/health)"
+  check_eq "Prometheus gets no answer from the stats port of HAProxy (haproxy:8404)" 000 "$(http_code prometheus https://haproxy:8404/stats)"
+  check_eq "the collector gets no answer from the S3 front of HAProxy (haproxy:8443)" 000 "$(http_code otel-collector https://haproxy:8443/health)"
+  check_eq "control: a node does get an answer from the S3 front of HAProxy" 200 "$(http_code "${NODE}" https://haproxy:8443/health)"
   check_eq "a node cannot reach the HAProxy exporter (haproxy:8405)" no "$(reach "${NODE}" haproxy 8405)"
   check_eq "network otlp is internal (no route out for the nodes)" true "$(docker network inspect -f '{{.Internal}}' "${P}_otlp" 2>/dev/null)"
   check_eq "network mon is internal" true "$(docker network inspect -f '{{.Internal}}' "${P}_mon" 2>/dev/null)"
+fi
+# A monitoring network of its own (container hardening with ENC_OBS=0): ENC_HAP_SUBNET names its subnet. A client
+# on it must get no answer from the S3 front or the stats port, and the exporter must answer.
+if [ -n "${ENC_HAP_SUBNET:-}" ]; then
+  hapnet="$(docker network ls --filter "label=com.docker.compose.project=${P}" -q | xargs docker network inspect --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}}{{end}}' 2>/dev/null | awk -v s="${ENC_HAP_SUBNET}" '$2 == s {print $1}')"
+  hapip="$(docker inspect -f "{{with index .NetworkSettings.Networks \"${hapnet}\"}}{{.IPAddress}}{{end}}" "${P}-haproxy" 2>/dev/null)"
+  if [ -n "${hapnet}" ] && [ -n "${hapip}" ]; then
+    hc() { docker run --rm --network "${hapnet}" "${TOOLS_IMAGE}" curl -sk -m 5 -o /dev/null -w '%{http_code}' "$1" 2>/dev/null | tail -1; }
+    check_eq "monitoring network: no answer from the S3 front (${hapip}:8443)" 000 "$(hc "https://${hapip}:8443/health")"
+    check_eq "monitoring network: no answer from the stats port (${hapip}:8404)" 000 "$(hc "https://${hapip}:8404/stats")"
+    check_eq "monitoring network: no answer on the plain port (${hapip}:8080)" 000 "$(hc "http://${hapip}:8080/health")"
+    check_eq "monitoring network: the exporter answers (${hapip}:8405)" 200 "$(hc "http://${hapip}:8405/metrics")"
+  else
+    fail "ENC_HAP_SUBNET=${ENC_HAP_SUBNET} is set but no project network has that subnet or HAProxy is not on it"
+  fi
 fi
 # TLS 1.2 on the edge offers AEAD suites only (skipped when the mode refuses TLS 1.2 anyway).
 if [ "${ENC_SCHEME:-https}" = https ] && [ "${ENC_TLS_MODE:-hybrid}" != strict ] && [ "${ENC_MIN_TLS:-TLSv1.2}" = TLSv1.2 ]; then

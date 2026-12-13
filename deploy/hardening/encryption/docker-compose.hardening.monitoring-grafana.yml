@@ -30,7 +30,9 @@
 #     rules cannot fire. Neither Grafana nor the Collector joins `hap`, and nothing is published for it.
 #     Prometheus listens on its address in `obs` only (--web.listen-address), so what HAProxy can reach on
 #     `hap` is nothing of Prometheus. That needs a fixed address: set MON_OBS_SUBNET (a free /24) and
-#     MON_PROM_IP (an address in it); compose refuses to start without them.
+#     MON_PROM_IP (an address in it); compose refuses to start without them. HAProxy's exporter binds its own fixed
+#     address on `hap` (MON_HAP_IP in MON_HAP_SUBNET, passed as ENC_HAP_EXPORTER_ADDR), so Prometheus reaches
+#     port 8405 there and nothing else of HAProxy.
 #
 # The Collector image is distroless: no shell and no curl, so a container healthcheck cannot be
 # defined. audit.sh would fail "health" for it, so the service carries the label
@@ -67,7 +69,14 @@ services:
 
   haproxy:
     networks:
-      hap: {}
+      hap:
+        ipv4_address: "${MON_HAP_IP:?set MON_HAP_IP to an address inside MON_HAP_SUBNET, for example 198.18.249.250}"
+    environment:
+      # The encrypted stack binds HAProxy's exporter (port 8405) to this one address, so only the network
+      # that owns it can reach it. Without the variable (ENC_OBS unset) nothing listens on 8405.
+      ENC_HAP_EXPORTER_ADDR: "${MON_HAP_IP:?}"
+      # Source subnet of the hap network: the stack's HAProxy refuses S3, stats and other listeners to it.
+      ENC_HAP_SUBNET: "${MON_HAP_SUBNET:?}"
 
   otel-collector:
     <<: *mon-hardened
@@ -137,4 +146,7 @@ networks:
         - subnet: "${MON_OBS_SUBNET:?set MON_OBS_SUBNET, a free /24 such as 198.19.250.0/24}"
   hap:
     internal: true
+    ipam:
+      config:
+        - subnet: "${MON_HAP_SUBNET:?set MON_HAP_SUBNET, a free /24 such as 198.18.249.0/24}"
   ui: {}

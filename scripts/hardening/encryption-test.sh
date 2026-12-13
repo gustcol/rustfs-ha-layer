@@ -71,7 +71,11 @@ if [ -n "$glue" ]; then
     while grep -q "^10\.$mn\." <<< "$(docker network ls -q | xargs docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}}{{"\n"}}{{end}}' 2> /dev/null)"; do mn=$((mn + 1)); done
     MON_OBS_SUBNET="10.$mn.0.0/24"
     MON_PROM_IP="10.$mn.0.10"
-    export MON_OBS_SUBNET MON_PROM_IP
+    hn=$((mn + 1))
+    while grep -q "^10\.$hn\." <<< "$(docker network ls -q | xargs docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}}{{"\n"}}{{end}}' 2> /dev/null)"; do hn=$((hn + 1)); done
+    MON_HAP_SUBNET="10.$hn.0.0/24"
+    MON_HAP_IP="10.$hn.0.250"
+    export MON_OBS_SUBNET MON_PROM_IP MON_HAP_SUBNET MON_HAP_IP
 fi
 rm -rf "$work"
 repo_src=$(cd "$src/../.." && pwd)
@@ -242,6 +246,18 @@ if [ -n "$glue" ]; then
         [ "$hstate" = up ] && break
         sleep 5
     done
+    # Prometheus shares hap with HAProxy: it may reach the exporter (8405) and nothing else of HAProxy.
+    # A rejected connection still completes the TCP handshake (nc -z would say "open"), so send a request and
+    # count the bytes that come back: a listener that serves the client answers, a rejected one says nothing.
+    for hp in 8443 8404 8080; do
+        got=$(docker exec "$pc" sh -c "printf 'GET / HTTP/1.0\\r\\n\\r\\n' | nc -w 3 $MON_HAP_IP $hp 2> /dev/null | wc -c" 2> /dev/null || echo err)
+        if [ "$got" = 0 ]; then
+            echo "PASS  Prometheus gets no answer from HAProxy port $hp over hap"
+        else
+            echo "FAIL  Prometheus got '$got' bytes from HAProxy $MON_HAP_IP:$hp over hap"; fails=$((fails + 1))
+        fi
+    done
+    if docker exec "$pc" nc -z -w 3 "$MON_HAP_IP" 8405 > /dev/null 2>&1; then echo "PASS  Prometheus reaches the HAProxy exporter on hap (8405)"; else echo "FAIL  Prometheus cannot reach $MON_HAP_IP:8405"; fails=$((fails + 1)); fi
     if [ "$hstate" = up ]; then
         echo "PASS  Prometheus job haproxy is up"
     else

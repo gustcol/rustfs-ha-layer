@@ -51,9 +51,14 @@ In scope:
    node. Before the change, on the same stack, the access key and six of the seven pieces were found
    in the user's record on a drive (a small record is split by erasure coding, so one piece straddled
    two shards).
-   The key is the one thing that is not recoverable: keep a copy apart from the data. A node started
-   with a missing or wrong (but well-formed) key still starts, and the encrypted users look gone until
-   the right key is back; the root credential still works. A deployment that already has IAM users
+   The key is the one thing that is not recoverable: keep a copy apart from the data. With a wrong
+   but well-formed key (observed on this stack with the hardening override, 240 s): all four nodes go
+   from starting to unhealthy, `/health/ready` never answers, and root gets 503 through the edge. The
+   stack fails closed. Nothing on the drives is overwritten, and the original key brings the users
+   back. (The unhardened distributed stack behaved differently in earlier tests, where a node with a
+   wrong key started and the encrypted users looked missing, so do not rely on either behavior: check
+   `/health/ready` after any key change.) Without the file the wrapper refuses to start the node.
+   A deployment that already has IAM users
    keeps plain records until RustFS reads and rewrites them; old snapshots and backups stay plain.
    Rotation: put the new key on the first line of the file and keep the old ones below it (one key
    per line), restart, then drop the old lines once every record has been read.
@@ -491,7 +496,7 @@ section 5.3.
 - **Monitoring switch (`ENC_OBS=1`).** Adds an OpenTelemetry Collector and a Prometheus. The nodes get the
   OTLP settings (`RUSTFS_OBS_ENDPOINT`, `RUSTFS_OBS_METER_INTERVAL`, trace and log export off, and
   `OTEL_RESOURCE_ATTRIBUTES=rustfs.cluster.id=<project>`). HAProxy has a Prometheus exporter frontend on
-  an internal port (8405, not published). The exporter exists only with `ENC_OBS=1` and binds the proxy's fixed address on the `mon` network (`ENC_MON_IP`, `.1.250` of the stack's second octet), so it is not reachable from `edge` or from the published-port network, where the stats page is (the stats page needs the stats login). The collector's OTLP receiver binds its fixed address on `otlp` (`ENC_OTLP_IP`, `.2.250`), so Prometheus, which is only on `mon`, cannot push to it (`net-check.sh`). The HAProxy backends are named
+  an internal port (8405, not published). The exporter exists only with `ENC_OBS=1` and binds the proxy's fixed address on the `mon` network (`ENC_MON_IP`, `.1.250` of the stack's second octet), so it is not reachable from `edge` or from the published-port network, where the stats page is (the stats page needs the stats login). The collector's OTLP receiver binds its fixed address on `otlp` (`ENC_OTLP_IP`, `.2.250`), so Prometheus, which is only on `mon`, cannot push to it (`net-check.sh`). With `ENC_OBS=1` HAProxy's S3 front and stats port reject connections from the `mon` subnet, so Prometheus and the collector cannot use them either (`net-check.sh`). `ENC_HAP_SUBNET` (empty by default) refuses S3, plain and stats connections from that subnet whatever address they use. `ENC_HAP_EXPORTER_ADDR` (empty by default) adds a second exporter listener on an address of the proxy's choice, for a monitoring stack that scrapes over its own network. Connections to the S3 front and the stats port that arrive on that address are refused, so only the exporter answers there. The HAProxy backends are named
   `rustfs_distributed` and `rustfs_readonly` and the frontend `rustfs_frontend`, as the HA alert rules match
   them. OTLP between the nodes and the collector is plain HTTP on its own internal network; it carries metrics only.
   `obs-check.sh` showed that rustfs_* series and `haproxy_backend_status` arrive in Prometheus and

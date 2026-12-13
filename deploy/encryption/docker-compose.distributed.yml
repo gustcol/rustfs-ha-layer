@@ -86,6 +86,12 @@ services:
       ENC_MIN_TLS: "${ENC_MIN_TLS:-TLSv1.2}"
       ENC_SERVER_CURVES: "${ENC_SERVER_CURVES:-X25519MLKEM768}"
       ENC_SERVER_MIN_TLS: "${ENC_SERVER_MIN_TLS:-TLSv1.3}"
+      # Read by the haproxy config: ENC_OBS and ENC_MON_SUBNET keep the mon network away from the S3 and stats ports,
+      # ENC_HAP_EXPORTER_ADDR (default empty) adds a second exporter listener (see the config).
+      ENC_OBS: "${ENC_OBS:-0}"
+      ENC_MON_SUBNET: "${ENC_MON_SUBNET:-}"
+      ENC_HAP_EXPORTER_ADDR: "${ENC_HAP_EXPORTER_ADDR:-}"
+      ENC_HAP_SUBNET: "${ENC_HAP_SUBNET:-}"
     # The stats user comes from a second config file (a userlist with a password hash), so no
     # password is in the environment of the container or in docker inspect.
     command: ["-f", "/usr/local/etc/haproxy/haproxy.cfg", "-f", "/run/stats/userlist.cfg"]

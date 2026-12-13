@@ -3,7 +3,7 @@
 # policies under .rustfs.sys/config/iam on the data drives. They are encrypted only when the server
 # has RUSTFS_IAM_MASTER_KEY, which this stack sets through iam-key-entrypoint.sh from
 # secrets/iam/iam_master_key. Checks:
-#   - the key is in the server process environment and not in `docker inspect`
+#   - the key is in a process environment of every node (the server, or the init that started it) and not in `docker inspect`
 #   - the IAM directory of the read-only user exists on a drive (so the search looks in the right place)
 #   - neither the user's access key nor any 8-character piece of its secret key is found in any file on
 #     the data drives. Pieces, because erasure coding splits a small record across drives and a piece
@@ -29,11 +29,12 @@ SK="$(cat "${ENC_DIR}/secrets/reader/secret-key" 2>/dev/null)"
 env_hits=0; insp_hits=0
 KEY="$(cat "${ENC_DIR}/secrets/iam/iam_master_key" 2>/dev/null)"
 for n in "${NODES[@]}"; do
-  e="$(docker exec "${P}-${n}" sh -c 'tr "\0" "\n" </proc/1/environ | grep -c "^RUSTFS_IAM_MASTER_KEY="' 2>/dev/null || true)"
-  [ "${e}" = 1 ] && env_hits=$((env_hits + 1))
+  # PID 1 can be an init (tini, with the hardening override) and not the server, so look at every process.
+  e="$(docker exec "${P}-${n}" sh -c 'c=0; for p in /proc/[0-9]*; do tr "\0" "\n" <"$p/environ" 2>/dev/null | grep -q "^RUSTFS_IAM_MASTER_KEY=" && c=$((c + 1)); done; echo $c' 2>/dev/null || true)"
+  [ "${e:-0}" -ge 1 ] && env_hits=$((env_hits + 1))
   if grep -qF "${KEY}" <<<"$(docker inspect "${P}-${n}")"; then insp_hits=$((insp_hits + 1)); fi
 done
-check_eq "the IAM master key is in the server process of every node" "${#NODES[@]}" "${env_hits}"
+check_eq "the IAM master key is in a process of every node" "${#NODES[@]}" "${env_hits}"
 check_eq "the IAM master key is in no container's docker inspect" 0 "${insp_hits}"
 
 dirs="$(docker exec "${P}-${HOLDER}" sh -c 'ls -d /data/rustfs*/.rustfs.sys/config/iam/users/* /data/.rustfs.sys/config/iam/users/* 2>/dev/null | grep -c .' || true)"
