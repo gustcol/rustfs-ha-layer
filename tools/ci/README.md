@@ -1,13 +1,12 @@
 # Integration checks
 
-The four integration jobs of CI (`Integration (distributed)`, `(hardened)`, `(encryption)`,
-`(backup)`) are one script, `integration.sh MODE`. You can run the same script, with the same
+The integration jobs of CI (`Integration (distributed)`, `(hardened)`, `(encryption)`, `(backup)`, `(preflight)`) are one script, `integration.sh MODE`. You can run the same script, with the same
 images and environment, on a Docker host before you push.
 
 **Run it before you push changes that touch `deploy/`, `scripts/` or `tools/ci/`.**
 
 ```sh
-tools/ci/run-local.sh all                 # the four jobs, one after the other
+tools/ci/run-local.sh all                 # every job, one after the other
 tools/ci/run-local.sh backup              # one job
 CI_REMOTE=myhost tools/ci/run-local.sh all
 ```
@@ -37,6 +36,7 @@ logs (`tail -f`), and each suite stays bounded.
 | `hardened` | the same stack with `deploy/hardening`: non-root, read-only root, credentials as files |
 | `encryption` | `deploy/encryption` with hybrid post-quantum TLS and SSE-S3 (OpenBao Transit): multipart, range and copy on encrypted objects |
 | `backup` | small and self-contained (`backup-ci.sh`): seed about 150 objects, full backup, incremental, the delete guard (refused with exit 3, applied with `ALLOW_MASS_DELETE=1`), restore into an empty server, point-in-time restore. Every restore is checked by an independent client (own SigV4 code) that lists, downloads and hashes each object against the manifest |
+| `preflight` | `scripts/preflight/tests/run.sh`: 90 checks of `preflight.sh` (ownership as uid 10001, space, inodes, fsync, xattrs, symlinks, ports, output formats) and `gate.sh` in front of the distributed stack (a wrong data directory stops it, a right one starts it, put and get work). About 12 to 20 minutes |
 | `backup-large` | the same sequence with `OBJECTS` (default 5000) objects and the full-size large objects. Weekly and on request: `.github/workflows/backup-drill.yml` |
 
 The exploratory drill steps (consistency under concurrent writes, cold copy, failure injection)
@@ -61,6 +61,7 @@ are not part of CI. Run them by hand from `scripts/backup/drill/`.
   copy of the tree in a temporary directory. The copy is where the AppArmor profile, the network,
   the project names and the HAProxy file limit are applied, so the files under `deploy/` and
   `scripts/` are never edited here.
+- The modes after `backup-large` in the table are in `extra-modes.sh`, which `integration.sh` sources.
 - Cleanup runs in an `EXIT` trap, in a subshell, with everything it needs in global variables. A
   `local` variable of the mode function is unset when the trap runs, and with `set -u` that used to
   turn a passing job into exit status 1.

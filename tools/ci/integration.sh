@@ -18,6 +18,9 @@
 #                download-and-hash check with an independent client (about 150 objects).
 #   backup-large the same sequence with 5000 objects and the full-size large objects (OBJECTS=n
 #                changes it). Not part of the push checks; see .github/workflows/backup-drill.yml.
+#   preflight, consumer, twosite, extkms, extkms-full, hsm, kmsha
+#                components that had no integration check (tools/ci/extra-modes.sh); what each
+#                one runs is in tools/ci/README.md.
 #
 # Environment (all optional):
 #   CI_PREFIX            prefix of every compose project, container, volume and network (rustfsha-ci)
@@ -291,8 +294,12 @@ run_backup() {
   "${here}/backup-ci.sh"
 }
 
+# shellcheck source=extra-modes.sh
+. "${here}/extra-modes.sh"
+
 case "${mode}" in
   distributed) run_distributed ;;
+  preflight) run_preflight ;;
   hardened) run_hardened ;;
   encryption) run_encryption ;;
   backup | backup-large) run_backup ;;

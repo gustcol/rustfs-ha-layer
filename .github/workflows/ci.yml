@@ -112,3 +112,25 @@ jobs:
       - name: Run the suite
         timeout-minutes: 12
         run: tools/ci/integration.sh "${{ matrix.mode }}"
+
+  # Components that used to get compose-config checks only (or no check at all). Same script as
+  # the jobs above; tools/ci/README.md has what each one runs and why the rest cannot run here.
+  # Runtimes are measured on a busy 128-core host, so a 2-vCPU runner needs the generous limits.
+  integration-extra:
+    name: Integration (${{ matrix.mode }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.minutes }}
+    needs: [compose-haproxy]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # scripts/preflight self-test (90 checks) and the gate in front of the distributed stack
+          - {mode: preflight, minutes: 30}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the suite
+        timeout-minutes: ${{ matrix.minutes }}
+        run: tools/ci/integration.sh "${{ matrix.mode }}"
