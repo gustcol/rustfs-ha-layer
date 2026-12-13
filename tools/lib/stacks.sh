@@ -27,6 +27,7 @@ STACKS=(
   "consumer-cluster-apparmor|deploy/consumer|compose.cluster.yaml compose.cluster.apparmor.yaml|env_consumer"
   "consumer-cluster-subnet|deploy/consumer|compose.cluster.yaml compose.subnet.yaml|env_consumer"
   "extkms-aws-seal|deploy/encryption/external-kms|common/docker-compose.rustfs.yml common/docker-compose.openbao.yml aws/docker-compose.seal.yml|env_extkms"
+  "extkms-aws-seal-plugins|deploy/encryption/external-kms|common/docker-compose.rustfs.yml common/docker-compose.openbao.yml common/docker-compose.plugins.yml aws/docker-compose.seal.yml|env_extkms"
   "extkms-aws-seal-real|deploy/encryption/external-kms|common/docker-compose.rustfs.yml common/docker-compose.openbao.yml aws/docker-compose.seal.real.yml|env_extkms"
   "extkms-aws-native|deploy/encryption/external-kms|common/docker-compose.rustfs.yml aws/docker-compose.native.yml|env_extkms"
   "extkms-aws-native-real|deploy/encryption/external-kms|common/docker-compose.rustfs.yml aws/docker-compose.native.real.yml|env_extkms"
