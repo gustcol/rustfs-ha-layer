@@ -28,7 +28,7 @@ jobs:
       - name: lint
         # One script for CI and for local runs (tools/lint/run.sh --help). Tool versions and image
         # digests are in tools/lint/versions.conf. Runs, in this order: shellcheck, tool regression
-        # tests, import.lock check, actionlint, hadolint, Markdown links and ty.
+        # tests, import.lock check, Dependabot coverage, actionlint, hadolint, Markdown links and ty.
         run: tools/lint/run.sh --all --strict --only lint
 
   compose-haproxy:

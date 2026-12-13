@@ -1,4 +1,17 @@
-# Conservative: actions and image digests only, weekly, a few PRs at a time.
+# Conservative: actions, image digests and the one npm lockfile, weekly, a few PRs at a time.
+#
+# Which ecosystem sees which file (dependabot-core, file fetchers):
+# - "docker" reads every Dockerfile and every YAML file in a directory and updates each "image:"
+#   value it can parse. That covers the compose files whatever their name is.
+# - "docker-compose" only reads files whose name matches (docker-)compose[-x][.y].yml, so it would
+#   miss deploy/compose/distributed.yaml and names with two dotted parts such as
+#   compose.single.apparmor.yaml. It is not used here, so no image is proposed twice.
+# - Values such as image: ${NAME:-repo:tag@sha256:...} cannot be parsed by either; those pins
+#   (the consumer profile, the external KMS and two-site files) are bumped by hand, see the
+#   "Pins that Dependabot cannot read" section of tools/ci/README.md.
+#
+# tools/check-dependabot.sh fails CI when a directory with a Dockerfile, an image or an npm
+# manifest is not listed here.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -10,26 +23,49 @@ updates:
       actions:
         patterns: ["*"]
 
-  - package-ecosystem: docker-compose
+  - package-ecosystem: docker
     directories:
       - /deploy/compose
+      - /deploy/consumer
       - /deploy/encryption
+      - /deploy/encryption/external-kms/aws
+      - /deploy/encryption/external-kms/azure
+      - /deploy/encryption/external-kms/common
+      - /deploy/encryption/external-kms/external-bao
+      - /deploy/encryption/external-kms/gcp
+      - /deploy/encryption/hsm
+      - /deploy/encryption/hsm/yubihsm
+      - /deploy/hardening
+      - /deploy/hardening/encryption
+      - /deploy/hardening/helm
       - /deploy/observability/compose
+      - /deploy/observability/compose-cluster
+      - /deploy/observability/preflight
+      - /deploy/two-site
+      - /scripts/backup
+      - /bench/harness/tools
+      - /helm/rustfs-ha
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    groups:
+      images:
+        patterns: ["*"]
     ignore:
       # RustFS and HAProxy versions are chosen deliberately; only digest refreshes and
       # patch releases are proposed.
       - dependency-name: "*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
-  - package-ecosystem: docker
-    directories:
-      - /bench/harness/tools
+  # The AWS SDK battery of the consumer profile (package-lock.json is the pin).
+  - package-ecosystem: npm
+    directory: /scripts/consumer/sdk
     schedule:
       interval: weekly
     open-pull-requests-limit: 2
+    groups:
+      sdk:
+        patterns: ["*"]
     ignore:
       - dependency-name: "*"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+        update-types: ["version-update:semver-major"]

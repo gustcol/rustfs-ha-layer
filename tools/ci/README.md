@@ -71,6 +71,15 @@ are not part of CI. Run them by hand from `scripts/backup/drill/`.
   `scripts/` are never edited here.
 - The modes of the second group (`preflight` to `kmsha`) are in `extra-modes.sh`, which
   `integration.sh` sources.
+- `tools/check-dependabot.sh` (part of the lint job) fails when a directory with a Dockerfile, an
+  image or an npm manifest is missing from `.github/dependabot.yml`.
+
+## Pins that Dependabot cannot read
+
+Dependabot's docker ecosystem reads `image:` values that are a plain reference. Values written as
+`${NAME:-repo:tag@sha256:...}` (the consumer profile, the external KMS and two-site compose files,
+`scripts/consumer/lib.sh`, `scripts/pq/*`, `tools/lint/versions.conf`, the `Makefile`) are not
+parsed. Bump those by hand together with the digest, and run the matching job here.
 - Cleanup runs in an `EXIT` trap, in a subshell, with everything it needs in global variables. A
   `local` variable of the mode function is unset when the trap runs, and with `set -u` that used to
   turn a passing job into exit status 1.

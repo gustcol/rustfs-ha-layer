@@ -40,7 +40,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=versions.conf
 . "${HERE}/versions.conf"
 
-LINT_SET=(shellcheck tests import-lock actionlint hadolint links ty)
+LINT_SET=(shellcheck tests import-lock dependabot actionlint hadolint links ty)
 EXTRA_SET=(compose haproxy promtool helm private)
 ALL_CHECKS=("${LINT_SET[@]}" "${EXTRA_SET[@]}")
 SEP=$'\037'
@@ -62,6 +62,7 @@ check        CI step (Lint job unless noted)
 shellcheck   shellcheck, pinned image, files from tools/list-shell-files.sh logic
 tests        Tool regression tests (make tests)
 import-lock  Imported files match import.lock (make import-lock)
+dependabot   .github/dependabot.yml lists every directory with images, a Dockerfile or an npm manifest
 actionlint   actionlint (make actionlint), always in its pinned image
 hadolint     hadolint (make hadolint)
 links        Markdown links (make links), lychee offline with fragments
@@ -348,6 +349,7 @@ applies() {
     shellcheck) [[ ${#SH[@]} -gt 0 ]] ;;
     tests) has_script tools/tests/test-import-layer.sh && { [[ "${MODE}" == all ]] || files_match '^tools/(import-layer\.sh|import/|tests/|lib/)'; } ;;
     import-lock) has_script tools/check-import-lock.sh ;;
+    dependabot) has_script tools/check-dependabot.sh && { [[ "${MODE}" == all ]] || files_match '(^\.github/dependabot\.yml$|Dockerfile|\.ya?ml$|package\.json$|requirements.*\.txt$|pyproject\.toml$)'; } ;;
     actionlint) [[ "${MODE}" == all || ${#WF[@]} -gt 0 ]] && [[ -d "${ROOT}/.github/workflows" ]] ;;
     hadolint) [[ ${#DF[@]} -gt 0 ]] ;;
     links) [[ ${#MD[@]} -gt 0 ]] ;;
@@ -381,6 +383,7 @@ check_shellcheck() {
 
 check_tests() { heavy "tools/tests/test-import-layer.sh"; }
 check_import_lock() { (cd "${ROOT}" && tools/check-import-lock.sh); }
+check_dependabot() { (cd "${ROOT}" && tools/check-dependabot.sh); }
 
 check_actionlint() {
   docker_ok || { echo "docker is not available for the pinned actionlint image"; return 77; }
