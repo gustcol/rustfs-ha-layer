@@ -50,6 +50,9 @@ helm/rustfs-ha/
   - templates/networkpolicy.yaml: added, optional (networkPolicy.enabled, default false).
   - templates/statefulset.yaml: topology spread constraints without a labelSelector get the
     chart's selector labels.
+  - templates/tests/test-connection.yaml: the helm test pod carries no selector labels, so the
+    required pod anti-affinity cannot leave it unschedulable, and it runs with the chart's
+    security context.
   - values-production.yaml: the ingress host serves the S3 API, the console is off, the
     certificate issuer must be set, and the spread constraint no longer selects the label
     upstream's chart name produces (app.kubernetes.io/name: rustfs), which no pod of this

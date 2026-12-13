@@ -19,5 +19,6 @@ added templates/prometheusrule-ha.yaml
 changed templates/pvc.yaml
 changed templates/service.yaml
 changed templates/statefulset.yaml
+changed templates/tests/test-connection.yaml
 added values-production.yaml
 changed values.yaml
