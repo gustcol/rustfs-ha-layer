@@ -1,0 +1,27 @@
+run_name=20261213-minio
+host_label=host-b
+image_label=minio-2025-10-15
+server_kind=minio
+server_image=coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
+transport=plain
+scheme=http
+sse=none
+key_backend=none
+topology=single
+profile=quick
+duration_s=20
+warmup_s=5
+reps=3
+seed=20261212
+concs=1 16 64
+sizes=4KiB 64KiB 1MiB 16MiB
+workloads=put get range mixed list mpart http1
+server_ncpu=16
+client_ncpu=16
+server_mem_limit=24g
+client_mem_limit=16g
+bg_max_busy_pct=30
+host_cpus=128
+container_extra_args=--security-opt apparmor=rustfs-hardening-default
+client_godebug=none
+server_idle_cores=0.000

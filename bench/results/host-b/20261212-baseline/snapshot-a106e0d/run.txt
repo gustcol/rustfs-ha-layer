@@ -1,0 +1,24 @@
+run_name=baseline-snapshot
+host_label=host-b
+image_label=snapshot-a106e0d
+transport=plain
+scheme=http
+sse=none
+key_backend=none
+topology=single
+profile=quick
+duration_s=15
+warmup_s=3
+reps=3
+seed=20261212
+concs=1 16 64
+sizes=4KiB 1MiB 16MiB
+workloads=put get range mixed list mpart http1
+server_ncpu=16
+client_ncpu=16
+server_mem_limit=24g
+client_mem_limit=16g
+bg_max_busy_pct=30
+client_godebug=none
+server_idle_cores=0.005
+container_extra_args=--security-opt apparmor=unconfined (host AppArmor default profile denies socketpair; see README)

@@ -1,0 +1,79 @@
+{
+  "cpu": {
+    "cores_per_socket": "64",
+    "flags_absent": [
+      "vaes",
+      "vpclmulqdq",
+      "avx512f"
+    ],
+    "flags_present": [
+      "aes",
+      "pclmulqdq",
+      "avx2",
+      "sha_ni"
+    ],
+    "governor": "performance",
+    "l3_cache": "256 MiB (16 instances)",
+    "logical_cpus": "128",
+    "model": "AMD Ryzen Threadripper PRO 3995WX 64-Cores",
+    "numa_cpu_layout": {
+      "NUMA node0 CPU(s)": "0-127"
+    },
+    "numa_nodes": "1",
+    "smt_active": "1",
+    "sockets": "1",
+    "threads_per_core": "2"
+  },
+  "date_utc": "2026-12-12T21:00:23Z",
+  "docker_version": "29.10.0",
+  "host_label": "host-a",
+  "kernel": "6.8.0-137-generic",
+  "memory_gib": 499.1,
+  "notes": {
+    "cpu": "64-core x86-64 workstation-class CPU, SMT on, one physical core per used logical CPU",
+    "image_label": "upstream-1.0.7",
+    "key_backend": "openbao/openbao:2.6.6",
+    "storage": "ext4 on a single NVMe SSD"
+  },
+  "server_image": {
+    "created": "2026-11-26T11:58:41.540625681Z",
+    "id": "sha256:4e6d414b92e62aa96a4a1b7bbe7e2f147f661ea23ffc11b3faef7e2c69a97b2e",
+    "labels": {
+      "build-date": "",
+      "description": "RustFS is a distributed object storage system written in Rust, supporting erasure coding, multi-tenant management, and observability.",
+      "license": "Apache-2.0",
+      "maintainer": "RustFS Team <dev@rustfs.com>",
+      "name": "RustFS",
+      "org.opencontainers.image.title": "RustFS,org.opencontainers.image.description=RustFS distributed object storage system,org.opencontainers.image.version=1.0.7,org.opencontainers.image.revision=03c8a1733d57a6ffc3095f63f765d396f5d04a3a,org.opencontainers.image.source=https://github.com/rustfs/rustfs,org.opencontainers.image.created=2026-11-26T11:58:29Z,org.opencontainers.image.build-type=release",
+      "release": "1.0.7",
+      "summary": "High-performance distributed object storage system compatible with S3 API",
+      "url": "https://rustfs.com",
+      "vcs-ref": "",
+      "vendor": "RustFS Team",
+      "version": "v1.0.7"
+    },
+    "reference": "rustfs/rustfs:1.0.7",
+    "repo_digests": [
+      "rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c"
+    ]
+  },
+  "source_commit": "upstream-image",
+  "storage": {
+    "filesystem": "ext4",
+    "fs_free_gib": 3030,
+    "fs_size_gib": 3665
+  },
+  "tool_versions_raw": [
+    "oha 1.17.0",
+    "/out/warp: go1.25.14",
+    "\tmod\tgithub.com/minio/warp\tv1.8.2\th1:dXJmvw6SvpWzuXh+QP9VwdqeoVpKWaRJuqYyqU1nLyc="
+  ],
+  "tools_image": {
+    "created": "2026-12-12T17:17:44.499937318+01:00",
+    "id": "sha256:7ce912348b07b6b7da5a7e0ddf29fdcaa47cd88e676a317a8b12cada2834e70c",
+    "labels": {},
+    "reference": "rustfsha-encperf-tools:1",
+    "repo_digests": []
+  },
+  "warp_go_toolchain": "go1.25.14"
+}

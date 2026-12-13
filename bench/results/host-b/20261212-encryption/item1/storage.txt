@@ -1,0 +1,7 @@
+fstype=zfs
+sync=standard
+compression=lz4
+recordsize=16K
+logbias=latency
+primarycache=all
+atime=off

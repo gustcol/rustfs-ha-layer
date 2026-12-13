@@ -12,6 +12,9 @@ in [README.md](README.md) says what was tested and what was not.
 
 ### Added
 
+- A single-node performance comparison with MinIO, with its harness changes and raw summaries
+  (`bench/results/BENCHMARK-MINIO.md`).
+
 Topologies and HAProxy
 - Compose stacks for a four-node distributed cluster behind HAProxy 3.2, and for one writer with
   read-only replicas, with an HAProxy response cache and with RustFS's object data cache as variants.
@@ -244,7 +247,8 @@ See [docs/HISTORY.md](docs/HISTORY.md) and [docs/PORTING-1.0.7.md](docs/PORTING-
   none yet for nine BusyBox findings in the HAProxy 3.2.28 image.
 - No cloud result for the external key services is from a real account, and the YubiHSM 2 and the
   consumer profile were each run on one host.
-- Encrypted path performance is only partly measured (see the README), and the performance harness has no published results.
+- Encrypted path performance is only partly measured (see the README). Performance results are single-node,
+  from a shared host, and the MinIO comparison used a third-party MinIO rebuild.
 - The Helm chart was installed and tested on a kind cluster only. The cert-manager Certificate and
   Ingress path and the PrometheusRule were not installed, and the chart default of four drives per pod
   fails when the drives share one disk (use `drivesPerNode: 1` there).

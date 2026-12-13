@@ -190,10 +190,15 @@ def summarize_oha(cell_dir: str) -> dict[str, Any]:
     status = d.get("statusCodeDistribution", {})
     bad = sum(v for k, v in status.items() if not k.startswith("2"))
     err_dist = d.get("errorDistribution", {})
-    errors = bad + sum(err_dist.values())
+    # oha cancels the requests still in flight when -z expires (unless -w is given) and lists them
+    # as "aborted due to deadline". They are not server errors, so they are counted separately.
+    aborted = sum(v for k, v in err_dist.items() if "deadline" in k)
+    errors = bad + sum(err_dist.values()) - aborted
     out: dict[str, Any] = {
         "tool": "oha",
-        "ops": int(s["total"] * s["successRate"]),
+        # summary.total is the run time in seconds, not a request count
+        "ops": sum(v for k, v in status.items() if k.startswith("2")),
+        "aborted_at_deadline": aborted,
         "ops_per_s": s["requestsPerSec"],
         "mib_per_s": s["sizePerSec"] / 2**20,
         "bytes": s.get("totalData", 0),
@@ -230,6 +235,8 @@ def summarize_cell(cell_dir: str) -> int:
     t0, t1 = (window[0], window[1]) if window else (0.0, 0.0)
     res = resource_stats(samples, t0, t1, meta, whole)
     result["resources"] = res
+    if window:
+        result["window_epoch"] = list(window)
     result.pop("window", None)
     # Cores in use divided by GiB per second moved gives core-seconds per GiB. Both are rates, so
     # the answer does not depend on the sampler boundaries matching the measured window.

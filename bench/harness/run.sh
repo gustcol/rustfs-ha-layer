@@ -20,6 +20,7 @@ source "$PIN_FILE"
 
 : "${SERVER_IMAGE:?set SERVER_IMAGE (a local image reference)}"
 TOOLS_IMAGE="${TOOLS_IMAGE:-rustfsha-perf-tools:warp1.8.2-oha1.17.0}"
+SERVER_KIND="${SERVER_KIND:-rustfs}"   # rustfs | minio (what SERVER_IMAGE contains)
 TRANSPORT="${TRANSPORT:-plain}"     # plain | tls-classical | tls-hybrid
 SSE="${SSE:-none}"                  # none | sse-s3 | sse-c | sse-kms (bucket default, needs KMS_KEY_ID)
 KEY_BACKEND="${KEY_BACKEND:-none}"  # label only: none | local | kms | hsm ...
@@ -43,6 +44,7 @@ HTTP1_SIZES="${HTTP1_SIZES:-4KiB 1MiB}"
 MIXED_SIZE="${MIXED_SIZE:-1MiB}"
 SEED="${SEED:-20261212}"
 PORT="${PORT:-19431}"
+CONSOLE_PORT="${CONSOLE_PORT:-$((PORT + 1))}"   # minio only
 REGION="${REGION:-us-east-1}"
 BUCKET="${BUCKET:-rustfsha-perf}"
 BG_MAX_BUSY="${BG_MAX_BUSY:-30}"    # percent busy on our cores before a cell starts
@@ -62,6 +64,7 @@ EXTRA_DOCKER_ARGS=(${CONTAINER_EXTRA_ARGS:-})
 SERVER_NAME=rustfsha-perf-server
 CLIENT_NAME=rustfsha-perf-client
 ENV_FILE="$WORK_ROOT/.env"
+SERVER_ENV_FILE="$ENV_FILE"   # what the server container reads; for minio it is $WORK_ROOT/.env.minio
 CLIENT_ENV_FILE="$WORK_ROOT/.env.client"
 
 case "$TRANSPORT" in
@@ -69,6 +72,12 @@ case "$TRANSPORT" in
     tls-classical | tls-hybrid) SCHEME=https ;;
     *) die "TRANSPORT must be plain, tls-classical or tls-hybrid" ;;
 esac
+case "$SERVER_KIND" in rustfs | minio) ;; *) die "SERVER_KIND must be rustfs or minio" ;; esac
+if [ "$SERVER_KIND" = minio ]; then
+    # The MinIO side is plain HTTP, no encryption, defaults only. Anything else was not set up or checked.
+    [ "$TRANSPORT" = plain ] || die "SERVER_KIND=minio supports TRANSPORT=plain only"
+    [ "$SSE" = none ] || die "SERVER_KIND=minio supports SSE=none only"
+fi
 case "$SSE" in none | sse-s3 | sse-c | sse-kms) ;; *) die "SSE must be none, sse-s3, sse-c or sse-kms" ;; esac
 case "$TOPOLOGY" in
     single) ;;
@@ -132,6 +141,9 @@ docker image inspect "$SERVER_IMAGE" > /dev/null 2>&1 || die "server image $SERV
 docker image inspect "$TOOLS_IMAGE" > /dev/null 2>&1 \
     || die "tools image $TOOLS_IMAGE not found; build it: docker build -t $TOOLS_IMAGE $HARNESS_DIR/tools"
 if (echo > "/dev/tcp/127.0.0.1/$PORT") 2> /dev/null; then die "port $PORT on loopback is already in use"; fi
+if [ "$SERVER_KIND" = minio ] && (echo > "/dev/tcp/127.0.0.1/$CONSOLE_PORT") 2> /dev/null; then
+    die "console port $CONSOLE_PORT on loopback is already in use"
+fi
 for n in "$SERVER_NAME" "$CLIENT_NAME"; do
     if docker inspect "$n" > /dev/null 2>&1; then die "container $n already exists; remove it first (it is ours)"; fi
 done
@@ -152,6 +164,15 @@ SECRET_KEY=$(sed -n 's/^RUSTFS_SECRET_KEY=//p' "$ENV_FILE")
     echo "WARP_SECRET_KEY=$SECRET_KEY"
 } > "$CLIENT_ENV_FILE"
 chmod 600 "$CLIENT_ENV_FILE"
+if [ "$SERVER_KIND" = minio ]; then
+    # Same generated credentials, under the names MinIO reads. Never on the command line.
+    SERVER_ENV_FILE="$WORK_ROOT/.env.minio"
+    {
+        echo "MINIO_ROOT_USER=$ACCESS_KEY"
+        echo "MINIO_ROOT_PASSWORD=$SECRET_KEY"
+    } > "$SERVER_ENV_FILE"
+    chmod 600 "$SERVER_ENV_FILE"
+fi
 export ACCESS_KEY SECRET_KEY REGION
 
 DATA_DIR="$DATA_ROOT/data"
@@ -230,19 +251,26 @@ start_server() {
     local -a extra=()
     local kv
     for kv in $SERVER_EXTRA_ENV; do extra+=(-e "$kv"); done
+    local -a srv_env=() srv_cmd=()
+    if [ "$SERVER_KIND" = minio ]; then
+        srv_cmd=(server /data --address "127.0.0.1:$PORT" --console-address "127.0.0.1:$CONSOLE_PORT")
+    else
+        srv_env=(-e "RUSTFS_ADDRESS=127.0.0.1:$PORT" -e RUSTFS_VOLUMES=/data -e RUSTFS_CONSOLE_ENABLE=false
+            -e RUSTFS_OBS_LOGGER_LEVEL=error)
+    fi
     docker run -d --name "$SERVER_NAME" --network host "${EXTRA_DOCKER_ARGS[@]+"${EXTRA_DOCKER_ARGS[@]}"}" \
         --cpuset-cpus "$SERVER_CPUS" --cpuset-mems "$SERVER_MEMS" --cpus "$SERVER_NCPU" \
         --memory "$SERVER_MEM_LIMIT" --memory-swap "$SERVER_MEM_LIMIT" \
         --ulimit nofile=65536:65536 \
-        --env-file "$ENV_FILE" \
-        -e "RUSTFS_ADDRESS=127.0.0.1:$PORT" -e RUSTFS_VOLUMES=/data -e RUSTFS_CONSOLE_ENABLE=false \
-        -e RUSTFS_OBS_LOGGER_LEVEL=error \
+        --env-file "$SERVER_ENV_FILE" \
+        "${srv_env[@]+"${srv_env[@]}"}" \
         "${SERVER_TLS_ARGS[@]+"${SERVER_TLS_ARGS[@]}"}" "${extra[@]+"${extra[@]}"}" \
-        -v "$DATA_DIR:/data" "$SERVER_IMAGE" > /dev/null
+        -v "$DATA_DIR:/data" "$SERVER_IMAGE" "${srv_cmd[@]+"${srv_cmd[@]}"}" > /dev/null
     STARTED+=("$SERVER_NAME")
-    local i
+    local i ready_path=/health/ready
+    [ "$SERVER_KIND" = minio ] && ready_path=/minio/health/ready
     for i in $(seq 1 90); do
-        if curl -sf "${CURL_TLS[@]+"${CURL_TLS[@]}"}" "$BASE_URL/health/ready" > /dev/null 2>&1; then
+        if curl -sf "${CURL_TLS[@]+"${CURL_TLS[@]}"}" "$BASE_URL$ready_path" > /dev/null 2>&1; then
             log "Server ready after ${i}s"
             return 0
         fi
@@ -399,6 +427,8 @@ run_cell() {
     echo "run_name=$RUN_NAME"
     echo "host_label=$HOST_LABEL"
     echo "image_label=$IMAGE_LABEL"
+    echo "server_kind=$SERVER_KIND"
+    echo "server_image=$SERVER_IMAGE"
     echo "transport=$TRANSPORT"
     echo "scheme=$SCHEME"
     echo "sse=$SSE"
@@ -433,7 +463,7 @@ echo "server_idle_cores=$(awk -v a="$idle_a" -v b="$idle_b" 'BEGIN { printf "%.3
 python3 "$HARNESS_DIR/manifest.py" --out "$OUT_DIR/manifest.json" --host-label "$HOST_LABEL" \
     --data-root "$DATA_ROOT" --server-image "$SERVER_IMAGE" --tools-image "$TOOLS_IMAGE" \
     --source-commit "$SOURCE_COMMIT" --note "storage=${STORAGE_NOTE:-}" --note "cpu=${CPU_NOTE:-}" \
-    --note "key_backend=$KEY_BACKEND" --note "image_label=$IMAGE_LABEL"
+    --note "key_backend=$KEY_BACKEND" --note "image_label=$IMAGE_LABEL" --note "server_kind=$SERVER_KIND"
 
 total=$(plan | wc -l | tr -d ' ')
 n=0

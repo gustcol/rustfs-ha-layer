@@ -1,0 +1,109 @@
+{
+  "cpu": {
+    "cores_per_socket": "64",
+    "flags_absent": [
+      "avx512f"
+    ],
+    "flags_present": [
+      "aes",
+      "vaes",
+      "vpclmulqdq",
+      "pclmulqdq",
+      "avx2",
+      "sha_ni"
+    ],
+    "governor": "performance",
+    "l3_cache": "512 MiB (16 instances)",
+    "logical_cpus": "128",
+    "model": "AMD EPYC 7T83 64-Core Processor",
+    "numa_cpu_layout": {
+      "NUMA node0 CPU(s)": "0-15",
+      "NUMA node1 CPU(s)": "16-31",
+      "NUMA node2 CPU(s)": "32-47",
+      "NUMA node3 CPU(s)": "48-63",
+      "NUMA node4 CPU(s)": "64-79",
+      "NUMA node5 CPU(s)": "80-95",
+      "NUMA node6 CPU(s)": "96-111",
+      "NUMA node7 CPU(s)": "112-127"
+    },
+    "numa_nodes": "8",
+    "smt_active": "0",
+    "sockets": "2",
+    "threads_per_core": "1"
+  },
+  "date_utc": "2026-12-13T09:32:42Z",
+  "docker_version": "26.1.5+dfsg1",
+  "host_label": "host-b",
+  "kernel": "7.0.14-31-pve",
+  "memory_gib": 503.6,
+  "notes": {
+    "cpu": "64-core x86-64 server CPU, SMT off",
+    "image_label": "minio-2025-10-15",
+    "key_backend": "none",
+    "server_kind": "minio",
+    "storage": "striped NVMe SSDs in one ZFS pool, lz4 compression, 16K recordsize"
+  },
+  "server_image": {
+    "created": "2025-10-27T15:37:25.372265378Z",
+    "id": "sha256:e198a3d710c982c7b1f31dbd43f330204c6cf0527eb04ab906076970c5ec815d",
+    "labels": {
+      "architecture": "x86_64",
+      "build-date": "2025-10-15T07:57:30Z",
+      "com.redhat.component": "ubi9-micro-container",
+      "com.redhat.license_terms": "https://www.redhat.com/en/about/red-hat-end-user-license-agreements#UBI",
+      "cpe": "cpe:/a:redhat:enterprise_linux:9::appstream",
+      "description": "MinIO object storage is fundamentally different. Designed for performance and the S3 API, it is 100% open-source. MinIO is ideal for large, private cloud environments with stringent security requirements and delivers mission-critical availability across a diverse range of workloads.",
+      "distribution-scope": "public",
+      "io.buildah.version": "1.41.4",
+      "io.k8s.description": "Very small image which doesn't install the package manager.",
+      "io.k8s.display-name": "Red Hat Universal Base Image 9 Micro",
+      "io.openshift.expose-services": "",
+      "maintainer": "MinIO Inc <dev@min.io>",
+      "name": "MinIO",
+      "org.opencontainers.image.licenses": "AGPL-3.0",
+      "org.opencontainers.image.revision": "da2e68be8d27b8fc647e4849048e9b39990407c6",
+      "org.opencontainers.image.source": "https://github.com/minio/minio",
+      "org.opencontainers.image.version": "RELEASE.2025-10-15T17-29-55Z",
+      "release": "RELEASE.2025-10-15T17-29-55Z",
+      "summary": "MinIO is a High Performance Object Storage, API compatible with Amazon S3 cloud storage service.",
+      "url": "https://catalog.redhat.com/en/search?searchType=containers",
+      "vcs-ref": "da2e68be8d27b8fc647e4849048e9b39990407c6",
+      "vcs-type": "git",
+      "vendor": "MinIO Inc <dev@min.io>",
+      "version": "RELEASE.2025-10-15T17-29-55Z"
+    },
+    "reference": "coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9",
+    "repo_digests": [
+      "coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9",
+      "mirror.gcr.io/coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9"
+    ]
+  },
+  "source_commit": "unknown",
+  "storage": {
+    "filesystem": "zfs",
+    "fs_free_gib": 31147,
+    "fs_size_gib": 31147,
+    "zfs_arc_max_gib": 253.0,
+    "zfs_properties": {
+      "atime": "off",
+      "compression": "lz4",
+      "compressratio": "1.04x",
+      "primarycache": "all",
+      "recordsize": "16K",
+      "sync": "standard"
+    }
+  },
+  "tool_versions_raw": [
+    "oha 1.17.0",
+    "/out/warp: go1.25.14",
+    "\tmod\tgithub.com/minio/warp\tv1.8.2\th1:dXJmvw6SvpWzuXh+QP9VwdqeoVpKWaRJuqYyqU1nLyc="
+  ],
+  "tools_image": {
+    "created": "2026-12-12T17:16:26.864968312+01:00",
+    "id": "sha256:de213ddcec8793c34797a715d97ec8438d896cb55a22993ce5c7c9b1a763c749",
+    "labels": {},
+    "reference": "rustfsha-encperf-tools:1",
+    "repo_digests": []
+  },
+  "warp_go_toolchain": "go1.25.14"
+}

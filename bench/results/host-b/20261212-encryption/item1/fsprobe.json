@@ -1,0 +1,1 @@
+{"count": 400, "block_bytes": 4096, "fsync_p50_ms": 2.21, "fsync_p90_ms": 4.865, "fsync_p99_ms": 9.028, "fsync_max_ms": 505.805, "fdatasync_p50_ms": 3.237, "fdatasync_p90_ms": 5.543, "fdatasync_p99_ms": 9.222, "fdatasync_max_ms": 68.278}

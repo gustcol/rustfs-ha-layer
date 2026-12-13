@@ -1,0 +1,95 @@
+{
+  "cpu": {
+    "cores_per_socket": "64",
+    "flags_absent": [
+      "avx512f"
+    ],
+    "flags_present": [
+      "aes",
+      "vaes",
+      "vpclmulqdq",
+      "pclmulqdq",
+      "avx2",
+      "sha_ni"
+    ],
+    "governor": "performance",
+    "l3_cache": "512 MiB (16 instances)",
+    "logical_cpus": "128",
+    "model": "AMD EPYC 7T83 64-Core Processor",
+    "numa_cpu_layout": {
+      "NUMA node0 CPU(s)": "0-15",
+      "NUMA node1 CPU(s)": "16-31",
+      "NUMA node2 CPU(s)": "32-47",
+      "NUMA node3 CPU(s)": "48-63",
+      "NUMA node4 CPU(s)": "64-79",
+      "NUMA node5 CPU(s)": "80-95",
+      "NUMA node6 CPU(s)": "96-111",
+      "NUMA node7 CPU(s)": "112-127"
+    },
+    "numa_nodes": "8",
+    "smt_active": "0",
+    "sockets": "2",
+    "threads_per_core": "1"
+  },
+  "date_utc": "2026-12-12T15:39:13Z",
+  "docker_version": "26.1.5+dfsg1",
+  "host_label": "host-b",
+  "kernel": "7.0.14-31-pve",
+  "memory_gib": 503.6,
+  "notes": {
+    "cpu": "2 x AMD EPYC 7T83 (Zen 3), SMT off",
+    "image_label": "upstream-1.0.7",
+    "key_backend": "none",
+    "storage": "3 consumer NVMe SSDs striped in one ZFS pool, lz4 compression, 16K recordsize"
+  },
+  "server_image": {
+    "created": "2026-11-26T11:58:41.540625681Z",
+    "id": "sha256:4e6d414b92e62aa96a4a1b7bbe7e2f147f661ea23ffc11b3faef7e2c69a97b2e",
+    "labels": {
+      "build-date": "",
+      "description": "RustFS is a distributed object storage system written in Rust, supporting erasure coding, multi-tenant management, and observability.",
+      "license": "Apache-2.0",
+      "maintainer": "RustFS Team <dev@rustfs.com>",
+      "name": "RustFS",
+      "org.opencontainers.image.title": "RustFS,org.opencontainers.image.description=RustFS distributed object storage system,org.opencontainers.image.version=1.0.7,org.opencontainers.image.revision=03c8a1733d57a6ffc3095f63f765d396f5d04a3a,org.opencontainers.image.source=https://github.com/rustfs/rustfs,org.opencontainers.image.created=2026-11-26T11:58:29Z,org.opencontainers.image.build-type=release",
+      "release": "1.0.7",
+      "summary": "High-performance distributed object storage system compatible with S3 API",
+      "url": "https://rustfs.com",
+      "vcs-ref": "",
+      "vendor": "RustFS Team",
+      "version": "v1.0.7"
+    },
+    "reference": "rustfs/rustfs:1.0.7",
+    "repo_digests": [
+      "rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c"
+    ]
+  },
+  "source_commit": "upstream-1.0.7",
+  "storage": {
+    "filesystem": "zfs",
+    "fs_free_gib": 31201,
+    "fs_size_gib": 31201,
+    "zfs_arc_max_gib": 253.0,
+    "zfs_properties": {
+      "atime": "off",
+      "compression": "lz4",
+      "compressratio": "1.00x",
+      "primarycache": "all",
+      "recordsize": "16K",
+      "sync": "standard"
+    }
+  },
+  "tool_versions_raw": [
+    "oha 1.17.0",
+    "/out/warp: go1.25.14",
+    "\tmod\tgithub.com/minio/warp\tv1.8.2\th1:dXJmvw6SvpWzuXh+QP9VwdqeoVpKWaRJuqYyqU1nLyc="
+  ],
+  "tools_image": {
+    "created": "2026-12-12T13:56:00.01558517+01:00",
+    "id": "sha256:0fe33d379b0a5bc407bc7e89fa328aae5d0d4a892794ce5ca9b97530ffb4c622",
+    "labels": {},
+    "reference": "rustfsha-perf-tools:warp1.8.2-oha1.17.0",
+    "repo_digests": []
+  },
+  "warp_go_toolchain": "go1.25.14"
+}

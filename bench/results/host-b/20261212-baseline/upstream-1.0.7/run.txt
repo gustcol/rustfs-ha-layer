@@ -1,0 +1,25 @@
+run_name=baseline-upstream-1.0.7
+host_label=host-b
+image_label=upstream-1.0.7
+transport=plain
+scheme=http
+sse=none
+key_backend=none
+topology=single
+profile=quick
+duration_s=15
+warmup_s=3
+reps=3
+seed=20261212
+concs=1 16 64
+sizes=4KiB 1MiB 16MiB
+workloads=put get range mixed list mpart http1
+server_ncpu=16
+client_ncpu=16
+server_mem_limit=24g
+client_mem_limit=16g
+bg_max_busy_pct=30
+host_cpus=128
+container_extra_args=--security-opt apparmor=unconfined
+client_godebug=none
+server_idle_cores=0.001

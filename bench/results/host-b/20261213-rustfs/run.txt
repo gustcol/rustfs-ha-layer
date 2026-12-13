@@ -1,0 +1,27 @@
+run_name=20261213-rustfs
+host_label=host-b
+image_label=upstream-1.0.7
+server_kind=rustfs
+server_image=rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+transport=plain
+scheme=http
+sse=none
+key_backend=none
+topology=single
+profile=quick
+duration_s=20
+warmup_s=5
+reps=3
+seed=20261212
+concs=1 16 64
+sizes=4KiB 64KiB 1MiB 16MiB
+workloads=put get range mixed list mpart http1
+server_ncpu=16
+client_ncpu=16
+server_mem_limit=24g
+client_mem_limit=16g
+bg_max_busy_pct=30
+host_cpus=128
+container_extra_args=--security-opt apparmor=rustfs-hardening-default
+client_godebug=none
+server_idle_cores=0.001

@@ -277,7 +277,25 @@ memory) or about other hardware.
   smaller than the noise, not free.
 
 TLS, combined, durability and key server delay results are pending and are not in this release's numbers.
-Full method and tables: `ENCRYPTION-PERFORMANCE.md` (published with the results).
+Full method and tables: [bench/results/ENCRYPTION-PERFORMANCE.md](bench/results/ENCRYPTION-PERFORMANCE.md).
+
+### Compared with MinIO
+
+One host, one drive, loopback, defaults on both sides, RustFS 1.0.7 against a MinIO community build
+(a third-party rebuild of `RELEASE.2025-10-15T17-29-55Z`, since official community images are no
+longer published). Ratios are medians of three repetitions.
+
+| Workload | Result |
+|---|---|
+| GET 4 KiB and 64 KiB | RustFS about 1.5 times the throughput, at about half the CPU per GiB |
+| LIST at concurrency 16 and 64 | RustFS 3 to 5 times the throughput |
+| GET 1 MiB and 16 MiB | MinIO 1.4 to 2 times the throughput |
+| PUT, mixed, multipart | MinIO higher in most cells, but these cells are noisy |
+| Peak memory | RustFS 0.2 to 1.6 GiB, MinIO 2.4 to 3.4 GiB |
+
+RustFS issues several sync calls per PUT where MinIO issues one, and the MinIO run saw heavier load
+from other tenants of the shared host. Read the limits before quoting a number:
+[bench/results/BENCHMARK-MINIO.md](bench/results/BENCHMARK-MINIO.md).
 
 ## Status by component
 
@@ -302,7 +320,7 @@ the piece is not in this repository yet.
 | Single-application consumer profile | tested with caveats | [docs/CONSUMER-PROFILE.md](docs/CONSUMER-PROFILE.md), [docs/CONSUMER-ACCEPTANCE.md](docs/CONSUMER-ACCEPTANCE.md) | One usage pattern on one shared Linux server. Not tested: versioned buckets, power loss, a second real host, the upgrade procedure. |
 | HA mitigations: write canary, seamless reload, full-disk reserve | tested with caveats | [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md) | One four-node test stack, one run per arm. The KMS failover gap has guidance and alerts only. |
 | Helm chart `rustfs-ha` | tested with caveats | [helm](helm/README.md) | Installed and tested on a kind cluster (four nodes), and CI repeats the install and an S3 round trip on every push. Not tested: a managed cluster, real disks, TLS inside the cluster, the encrypted stack, two-site. |
-| Performance harness | experimental | [bench/harness](bench/harness/README.md) | No results published yet. |
+| Performance harness | tested with caveats | [bench/harness](bench/harness/README.md) | Single-node results on a shared host: the baseline, the encrypted path and the MinIO comparison, in [bench/results](bench/results). |
 | Proxmox Backup Server as a client | not tested | [docs/PBS-INTEGRATION.md](docs/PBS-INTEGRATION.md) | Verified on an earlier RustFS version, not on 1.0.7. |
 
 ## Known issues

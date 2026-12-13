@@ -1,0 +1,3 @@
+fstype=ext4
+device_rotational=0
+device_transport=nvme

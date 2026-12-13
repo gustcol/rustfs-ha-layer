@@ -2,17 +2,76 @@
 # source <name> <commit or content hash> <merge base>
 # file <destination> <source> <source path> <commit or dir> <sha256 of the imported file>
 file	bench/harness/.shellcheckrc	perf-harness	perf-harness/.shellcheckrc	dir	7267330748297b2e01be4f0dc8738d233dfb1e6c6c0f606846a9f927e8f39c36
-file	bench/harness/README.md	perf-harness	perf-harness/README.md	dir	eb935313aad0f5235ad47c817d22eabe0df9f2aa5f8bae096dad93b48a1fb1b6
-file	bench/harness/compare.py	perf-harness	perf-harness/compare.py	dir	054b4d1b9cd2fe48e522004cd45b7c4eed0683e141af1a6eaccd1b87c9c18a46
+file	bench/harness/README.md	perf-harness	perf-harness/README.md	dir	8801f6d0818c42b6bcc135fb18ece54d3394e75bbc3b660e06fa638215be09d6
+file	bench/harness/chain.sh	perf-harness	perf-harness/chain.sh	dir	e6a96d7ac15690ec191e8344435b490ca1c446dd44984aa456e5eb7b92d6ad1c
+file	bench/harness/compare.py	perf-harness	perf-harness/compare.py	dir	fac439a6453dad747d2d1a26bba12c56aadaf96485f8423829300715da4d6c57
+file	bench/harness/delayproxy.py	perf-harness	perf-harness/delayproxy.py	dir	de7a43fbc6191526a89a91ecf000b37b4105bdb7372af22b68ecb1d47dd5008e
+file	bench/harness/fsprobe.py	perf-harness	perf-harness/fsprobe.py	dir	84cdccf2689076d300bad70251fee68b596def5be3a3c8b0e7fab561de7d2706
 file	bench/harness/handshake.sh	perf-harness	perf-harness/handshake.sh	dir	9c22889e22f2188b38fa42744b6e5cd7e41442d51ef67256588c11ce0c762b97
+file	bench/harness/item6.sh	perf-harness	perf-harness/item6.sh	dir	c1b18c3fb1fc5904d14cf2bf8719085615183e205737db272abac6a44577a87d
 file	bench/harness/lib/common.sh	perf-harness	perf-harness/lib/common.sh	dir	8eac672826f730abcb6e9a0fef78151b65492905abf8c4a8abc3c307f1495b71
+file	bench/harness/lib/kms.sh	perf-harness	perf-harness/lib/kms.sh	dir	f0e76152ea0f958aeaaef188c88374326e685310e96bc9f4ee04ab5c261b291a
 file	bench/harness/manifest.py	perf-harness	perf-harness/manifest.py	dir	036bcca0f9f2e0512af6812778680b0eea8f03b3ba6278f85dea6740558b7e8f
+file	bench/harness/paired.py	perf-harness	perf-harness/paired.py	dir	824941efa1fa0028fe9c8b034a5d11570e492179a5a38056a18accf1b867416e
+file	bench/harness/paired.sh	perf-harness	perf-harness/paired.sh	dir	bcdd9cc1fc94bc09f6982dc63934b081459ba425523b4e8b5cd6751b6d2794c9
 file	bench/harness/pin.host-a.conf	perf-harness	perf-harness/pin.host-a.conf	dir	dd072f6fc0173ebe006fb1e02a5ed1647562c8cee63dbfcad8f3e0e9c9a6c603
-file	bench/harness/pin.host-b.conf	perf-harness	perf-harness/pin.host-b.conf	dir	38a0d57a7c29150fbf6500d87fba3c66dd41d430852c3cf09d3b8a4176b80932
+file	bench/harness/pin.host-b.conf	perf-harness	perf-harness/pin.host-b.conf	dir	fc48a487e1a6f4eaff8230c9c65fc896826f235085976fdd5dcfbf313e1a1bc2
 file	bench/harness/presign.py	perf-harness	perf-harness/presign.py	dir	3ada9ca1c011d19da37f3c1e301c7bb274f7aa2cef59a589371d0082ae0bf4ed
-file	bench/harness/run.sh	perf-harness	perf-harness/run.sh	dir	b0103e651897ca4a829fe0f25322f1b29c11e400065502aa985345906722bef2
-file	bench/harness/summarize.py	perf-harness	perf-harness/summarize.py	dir	460eb9c6661911b55517901bc2690faa6f13b24c5cc65d7cd929738a2ec5dd38
-file	bench/harness/tools/Dockerfile	perf-harness	perf-harness/tools/Dockerfile	dir	d730ed937c270430d54455e771578f62ab6347c9626ccfd1ab5f480cf8a0da47
+file	bench/harness/run.sh	perf-harness	perf-harness/run.sh	dir	c03482467ae647e4af83dbdc05e7b4c396e2dccedd81189d338afe45b0784297
+file	bench/harness/suites/item1.sh	perf-harness	perf-harness/suites/item1.sh	dir	e8a6ed55a40ddfd71538b700d0c2614a7d41c8a5f2279b127042fcf12c89f8e1
+file	bench/harness/suites/item23.sh	perf-harness	perf-harness/suites/item23.sh	dir	48c387c4f5f8d1ae3394836ec1eab6889c194d4090efb0ca6396f419ead92e16
+file	bench/harness/suites/item4.sh	perf-harness	perf-harness/suites/item4.sh	dir	8c131277948fb8707ccd8d0a36825790004abcd69b11484a0de1ac71db837c6f
+file	bench/harness/suites/item5.sh	perf-harness	perf-harness/suites/item5.sh	dir	14624fbeb6e4eaa18c67707caa59031749019869c4acee42af51454663b5d281
+file	bench/harness/suites/item7.sh	perf-harness	perf-harness/suites/item7.sh	dir	235b984ae0324c7a3c4a70fb092c6b7d83281b29cc89fefe716cbce7e2aff854
+file	bench/harness/suites/smoke.sh	perf-harness	perf-harness/suites/smoke.sh	dir	be8fc57d37d0e8cf6b2854b17b4f1cce53c230e348c3df4de7b8b14cc4957df1
+file	bench/harness/suites/smoke2.sh	perf-harness	perf-harness/suites/smoke2.sh	dir	9597efec64dca25c5877b5fce537b4c0cd8b63d3fe51a2e209524a5be7e63f5a
+file	bench/harness/summarize.py	perf-harness	perf-harness/summarize.py	dir	6a1fbcc873e7c335540560a9d6c4312c63400bfdf54e3020890808aa49894ee9
+file	bench/harness/tables.py	perf-harness	perf-harness/tables.py	dir	9a00e117da7a808f77b0c3a1f8cf4247e5c14315352cfca635e3b3155f548af5
+file	bench/harness/tools/Dockerfile	perf-harness	perf-harness/tools/Dockerfile	dir	d89694d0f7a74aee26fa81217a62b394be599c5a6a02dc0248201abfa921a77a
+file	bench/harness/tools/connbench/go.mod	perf-harness	perf-harness/tools/connbench/go.mod	dir	777b15814b9ee36b1826609acf17bf8016955fe968e8e851dfeed46f8e987690
+file	bench/harness/tools/connbench/main.go	perf-harness	perf-harness/tools/connbench/main.go	dir	e19557db8ee2a969d392f248150fd9cda0d4455d22f7744463af5ee3bd2f80d4
+file	bench/harness/tools/policies/rustfs-writer.hcl	perf-harness	perf-harness/tools/policies/rustfs-writer.hcl	dir	73873a631b66d2f793a6b68adb4437e95edcf6d1a2b8c11584deb8784123371b
+file	bench/results/BENCHMARK-MINIO.md	perf-results	perf-results/BENCHMARK-MINIO.md	dir	7869a80c5c3fc745480bcb8c520016f2f9460cdd67badabab898ffb1ba78aa46
+file	bench/results/ENCRYPTION-PERFORMANCE.md	perf-results	perf-results/ENCRYPTION-PERFORMANCE.md	dir	1a66180993f0287f30a54f1524c148d7b6eb95948cc0e260eb6a5247a7d24bb6
+file	bench/results/host-a/20261212-encryption/item1/PAIRED.md	perf-results	perf-results/host-a/20261212-encryption/item1/PAIRED.md	dir	49c11b290f399e66376f6d0c240ad0bbce003a89b96f4acfd4d6c5402748ab51
+file	bench/results/host-a/20261212-encryption/item1/TABLES.md	perf-results	perf-results/host-a/20261212-encryption/item1/TABLES.md	dir	17dd16644c3130fba527dcc0704b7e9cb842227111a1f7dc0367b6bf0ecc4b11
+file	bench/results/host-a/20261212-encryption/item1/fsprobe.json	perf-results	perf-results/host-a/20261212-encryption/item1/fsprobe.json	dir	62a8b67327f731f7b44db35d6b1650ea74f0c13e6c78ead290666f81766ac522
+file	bench/results/host-a/20261212-encryption/item1/manifest.json	perf-results	perf-results/host-a/20261212-encryption/item1/manifest.json	dir	cd0a7c5d24d0174fbeb5a527570954a711dc3c74d3fe248aec1bca42f483145c
+file	bench/results/host-a/20261212-encryption/item1/paired.json	perf-results	perf-results/host-a/20261212-encryption/item1/paired.json	dir	c7425c5d6666c2d8146aad881d91c3624a5fa61796b8d17fccb25dfe7271496f
+file	bench/results/host-a/20261212-encryption/item1/run.txt	perf-results	perf-results/host-a/20261212-encryption/item1/run.txt	dir	de9f95c0111dbe0b6ad341a0883c9e1cb4c27513753bd1388578aabf19a276de
+file	bench/results/host-a/20261212-encryption/item1/storage.txt	perf-results	perf-results/host-a/20261212-encryption/item1/storage.txt	dir	80165f1c0e3f7c6e77bf8b1ee0d103a389920db62861ffb255c18d9a8bd9ceee
+file	bench/results/host-b/20261212-baseline/COMPARISON.md	perf-results	perf-results/host-b/20261212-baseline/COMPARISON.md	dir	1534db6ef29f5b083f1809fdeb3b95063c17f2f3a662472cea11a135dce95dee
+file	bench/results/host-b/20261212-baseline/README.md	perf-results	perf-results/host-b/20261212-baseline/README.md	dir	b1e4113a13e1ab9765f3b21c05ca8ab6111cbbbca8ec42ad4565dd27d1a1f96b
+file	bench/results/host-b/20261212-baseline/snapshot-a106e0d/RESUME_NOTE.txt	perf-results	perf-results/host-b/20261212-baseline/snapshot-a106e0d/RESUME_NOTE.txt	dir	48a43c973ec94ba0949f6bfbb8e2f6ca805e694eeb4934638f677ac6a673dfa4
+file	bench/results/host-b/20261212-baseline/snapshot-a106e0d/SUMMARY.md	perf-results	perf-results/host-b/20261212-baseline/snapshot-a106e0d/SUMMARY.md	dir	7f12b5672e64da87ff138c02b29f536c13a378137b254a92125bacfe517441e7
+file	bench/results/host-b/20261212-baseline/snapshot-a106e0d/manifest.json	perf-results	perf-results/host-b/20261212-baseline/snapshot-a106e0d/manifest.json	dir	bc3e605d207635f9ee036fa5155eca1160c3ee8fbb3a53d0eeabccf370852a53
+file	bench/results/host-b/20261212-baseline/snapshot-a106e0d/results.csv	perf-results	perf-results/host-b/20261212-baseline/snapshot-a106e0d/results.csv	dir	7f7f76bb42b6afbcd5e60d6d589031fa9a32c48f99811d0149e3db40d400c28c
+file	bench/results/host-b/20261212-baseline/snapshot-a106e0d/results.json	perf-results	perf-results/host-b/20261212-baseline/snapshot-a106e0d/results.json	dir	24ce39c6c45ac81d532ef6a0787e66f19b8f168680f81f829461da17592208f2
+file	bench/results/host-b/20261212-baseline/snapshot-a106e0d/run.txt	perf-results	perf-results/host-b/20261212-baseline/snapshot-a106e0d/run.txt	dir	a40ec0d4a735bcf9f1ef776538c8103164e406821654fff057e72cfe29a0dfa5
+file	bench/results/host-b/20261212-baseline/upstream-1.0.7/RESUME_NOTE.txt	perf-results	perf-results/host-b/20261212-baseline/upstream-1.0.7/RESUME_NOTE.txt	dir	ed3e6c2f7ffb752d38c96186a5fe9510b9b53e39b67bdeb45815dde7121a05b7
+file	bench/results/host-b/20261212-baseline/upstream-1.0.7/SUMMARY.md	perf-results	perf-results/host-b/20261212-baseline/upstream-1.0.7/SUMMARY.md	dir	94ac7fb1e3788ad18d74cf436623186e07107a427cd2fe91b86e7c02a47a1bb5
+file	bench/results/host-b/20261212-baseline/upstream-1.0.7/manifest.json	perf-results	perf-results/host-b/20261212-baseline/upstream-1.0.7/manifest.json	dir	5a6b394502f7696444930469033ec86c35478312d43512b0b04d13c2345be2dc
+file	bench/results/host-b/20261212-baseline/upstream-1.0.7/results.csv	perf-results	perf-results/host-b/20261212-baseline/upstream-1.0.7/results.csv	dir	882d766b7f0ab2a40810555c3952be507bfd15d50836e9ed5a69a0424b2f0a11
+file	bench/results/host-b/20261212-baseline/upstream-1.0.7/results.json	perf-results	perf-results/host-b/20261212-baseline/upstream-1.0.7/results.json	dir	3b63366ebe97395a6a19edec162dceaa0b9eb3ce426700dd919794b94c25574d
+file	bench/results/host-b/20261212-baseline/upstream-1.0.7/run.txt	perf-results	perf-results/host-b/20261212-baseline/upstream-1.0.7/run.txt	dir	d49b31ad87ef79e204ac800aaa5f87593e71a5e04f8933bf33dbbafc58781205
+file	bench/results/host-b/20261212-encryption/item1/PAIRED.md	perf-results	perf-results/host-b/20261212-encryption/item1/PAIRED.md	dir	d03c66fa1ac955744c3968c8c9fdf80cfe77e54668cef1991f104e60d155a1a6
+file	bench/results/host-b/20261212-encryption/item1/TABLES.md	perf-results	perf-results/host-b/20261212-encryption/item1/TABLES.md	dir	2cdda697913b8fa3c3fc69ae7ec8aff4d6877fc1189a68dac7928266eccac578
+file	bench/results/host-b/20261212-encryption/item1/fsprobe.json	perf-results	perf-results/host-b/20261212-encryption/item1/fsprobe.json	dir	f6b8c567641724c6825b07e8498a259ff4506f68527481f24c84fc7813584b99
+file	bench/results/host-b/20261212-encryption/item1/manifest.json	perf-results	perf-results/host-b/20261212-encryption/item1/manifest.json	dir	51be547daf3b10b0c5becac32343f050fb8b65ebd610e98073e6ea09822cb783
+file	bench/results/host-b/20261212-encryption/item1/paired.json	perf-results	perf-results/host-b/20261212-encryption/item1/paired.json	dir	0d7ac323b92499438e2275d1f2ca46d60e1bf4c81ab8adfff72e48d893cae809
+file	bench/results/host-b/20261212-encryption/item1/run.txt	perf-results	perf-results/host-b/20261212-encryption/item1/run.txt	dir	bd1e8bab0f1aeb345ad1651b297a018337250cf1d02bd0d180db166f51b726b9
+file	bench/results/host-b/20261212-encryption/item1/storage.txt	perf-results	perf-results/host-b/20261212-encryption/item1/storage.txt	dir	89086ea97a182ba3d8b84b537ef01bb06ecda535adff7bd0e15ac3dc2d71df6f
+file	bench/results/host-b/20261213-minio/SUMMARY.md	perf-results	perf-results/host-b/20261213-minio/SUMMARY.md	dir	3a66fd8543a80adf674ee5c1f95eec7daf2eb79e265ae83e06c5a3bfa62f8780
+file	bench/results/host-b/20261213-minio/manifest.json	perf-results	perf-results/host-b/20261213-minio/manifest.json	dir	1b7612f0ed91e65f8dffeb9ec1a6096aaa81c97e8a7245d1c757c1a203fb0b8b
+file	bench/results/host-b/20261213-minio/results.csv	perf-results	perf-results/host-b/20261213-minio/results.csv	dir	452e1073f776c350ba0faa6cd3e2f4a3bcbf4fcaa76020c05811f01448133c9e
+file	bench/results/host-b/20261213-minio/results.json	perf-results	perf-results/host-b/20261213-minio/results.json	dir	3f0518f5f838915d6107559e4bb4eefd17579ecb5754aab82aa527d42b2ac405
+file	bench/results/host-b/20261213-minio/run.txt	perf-results	perf-results/host-b/20261213-minio/run.txt	dir	951586fae96036c3572f2d17b37e09ae5d25d290533291be38ef7509b517ff97
+file	bench/results/host-b/20261213-rustfs/SUMMARY.md	perf-results	perf-results/host-b/20261213-rustfs/SUMMARY.md	dir	9b924159a4e696298eb3510d1df3ae3ebd761c885ee381251ac063d6d4139d72
+file	bench/results/host-b/20261213-rustfs/manifest.json	perf-results	perf-results/host-b/20261213-rustfs/manifest.json	dir	a87beae60b92d523a3f15ad193774b1165834cee64ed207a9872dee30f50a700
+file	bench/results/host-b/20261213-rustfs/results.csv	perf-results	perf-results/host-b/20261213-rustfs/results.csv	dir	8216c540466e6822df6a94369e55b38127897564d2aaebf8144d28e28906a3f2
+file	bench/results/host-b/20261213-rustfs/results.json	perf-results	perf-results/host-b/20261213-rustfs/results.json	dir	951b6660e811914dda8bee09da276191358dc0a583aef9f1df5ec473ba187038
+file	bench/results/host-b/20261213-rustfs/run.txt	perf-results	perf-results/host-b/20261213-rustfs/run.txt	dir	b0a73a307e1f119ae7791e69ee9badb7d651b5167e07e86ef9444116470c21a5
+file	bench/results/host-b/COMPARISON-MINIO.md	perf-results	perf-results/host-b/COMPARISON-MINIO.md	dir	3397cf670068983502a3404971607fc60116d1159aedc6a7a14ae1242a31a281
 file	deploy/compose/.env.example	ha-layer	.docker/compose/.env.example	3af75b754de8a5b156435b71f6ddcab47c35e0ec	7b2661acf4142dad491f8ea7f48cd999212dd5c76446933d7533cda803085550
 file	deploy/compose/README.md	ha-layer	.docker/compose/README.md	3af75b754de8a5b156435b71f6ddcab47c35e0ec	54e450d2acb8c333f0433136b3ce4beebe2641b67def32b1b24f8ecbafba5aff
 file	deploy/compose/cached.yaml	ha-layer	.docker/compose/docker-compose.test-cached.yaml	3af75b754de8a5b156435b71f6ddcab47c35e0ec	c8f3e7f4cd13d334be0c3c4cc8de7146e39832f6ec6b699a1661aa39c3261772
@@ -468,6 +527,6 @@ source	ha-layer	3af75b754de8a5b156435b71f6ddcab47c35e0ec	03c8a1733d57a6ffc3095f6
 source	ha-mitigations	c926cc63948e130e2bee759decab5e653f2eaa13	661ed35872758f345b6bb63d10af4573db4fb6aa
 source	ha-observability	5021a5ea23692b6cf81d76d40e8f9005eb095754	03c8a1733d57a6ffc3095f63f765d396f5d04a3a
 source	hsm-yubihsm	262031106ac5932270801e48927f11d2a29a2a37	03c8a1733d57a6ffc3095f63f765d396f5d04a3a
-source	perf-harness	content:fde8a80bef9c55500a9b47a4d4dd902aa813521357e4d1789afdd744df322214	-
-source	perf-results	content:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	-
+source	perf-harness	content:2c250104589df59454829aea3a9160b187ab796a882abf628ceb0ebfa24a72d6	-
+source	perf-results	content:e7a6cff3fa83eb50ae1cba75f83315faa922bd5731494a8ec1924a558ae09d46	-
 source	two-site-replication	754cf4fd7e5b3082eb3321d0f0d8fc4c09d44608	03c8a1733d57a6ffc3095f63f765d396f5d04a3a
