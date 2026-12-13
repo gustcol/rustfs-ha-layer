@@ -18,7 +18,7 @@ services:
     # base compose stacks: trim, at least 32 characters, extra lines are old keys) and
     # exported for the RustFS process only, so it is not in docker inspect. The image
     # is unmodified; the wrapper fails closed.
-    entrypoint: ["/bin/sh", "/opt/tls/iam-key-entrypoint.sh", "--image-entrypoint"]
+    entrypoint: ["/bin/sh", "/usr/local/bin/iam-key-entrypoint.sh", "--image-entrypoint"]
     command: ["rustfs"]
     user: "10001:10001"
     restart: "no"
@@ -57,6 +57,8 @@ services:
       - path: ${TWOSITE_HOME}/etc/extra-a.env
         required: false
     volumes:
+      # bind-mounted read-only from the host, so the server process cannot rewrite it
+      - ${TWOSITE_HOME}/scripts/server/iam-key-entrypoint.sh:/usr/local/bin/iam-key-entrypoint.sh:ro
       - rustfsha-twosite-a-data:/data
       - rustfsha-twosite-a-tls:/opt/tls:ro
       - rustfsha-twosite-a-logs:/logs

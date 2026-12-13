@@ -4,6 +4,8 @@
 #   canary_access_key, canary_secret_key the canary's own user, limited to the canary bucket
 #   iam_master_key                       random hex, 48 characters; RustFS encrypts IAM records (users, secret keys) with it.
 #                                        Back it up apart from the data; without it the users cannot be read.
+#                                        A wrong (but well formed) key makes the cluster refuse everything, root included,
+#                                        until the original key is back.
 #   metrics_token                        bearer token for a metrics scraper (give it to Prometheus)
 #   metrics_auth                         the same token as an "Bearer <token>" line, read by HAProxy (uid 99)
 # Compose bind-mounts a file secret with the host file's owner and mode, so the container user

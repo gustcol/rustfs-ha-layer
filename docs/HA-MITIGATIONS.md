@@ -32,6 +32,11 @@ wrapper as the base stacks), which reads the key from the secret file `iam_maste
 process only, so it is not in `docker inspect`. The image is not modified. The file is 48 random hex characters;
 keep a copy apart from the data, because drives without the key cannot be read back as users.
 
+A wrong key fails closed. Starting the nodes with a key that is well formed but not the one the records were written
+with leaves the four-node cluster unhealthy (readiness 503) for at least 240 s in the security test, and even the root
+user gets 503. Nothing is served and nothing is overwritten; starting with the original key restores it. So after a key
+change or a restore, check that the key file is the right one before looking anywhere else.
+
 Check, on the test stack, with the canary user's secret key as the known value. The IAM record is erasure coded, so
 no drive holds the whole key; the check looks for each of six 8 character pieces of the key in plain text on any of
 the four drives. Before (no key): 6 of 6 pieces found, and the record in the file starts with the readable JSON

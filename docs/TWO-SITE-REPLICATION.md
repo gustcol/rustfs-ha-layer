@@ -192,7 +192,7 @@ throwaway OpenBao containers still carry their dev root token in their own
 environment; they exist only for the SSE tests.
 
 The IAM key wrapper is the one the base compose stacks use
-(`scripts/server/iam-key-entrypoint.sh`, copied into the TLS volume): it trims
+(`scripts/server/iam-key-entrypoint.sh`, bind-mounted read-only from the host so the server process cannot rewrite it): it trims
 the key, refuses to start on an empty or whitespace-only file or on a key shorter
 than 32 characters, and treats extra lines as previous keys for rotation. It was
 tested with 40 spaces, an empty file, a short key, a padded key and a rotation
