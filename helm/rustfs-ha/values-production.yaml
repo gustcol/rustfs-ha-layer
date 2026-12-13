@@ -61,8 +61,8 @@ config:
 
 # Tune Tokio runtime for high-throughput workloads
 extraEnv:
-  - name: RUSTFS_RUNTIME_WORKER_THREADS
-    value: "0" # 0 = auto-detect based on CPU cores
+  # RUSTFS_RUNTIME_WORKER_THREADS is left unset on purpose: unset means "use the CPU count", but "0"
+  # makes the server panic at start ("Worker threads cannot be set to 0").
   - name: RUSTFS_RUNTIME_MAX_BLOCKING_THREADS
     value: "4096"
 

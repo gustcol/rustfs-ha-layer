@@ -3,13 +3,23 @@ kind: Pod
 metadata:
   name: "{{ include "rustfs.fullname" . }}-test-connection"
   namespace: {{ .Release.Namespace }}
+  # Not the chart's selector labels: with required pod anti-affinity on app.kubernetes.io/name, a
+  # test pod that carries that label cannot be scheduled on a cluster with as many nodes as replicas.
   labels:
-    {{- include "rustfs.labels" . | nindent 4 }}
+    helm.sh/chart: {{ include "rustfs.chart" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: test
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
   annotations:
     "helm.sh/hook": test
 spec:
+  automountServiceAccountToken: false
+  securityContext:
+    {{- toYaml .Values.podSecurityContext | nindent 4 }}
   containers:
     - name: wget
+      securityContext:
+        {{- toYaml .Values.containerSecurityContext | nindent 8 }}
       image: "{{ .Values.image.initImage.repository }}:{{ .Values.image.initImage.tag }}"
       imagePullPolicy: {{ .Values.image.initImage.pullPolicy }}
       command: ['wget']
