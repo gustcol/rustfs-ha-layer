@@ -41,6 +41,8 @@ services:
     user: "10001:10001"
     restart: unless-stopped
     command: ["python", "-I", "-B", "/monitor/probe.py", "--serve", "9100"]
+    depends_on:
+      rustfs: {condition: service_healthy}
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
       PROBE_TARGETS: ${CONSUMER_ENDPOINT:-http://rustfs:9000}
@@ -53,7 +55,10 @@ services:
     volumes:
       - ./init:/init:ro
       - ./monitor:/monitor:ro
-      - data:/vols/0:ro
+      # Only the multipart and tmp (trash) directories, read-only: the probe cannot read IAM records
+      # or object data. Both directories exist once the node has started (it is healthy first).
+      - {type: volume, source: data, target: /vols/0/multipart, read_only: true, volume: {subpath: .rustfs.sys/multipart}}
+      - {type: volume, source: data, target: /vols/0/tmp, read_only: true, volume: {subpath: .rustfs.sys/tmp}}
     networks: [storage, mon]
     pids_limit: 64
     mem_limit: 128m

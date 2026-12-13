@@ -16,7 +16,7 @@ A short guide for a team that moves one application from MinIO to RustFS. The ev
 Image, pinned by digest and unmodified: `rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c`.
 
 ```sh
-scripts/consumer/gen-secrets.sh /path/to/secrets   # random credentials, mode 0600, owner uid 10001
+scripts/consumer/gen-secrets.sh /path/to/secrets   # random credentials and the IAM master key, mode 0600, owner uid 10001
 export CONSUMER_SECRETS_DIR=/path/to/secrets CONSUMER_BUCKET=app-data
 cd deploy/consumer
 docker compose -f compose.single.yaml up -d        # or compose.cluster.yaml
@@ -26,6 +26,11 @@ The application joins the network named by `CONSUMER_NETWORK` (declare it `exter
 `http://rustfs:9000` with the credentials in `app_access_key` and `app_secret_key`. Nothing is published on the host.
 The console is off. Only port 9000 listens, and it also serves the admin API, which answers 403 to everyone but the
 root account. The root credentials are used by the node and by init only; keep them away from the application.
+
+In the cluster the application network carries only the application and HAProxy; the four nodes sit on a separate
+`backend` network (fixed subnet, see `CONSUMER_BACKEND_SUBNET`), so the application cannot reach a node directly and
+the nodes believe forwarding headers only from HAProxy. A source-IP policy (`aws:SourceIp`) therefore sees the real client
+address and cannot be fooled with `X-Forwarded-For`. Test tools that talk to the nodes must join the backend network.
 
 ## Init and the policy
 
@@ -87,7 +92,7 @@ ACC_NETWORK=the-storage-network scripts/consumer/acceptance.sh
 ```
 
 Optional inputs add checks: `ACC_ROOT_CREDS` (a real second bucket for the denied checks), `ACC_NODE_URLS` (IAM
-propagation, cluster), `ACC_VOLUMES` (erasure bound), `ACC_NODES` (durability setting), `ACC_DESTRUCTIVE=1` (kills the
+propagation, cluster; set `ACC_NETWORK` to the backend network then), `ACC_VOLUMES` (erasure bound), `ACC_NODES` (durability setting), `ACC_DESTRUCTIVE=1` (kills the
 node containers for kill cycles; never on a live system), `ACC_CA` (TLS). It prints one PASS, FAIL or SKIP line per check
 and one final line, and exits non-zero on any failure. It ran in 93 s (single node) and 202 s (cluster).
 
@@ -117,3 +122,13 @@ The drill (`migration-test.sh`, 3,000 objects up to 10 MB with awkward keys) pas
 - Two hosts do not give availability for the loss of a host: a 2 and 2 split loses writes, a 3 and 1 split survives only the
   loss of the single-node side. Use asynchronous bucket replication with manual promotion for a second site; writes in
   the last 1.5 s before a primary loss can be missing there.
+
+## IAM master key
+
+`gen-secrets.sh` also writes `iam_master_key`. RustFS encrypts its stored user records only when that key is set; without it
+the service user's secret key sits in cleartext on the data volumes. The compose files pass the key to the node through an
+entrypoint wrapper, so it does not show in `docker inspect`. Keep the file with the other secrets, give every cluster node
+the same file, and back it up apart from the data: without it the user records cannot be read. The monitoring probe mounts
+only the multipart and tmp directories of the data volume, not the whole volume. The wrapper refuses to start a node with an
+empty, whitespace-only or short (under 32 characters) key. With a wrong but well-formed key the 4-node cluster stays
+unhealthy and even root gets 503 until the right key returns (it fails closed); keep the file and its backup safe.

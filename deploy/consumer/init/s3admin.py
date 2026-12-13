@@ -75,6 +75,7 @@ class Client:
         body: bytes = b"",
         headers: dict[str, str] | None = None,
         anonymous: bool = False,
+        unsigned_headers: dict[str, str] | None = None,
     ) -> Response:
         query = query or {}
         hdrs = {k.lower(): v for k, v in (headers or {}).items()}
@@ -101,6 +102,8 @@ class Client:
             k = _hmac(k, "aws4_request")
             sig = hmac.new(k, sts.encode(), hashlib.sha256).hexdigest()
             hdrs["authorization"] = f"AWS4-HMAC-SHA256 Credential={self.access}/{scope}, SignedHeaders={signed}, Signature={sig}"
+        # sent as given and left out of the signature (for tests of what a proxy or server does with a header)
+        hdrs.update(unsigned_headers or {})
         target = canon_path + (f"?{canon_query}" if canon_query else "")
         conn: http.client.HTTPConnection
         if self.scheme == "https":

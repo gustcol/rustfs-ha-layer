@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What a four-node cluster does when the nodes of one "host" disappear: stop two (2+2 split, one host lost), then three
 # (3+1 split, the big host lost), then one (3+1 split, the small host lost). One host here, so this only imitates the
-# loss by stopping the containers.
+# loss by stopping the containers. <network> must be the cluster's backend network: it reaches the nodes directly.
 #
 #   ha-twohost.sh <network> <endpoint> <bucket> <app.env> <workdir> <node container>x4
 set -euo pipefail

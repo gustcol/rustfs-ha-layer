@@ -26,13 +26,17 @@ check() { # check <id> <detail> <command...>
 export RCLONE_CONFIG_APP_TYPE=s3 RCLONE_CONFIG_APP_PROVIDER=Other RCLONE_CONFIG_APP_ENDPOINT="$S3_ENDPOINT"
 export RCLONE_CONFIG_APP_ACCESS_KEY_ID="$S3_ACCESS_KEY" RCLONE_CONFIG_APP_SECRET_ACCESS_KEY="$S3_SECRET_KEY"
 export RCLONE_CONFIG_APP_FORCE_PATH_STYLE=true RCLONE_CONFIG_APP_NO_CHECK_BUCKET=true
-if [ -n "${S3_CA_FILE:-}" ]; then export RCLONE_CONFIG_APP_CA_CERT="$S3_CA_FILE"; fi
 # shellcheck disable=SC1091
 . /creds/bkp.env
 export RCLONE_CONFIG_BKP_TYPE=s3 RCLONE_CONFIG_BKP_PROVIDER=Other RCLONE_CONFIG_BKP_ENDPOINT="$BKP_ENDPOINT"
 export RCLONE_CONFIG_BKP_ACCESS_KEY_ID="$S3_ACCESS_KEY" RCLONE_CONFIG_BKP_SECRET_ACCESS_KEY="$S3_SECRET_KEY"
 export RCLONE_CONFIG_BKP_FORCE_PATH_STYLE=true RCLONE_CONFIG_BKP_NO_CHECK_BUCKET=true
-if [ -n "${S3_CA_FILE:-}" ] && [ "${BKP_SAME_ENDPOINT:-0}" = 1 ]; then export RCLONE_CONFIG_BKP_CA_CERT="$S3_CA_FILE"; fi
+# rclone has no per-remote CA option for s3: the CA is the global --ca-cert (RCLONE_CA_CERT), which replaces the
+# system roots. Trust the system roots plus the private CA so a backup target with a public certificate still works.
+if [ -n "${S3_CA_FILE:-}" ]; then
+    cat /etc/ssl/certs/ca-certificates.crt "$S3_CA_FILE" > /tmp/ca-bundle.pem 2> /dev/null || cp "$S3_CA_FILE" /tmp/ca-bundle.pem
+    export RCLONE_CA_CERT=/tmp/ca-bundle.pem
+fi
 export RCLONE_CONFIG=/dev/null
 A="app:$S3_BUCKET/$P"
 B="bkp:$BKP_BUCKET/$P${BKP_SUFFIX:-}"

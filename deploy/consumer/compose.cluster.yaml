@@ -36,12 +36,20 @@ x-node: &node
     RUSTFS_SECRET_KEY_FILE: /run/secrets/root_secret_key
     RUSTFS_OBS_LOG_DIRECTORY: ""
     RUSTFS_OBS_LOGGER_LEVEL: ${CONSUMER_LOG_LEVEL:-info}
+    # Believe forwarding headers only from HAProxy (fixed address on the backend network) and from the
+    # node itself. The 1.0.7 default trusts any private address, so a client could pick the source
+    # address that an aws:SourceIp policy sees.
+    RUSTFS_TRUSTED_PROXY_IMPLEMENTATION: legacy
+    RUSTFS_TRUSTED_PROXY_NETWORKS: "127.0.0.1,::1,${CONSUMER_PROXY_IP:-198.18.248.250}/32"
+  entrypoint: ["/bin/sh", "/iam-key-entrypoint.sh", "--image-entrypoint"]
+  command: ["rustfs"]
   secrets:
     - root_access_key
     - root_secret_key
+    - iam_master_key
   tmpfs:
     - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
-  networks: [storage]
+  networks: [backend]
   healthcheck:
     test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
     interval: 10s
@@ -60,19 +68,19 @@ services:
   node0:
     <<: *node
     hostname: node0
-    volumes: [node0-data:/data]
+    volumes: [node0-data:/data, ./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro]
   node1:
     <<: *node
     hostname: node1
-    volumes: [node1-data:/data]
+    volumes: [node1-data:/data, ./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro]
   node2:
     <<: *node
     hostname: node2
-    volumes: [node2-data:/data]
+    volumes: [node2-data:/data, ./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro]
   node3:
     <<: *node
     hostname: node3
-    volumes: [node3-data:/data]
+    volumes: [node3-data:/data, ./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro]
 
   haproxy:
     <<: *hardened
@@ -87,8 +95,13 @@ services:
       node1: {condition: service_healthy}
       node2: {condition: service_healthy}
       node3: {condition: service_healthy}
+    # On both networks: the application side (storage) and the node side (backend, fixed address).
+    # The alias also exists on backend so that test tools there reach HAProxy by the same name.
     networks:
       storage:
+        aliases: [rustfs]
+      backend:
+        ipv4_address: ${CONSUMER_PROXY_IP:-198.18.248.250}
         aliases: [rustfs]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
@@ -138,9 +151,20 @@ services:
     cpus: 0.5
 
 networks:
+  # The application joins this one and reaches only HAProxy.
   storage:
     name: ${CONSUMER_NETWORK:-rustfsha-consumer-cluster-net}
     internal: true
+  # HAProxy and the four nodes. Not for the application: a node reached directly would see the
+  # client's own address and could not be protected by the proxy. The subnet is fixed because the
+  # nodes trust forwarding headers from the HAProxy address only (.250: Docker hands the low
+  # addresses to the nodes); change both variables together if the default overlaps another network.
+  backend:
+    name: ${CONSUMER_BACKEND_NETWORK:-rustfsha-consumer-cluster-backend}
+    internal: true
+    ipam:
+      config:
+        - subnet: ${CONSUMER_BACKEND_SUBNET:-198.18.248.0/24}
 
 volumes:
   node0-data:
@@ -157,6 +181,8 @@ secrets:
     file: ${CONSUMER_SECRETS_DIR:?set CONSUMER_SECRETS_DIR (see scripts/consumer/gen-secrets.sh)}/root_access_key
   root_secret_key:
     file: ${CONSUMER_SECRETS_DIR}/root_secret_key
+  iam_master_key:
+    file: ${CONSUMER_SECRETS_DIR}/iam_master_key
   app_access_key:
     file: ${CONSUMER_SECRETS_DIR}/app_access_key
   app_secret_key:

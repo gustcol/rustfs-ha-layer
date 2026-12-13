@@ -7,7 +7,8 @@
 #   ACC_ENDPOINT      endpoint the application uses, e.g. http://rustfs:9000          (required)
 #   ACC_BUCKET        the application bucket                                         (required)
 #   ACC_CREDS         file with S3_ACCESS_KEY= and S3_SECRET_KEY= lines, restricted user (required)
-#   ACC_NETWORK       Docker network the test containers join (default: host network)
+#   ACC_NETWORK       Docker network the test containers join (default: host network). On the cluster the nodes sit on a
+#                     separate backend network (HAProxy has the alias on both): use the backend network when ACC_NODE_URLS is set
 #   ACC_CA            CA file for an https endpoint (optional)
 #   ACC_ROOT_CREDS    same format, root account (optional): enables the denied-outside-the-bucket checks against a real
 #                     second bucket and the multipart policy check

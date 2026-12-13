@@ -140,12 +140,50 @@ Node (all services named `rustfs` or `node0` to `node3`):
 | `RUSTFS_ADDRESS` | `0.0.0.0:9000` | S3 and admin API listener | no |
 | `RUSTFS_CONSOLE_ENABLE` | `false` | no console listener | no |
 | `RUSTFS_ACCESS_KEY_FILE`, `RUSTFS_SECRET_KEY_FILE` | `/run/secrets/root_access_key`, `/run/secrets/root_secret_key` | path of the root account files | the files are secrets, the variables are not |
+| `RUSTFS_IAM_MASTER_KEY` | read from `/run/secrets/iam_master_key` by the container entrypoint, exported only into the server process (not in the container configuration) | encrypts the IAM records (users and their secret keys) at rest | yes (the file) |
+| `RUSTFS_TRUSTED_PROXY_IMPLEMENTATION`, `RUSTFS_TRUSTED_PROXY_NETWORKS` | `legacy`, `127.0.0.1,::1` (single node) or `127.0.0.1,::1,<proxy ip>/32` (cluster) | believe `X-Forwarded-For` and similar headers only from these addresses; the 1.0.7 default trusts any private address | no |
 | `RUSTFS_OBS_LOG_DIRECTORY` | empty | log to stdout (the default `/logs` is not writable on a read-only root) | no |
 | `RUSTFS_OBS_LOGGER_LEVEL` | `info` | log level | no |
 | `RUSTFS_TLS_PATH`, `RUSTFS_TLS_RELOAD_ENABLE`, `RUSTFS_TLS_RELOAD_INTERVAL` | `/tls`, `true`, `30` (TLS add-on only) | certificate directory; reload without restart every 30 s | the key file in that directory is |
 | `RUSTFS_OBS_ENDPOINT`, `RUSTFS_OBS_METER_INTERVAL`, `RUSTFS_OBS_TRACES_EXPORT_ENABLED`, `RUSTFS_OBS_LOGS_EXPORT_ENABLED` | `http://otlp-receiver:4318`, `5`, `false`, `false` (monitor add-on only) | push metrics to the Collector | no |
 
 No durability variable is set on purpose: the default is `strict` (section 5).
+
+**IAM records at rest (defect 8).** RustFS 1.0.7 encrypts the IAM records (`.rustfs.sys/config/iam/...`) only when
+`RUSTFS_IAM_MASTER_KEY` is set (`crates/iam/src/keyring.rs`; without it the records are stored as plain JSON). Before
+this change the profile did not set it, and the service user's 40-character secret key sat in cleartext in
+the user's `identity.json/xl.meta` under `.rustfs.sys/config/iam/` on every data volume, readable by anything that can
+read the volume, including the monitoring probe, which mounted the whole volume read-only. Now `gen-secrets.sh` writes
+a random 64-character `iam_master_key` file, and the node entrypoint (`iam-key-entrypoint.sh`, mounted read-only,
+image unmodified; trims the file, requires 32 characters per key, accepts further lines as old keys for rotation) reads it and exports `RUSTFS_IAM_MASTER_KEY` just before running the image's own entrypoint, so the
+value is not in `docker inspect` (audit check `no-credential-variable` and `no-secret-value-in-inspect` cover it). The
+server has no `_FILE` variant for this key. It is still in the server process's environment, so root on the host and the
+container user can read it through `/proc`. All cluster nodes must get the same file. Losing the file makes the IAM
+records unreadable: back it up with the other secrets, separately from the data. The probe now mounts only
+`.rustfs.sys/multipart` and `.rustfs.sys/tmp` of the data volume (Docker volume subpath, read-only): it cannot read
+`config/iam` or object data. What those two directories can hold: parts of open multipart uploads and the trash (deleted
+or overwritten files for up to about 300 s, see section 6). The application encrypts objects before upload, but the
+trash may also hold superseded IAM records (not measured), so on an upgrade from a deployment that had no key an old
+plaintext user record may sit there for up to 5 minutes after it is rewritten. Do not give the probe's volume mounts to anything else.
+
+Evidence of 2026-12-13 (before: previous commit; after: this change), single node and 4-node cluster, scratch stack:
+
+| Check | Before | After |
+|-------|--------|-------|
+| search every file of the data volume for the service user's secret key (`grep -rlF`) | found in `identity.json/xl.meta` | not found (single node, and each of the 4 cluster volumes) |
+| same search for the root secret key and the master key | not found | not found |
+| master key in `docker inspect` of the node | not applicable | 0 matches; no `IAM_MASTER_KEY` variable in the container configuration |
+| node restarted | not applicable | healthy; the service user still gets 200 on HeadBucket, a wrong secret gets 403 |
+| `init-tests.sh` (3 runs, convergence, refusals) | | RESULT PASS |
+| `audit.sh` | | AUDIT PASS, including the two secret checks with the master key |
+| `acceptance.sh` single node, with volumes and node names | | 44 passed, 0 failed, 3 skipped (cluster-only propagation, log line rotated, kill cycles) |
+| 4-node cluster start with the same key file on all nodes | | all nodes healthy, init exit 0, service user works through HAProxy |
+| probe after the change | | canary put, get and delete 1; free space, multipart and trash series present |
+
+`scripts/consumer/iamkey-test.sh` runs the wrapper in the image's shell: empty, whitespace-only, blank-line and 31-character files and a short old key stop the start; good keys (CRLF, rotation line) pass (10 of 10). A first version only counted bytes, so a file of 40 spaces passed, was trimmed to empty by the server and stored users in clear.
+
+Not tested: an upgrade of a deployment that already has plaintext records (the node rewrites them lazily on read, per
+the source; init rewrites the user at once); rotation of the master key (`RUSTFS_IAM_MASTER_KEY_OLD_KEYS` exists).
 
 Init (`python -I -B /init/init.py`):
 
@@ -164,6 +202,17 @@ Init (`python -I -B /init/init.py`):
 Compose-level variables (`.env.example`): `CONSUMER_SECRETS_DIR` (required), `CONSUMER_BUCKET`, `CONSUMER_PROJECT`,
 `CONSUMER_NETWORK`, `CONSUMER_POLICY_NAME`, `CONSUMER_NODE_MEMORY`, `CONSUMER_NODE_CPUS`, `CONSUMER_MULTIPART_ACTIONS`,
 `CONSUMER_LOG_LEVEL`, image overrides, TLS and subnet settings. None holds a credential.
+
+### Source address and the proxy (cluster networks)
+
+The cluster uses two internal networks. `storage` carries the application and HAProxy only. `backend` carries HAProxy
+and the four nodes, with HAProxy at a fixed address (`CONSUMER_PROXY_IP`, default `198.18.248.250` in
+`CONSUMER_BACKEND_SUBNET`, default `198.18.248.0/24`; change both if the subnet overlaps another network on the host).
+The application reaches HAProxy and nothing else: from `storage`, `node0` does not resolve. The nodes get
+`RUSTFS_TRUSTED_PROXY_IMPLEMENTATION=legacy` and `RUSTFS_TRUSTED_PROXY_NETWORKS=127.0.0.1,::1,<proxy ip>/32`, and the
+single node gets the same with only the two loopback entries. HAProxy deletes `X-Forwarded-For`, `Forwarded` and
+`X-Real-IP` from client requests and adds the real client address with `option forwardfor`. Test tools that must reach
+the nodes directly (IAM propagation, `ha-twohost.sh`) join `backend`; HAProxy has the alias `rustfs` there too.
 
 ### Which ports exist and how each is closed
 
@@ -486,8 +535,8 @@ RustFS 1.0.7 pushes OTLP metrics and has no scrape endpoint. Smallest set that w
   node and exposes Prometheus text on `metrics:8889` (internal only). Series used: `rustfs_s3_http_requests_total{method,op,outcome}`,
   `rustfs_io_get_object_request_duration_seconds_*` (the metric names come from the observability layer's rules).
 - `monitor/probe.py` (standard library, 140 lines): readiness of each target, a write, read and delete canary of 4 KB
-  as the restricted user with latencies, free space and size of every data volume (`statvfs`, volumes mounted
-  read-only), open multipart uploads and bytes, trash and tmp bytes, and per-outcome request counts and the GET duration
+  as the restricted user with latencies, free space and size of every data volume (`statvfs` on read-only subpath
+  mounts of the multipart and tmp directories only, see "IAM records at rest" in section 2), open multipart uploads and bytes, trash and tmp bytes, and per-outcome request counts and the GET duration
   sum and count taken from the Collector. Serves `/metrics` on 9100 or prints once.
 - `monitor/alerts.yml`: Prometheus rules.
 
@@ -710,7 +759,45 @@ script made the directory and the files world-readable (commit `7d1a7632c`); tha
 7. Docker address pools on the test server were exhausted ("could not find an available, non-overlapping IPv4
    address pool"); `compose.subnet.yaml` gives the network an explicit subnet. A host issue, not a RustFS one.
 
+8. **The service user's secret key was stored in cleartext on the data volumes** because `RUSTFS_IAM_MASTER_KEY` was
+   not set (section 2, "IAM records at rest"). Reproduction on the earlier commit: create the user with init, then
+   `grep -rlF` the secret over the data volume. Fixed in this layer; upstream keeps the plaintext default.
+
+9. **The HAProxy of the cluster logged the full request line, including the query string** (`option httplog`). A
+   presigned URL carries its signature in the query, so `X-Amz-Signature=<value>` landed in the container log. The profile
+   does not use presigned URLs, but a client that does would leak working signatures (valid until the URL expires).
+   Reproduction on the earlier commit: send `GET /bucket/key?X-Amz-Signature=<marker>` through the proxy and search
+   `docker logs` of the proxy for the marker: 2 of 2 requests found. Fixed in `haproxy/haproxy.cfg` and
+   `haproxy-tls.cfg` with a `log-format` that ends in `"%HM %HPO %HV"` (method, path without the query, version).
+   After the change the same test finds 0 of 2 (`scripts/consumer/edge-checks.sh log`, 6 request lines logged, none with
+   the marker). Checked on 2026-12-13 on the TLS cluster. The nodes log no request lines at the default level.
+
+10. **The TLS edge offered CBC suites with TLS 1.2.** No cipher list was set, so OpenSSL's default list applied and
+    `ECDHE-ECDSA-AES128-SHA256` and `ECDHE-ECDSA-AES256-SHA384` were accepted next to the GCM and ChaCha20 suites (a
+    scanner also lists the SHA-1 CBC suites, which the test client cannot offer). Fixed in `haproxy-tls.cfg`:
+    `ssl-default-bind-ciphers` and `ssl-default-server-ciphers` allow only ECDHE with AES-GCM or ChaCha20 (ECDSA and RSA
+    certificates), and the TLS 1.3 suites are listed too. Test, `scripts/consumer/edge-checks.sh tls` (one TLS 1.2
+    handshake per suite the client knows): before, 5 suites accepted of which 2 CBC (FAIL); after, 3 accepted, none
+    CBC (PASS); TLS 1.3 negotiates `TLS_AES_256_GCM_SHA384`; the restricted user still gets 200 over TLS. Checked
+    on 2026-12-13 on the TLS cluster. Not run: a full scanner such as testssl.sh.
+
+11. **A client could choose the source address that an `aws:SourceIp` policy sees** (also with the single node and
+    through the nodes of the cluster directly). RustFS 1.0.7 trusts forwarding headers from any private address by
+    default, and the HAProxy config kept the client's `X-Forwarded-For`. Reproduction on the earlier commit
+    (`scripts/consumer/edge-checks.sh xff`): a user whose only policy allows GetObject from 203.0.113.250, an address no
+    container has, sends a signed GET with `X-Forwarded-For: 203.0.113.250` (header left out of the signature): HTTP 200
+    through HAProxy and HTTP 200 straight to a node; without the header 403. A real client address could not be allowed
+    through the proxy at all (control 403, the nodes saw the proxy). Fixed as described under "Source address and the
+    proxy": after the change, on the TLS cluster, from the application network `node0` is unreachable and the spoofed
+    `X-Forwarded-For`, `Forwarded` and `X-Real-IP` get 403 through HAProxy; from the backend network the same headers sent
+    straight to a node get 403 as well, and the control with the client's real address gets 200 on both paths (10 of 10
+    PASS). The `Forwarded` and `X-Real-IP` headers answered 400 before the change. Also 5 of 5 on the single node and 5 of 5 plus node unreachable on the plain-HTTP cluster. Not affected: the profile ships no
+    IP-based policy; this closes the door for one a team adds later, and makes the node's request logs record the real
+    address.
+
 ## What was not tested
+
+The full cluster acceptance run after the network split did not finish: its rclone step (copy-in through the backend network on the TLS cluster) failed and then hung, not diagnosed; the SDK battery in the same run passed 40 of 40. rclone was not re-verified on the split cluster.
 
 Versioned or suspended buckets in this profile; multipart objects on delete and overwrite for the erasure bound; a power
 loss (only SIGKILL); a real second host; network partitions; CA rotation; the upgrade procedure; a change of IAM while a

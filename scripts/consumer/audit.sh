@@ -40,13 +40,13 @@ for c in "$@"; do
         t "$c" "network-internal($n)" "internal=$internal" is_true "$internal"
     done
     leak=no
-    for s in "$sdir"/root_access_key "$sdir"/root_secret_key "$sdir"/app_access_key "$sdir"/app_secret_key; do
+    for s in "$sdir"/root_access_key "$sdir"/root_secret_key "$sdir"/app_access_key "$sdir"/app_secret_key "$sdir"/iam_master_key; do
         [ -r "$s" ] || continue
         if docker inspect "$c" | grep >/dev/null -F -- "$(cat "$s")"; then leak=yes; fi
     done
-    t "$c" no-secret-value-in-inspect "searched the container configuration for the four credential values" is_empty "${leak#no}"
-    env_hits=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -i -E '^RUSTFS_(ACCESS|SECRET)_KEY=|rustfsadmin' || true)
-    t "$c" no-credential-variable "no RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY or rustfsadmin in the environment" is_empty "$env_hits"
+    t "$c" no-secret-value-in-inspect "searched the container configuration for the credential and IAM master key values" is_empty "${leak#no}"
+    env_hits=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -i -E '^RUSTFS_(ACCESS|SECRET)_KEY=|^RUSTFS_IAM_MASTER_KEY|rustfsadmin' || true)
+    t "$c" no-credential-variable "no RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY, RUSTFS_IAM_MASTER_KEY or rustfsadmin in the environment" is_empty "$env_hits"
 done
 echo "AUDIT $([ $fail -eq 0 ] && echo PASS || echo FAIL)"
 exit $fail

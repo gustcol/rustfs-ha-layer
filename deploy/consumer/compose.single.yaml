@@ -43,11 +43,19 @@ services:
       RUSTFS_SECRET_KEY_FILE: /run/secrets/root_secret_key
       RUSTFS_OBS_LOG_DIRECTORY: ""
       RUSTFS_OBS_LOGGER_LEVEL: ${CONSUMER_LOG_LEVEL:-info}
+      # No proxy in front: believe no forwarding header, so a client cannot choose the source address
+      # that an aws:SourceIp policy sees (the 1.0.7 default trusts any private address).
+      RUSTFS_TRUSTED_PROXY_IMPLEMENTATION: legacy
+      RUSTFS_TRUSTED_PROXY_NETWORKS: "127.0.0.1,::1"
+    entrypoint: ["/bin/sh", "/iam-key-entrypoint.sh", "--image-entrypoint"]
+    command: ["rustfs"]
     secrets:
       - root_access_key
       - root_secret_key
+      - iam_master_key
     volumes:
       - data:/data
+      - ./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
     networks: [storage]
@@ -117,6 +125,8 @@ secrets:
     file: ${CONSUMER_SECRETS_DIR:?set CONSUMER_SECRETS_DIR (see scripts/consumer/gen-secrets.sh)}/root_access_key
   root_secret_key:
     file: ${CONSUMER_SECRETS_DIR}/root_secret_key
+  iam_master_key:
+    file: ${CONSUMER_SECRETS_DIR}/iam_master_key
   app_access_key:
     file: ${CONSUMER_SECRETS_DIR}/app_access_key
   app_secret_key:

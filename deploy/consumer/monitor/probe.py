@@ -73,8 +73,14 @@ def collect() -> list[str]:
     if os.path.isdir(VOLS):
         for d in sorted(os.listdir(VOLS)):
             p = os.path.join(VOLS, d)
+            # Two layouts. Production mounts only two subdirectories of the data volume read-only
+            # (<n>/multipart and <n>/tmp), so the probe cannot read IAM records or object data.
+            # Test tools may mount a whole volume (<n>/.rustfs.sys/...). Either way statvfs on the
+            # directory reports the filesystem of the data volume.
+            mp = next((c for c in (os.path.join(p, ".rustfs.sys", "multipart"), os.path.join(p, "multipart")) if os.path.isdir(c)), "")
+            tp = next((c for c in (os.path.join(p, ".rustfs.sys", "tmp"), os.path.join(p, "tmp")) if os.path.isdir(c)), "")
             try:
-                s = os.statvfs(p)
+                s = os.statvfs(tp or p)
             except OSError:
                 continue
             total = s.f_blocks * s.f_frsize
@@ -82,9 +88,8 @@ def collect() -> list[str]:
             m("rustfs_probe_volume_total_bytes", f'volume="{d}"', total)
             m("rustfs_probe_volume_free_bytes", f'volume="{d}"', free)
             m("rustfs_probe_volume_free_ratio", f'volume="{d}"', free / total if total else 0)
-            mp = os.path.join(p, ".rustfs.sys", "multipart")
             uploads = 0
-            if os.path.isdir(mp):
+            if mp:
                 # layout: multipart/<hash>/<upload dir>/...  one upload dir per open multipart upload
                 for h in os.listdir(mp):
                     hp = os.path.join(mp, h)
@@ -93,10 +98,10 @@ def collect() -> list[str]:
             mf, mb = tree(mp)
             m("rustfs_probe_multipart_open_uploads", f'volume="{d}"', uploads)
             m("rustfs_probe_multipart_bytes", f'volume="{d}"', mb)
-            tf, tb = tree(os.path.join(p, ".rustfs.sys", "tmp", ".trash"))
+            tf, tb = tree(os.path.join(tp, ".trash"))
             m("rustfs_probe_trash_files", f'volume="{d}"', tf)
             m("rustfs_probe_trash_bytes", f'volume="{d}"', tb)
-            xf, xb = tree(os.path.join(p, ".rustfs.sys", "tmp"))
+            xf, xb = tree(tp)
             m("rustfs_probe_tmp_bytes", f'volume="{d}"', xb - tb)
     if os.environ.get("COLLECTOR_URL"):
         c2 = Client(os.environ["COLLECTOR_URL"], timeout=5)

@@ -32,7 +32,7 @@ Add `-f compose.single.apparmor.yaml` where the stock AppArmor profile blocks th
 same with `compose.cluster.yaml`.
 
 The application's compose file declares the network as external and reads its own credentials from the files
-`app_access_key` and `app_secret_key` (or `app.env`):
+`app_access_key` and `app_secret_key` (or `app.env`). `iam_master_key` is for the nodes only (it encrypts the stored user records):
 
 ```yaml
 networks:
