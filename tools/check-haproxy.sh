@@ -23,6 +23,13 @@ check_stack() { # check_stack LABEL DIR ENVFN FILES...
     image="$(jq -r --arg s "${svc}" '.services[$s].image' <<<"${json}")"
     while IFS= read -r kv; do run+=(-e "${kv}"); done < <(jq -r --arg s "${svc}" '.services[$s].environment // {} | to_entries[] | "\(.key)=\(.value)"' <<<"${json}")
     while IFS=$'\t' read -r src tgt; do run+=(-v "${src}:${tgt}:ro"); done < <(jq -r --arg s "${svc}" '.services[$s].volumes // [] | .[] | select(.type=="bind") | "\(.source)\t\(.target)"' <<<"${json}")
+    # File secrets that exist (a stack's env function may have written throwaway ones) are mounted
+    # where the service sees them, for configs that read a credential file.
+    while IFS=$'\t' read -r src tgt; do
+      [[ -f "${src}" ]] || continue
+      [[ "${tgt}" == /* ]] || tgt="/run/secrets/${tgt}"
+      run+=(-v "${src}:${tgt}:ro")
+    done < <(jq -r --arg s "${svc}" '. as $r | .services[$s].secrets // [] | .[] | [($r.secrets[.source].file // ""), (.target // .source)] | @tsv' <<<"${json}")
     # The config files the service loads: the -f arguments of its command, or the image default.
     local cfgs=()
     while IFS= read -r c; do cfgs+=(-f "${c}"); done < <(jq -r --arg s "${svc}" '.services[$s].command // [] | . as $a | range(length) | select($a[.] == "-f") | $a[. + 1]' <<<"${json}")

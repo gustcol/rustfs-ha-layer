@@ -41,7 +41,11 @@ compose_config() {
 mapfile -t scripts < <(find . -name '*.sh' | sort)
 check shellcheck shellcheck shellcheck "${scripts[@]}"
 check ty ty ty check canary scripts tests
-check "haproxy -c (mitigated)" docker docker run --rm "${aa[@]}" -v "$PWD/haproxy/haproxy-mitigated.cfg:/h.cfg:ro" "$haproxy_image" haproxy -c -f /h.cfg
+metrics_auth=$(mktemp)
+trap 'rm -f "$metrics_auth"' EXIT
+chmod 644 "$metrics_auth"
+echo "Bearer lint" >"$metrics_auth"
+check "haproxy -c (mitigated)" docker docker run --rm "${aa[@]}" -v "$PWD/haproxy/haproxy-mitigated.cfg:/h.cfg:ro" -v "$metrics_auth:/run/secrets/metrics_auth:ro" "$haproxy_image" haproxy -c -f /h.cfg
 check "haproxy -c (baseline copy)" docker docker run --rm "${aa[@]}" -e HAPROXY_STATS_PASSWORD=x -v "$PWD/tests/haproxy-baseline.cfg:/h.cfg:ro" "$haproxy_image" haproxy -c -f /h.cfg
 check "promtool check rules" docker docker run --rm "${aa[@]}" --entrypoint promtool -v "$PWD/alerts:/r:ro" "$prom_image" check rules /r/rustfs-ha-mitigations.rules.yml
 check "promtool test rules" docker docker run --rm "${aa[@]}" --entrypoint promtool -v "$PWD/alerts:/r:ro" "$prom_image" test rules /r/rustfs-ha-mitigations.test.yml

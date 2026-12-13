@@ -190,8 +190,13 @@ env_twosite() {
 }
 
 # The mitigated stack takes its credentials from files; config does not read them.
+# HAProxy reads metrics_auth when it parses the config, so the checks need throwaway files.
 env_mitigations() {
-  export MITIG_SECRETS_DIR=/nonexistent/mitigations-secrets MITIG_SUBNET=198.51.100.0/28
+  local dir
+  dir="$(mktemp -d)"
+  "${root:?}/deploy/mitigations/scripts/prepare-secrets.sh" "${dir}" --owner "$(id -u):$(id -g)" >/dev/null
+  chmod a+rx "${dir}" && chmod a+r "${dir}"/*
+  export MITIG_SECRETS_DIR="${dir}" MITIG_SUBNET=198.51.100.0/28
 }
 
 # normalize PATH: drop "dir/.." pairs.

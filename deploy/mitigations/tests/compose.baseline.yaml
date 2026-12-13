@@ -11,3 +11,5 @@ services:
       disable: true
   canary:
     profiles: ["off"]
+  canary-init:
+    profiles: ["off"]

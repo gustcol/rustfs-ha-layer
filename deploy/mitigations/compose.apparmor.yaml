@@ -9,4 +9,5 @@ services:
   node3: *aa
   haproxy: *aa
   canary: *aa
+  canary-init: *aa
   reloader: *aa

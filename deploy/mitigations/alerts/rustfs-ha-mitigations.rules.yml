@@ -1,8 +1,9 @@
 # Alert rules for the HA mitigations layer (RustFS 1.0.7 behind HAProxy 3.2).
 #
 # Metric sources:
-#   rustfs_canary_*    the write canary (canary/canary.py), scraped on port 9101 of the HAProxy network
-#   haproxy_*          HAProxy built-in exporter, frontend "ha_metrics" port 8405
+#   rustfs_canary_*    the write canary (canary/canary.py), scraped through HAProxy: port 8405, path
+#                      /canary/metrics, with the bearer token from the secrets directory (metrics_token)
+#   haproxy_*          HAProxy built-in exporter, frontend "ha_metrics" port 8405, path /metrics, same token
 #   rustfs_cluster_*   RustFS OTLP metrics re-exported by a collector (names as in the observability
 #                      branch: rustfs_cluster_capacity_used_bytes, rustfs_cluster_capacity_usable_total_bytes)
 #   rustfs_kms_*       RustFS KMS policy metrics
@@ -58,21 +59,22 @@ groups:
         annotations:
           summary: "Write canary is not probing {{ $labels.node }}"
           description: >-
-            The canary has no recent probe for {{ $labels.node }}. While it is stale HAProxy answers "down" for
-            that node, so writes through it stop. A stopped canary container leaves the last state in place
-            instead (HAProxy keeps the last agent answer), so also watch RustFSCanaryAbsent.
+            The canary has no recent probe for {{ $labels.node }}. While it is stale the canary answers "down" for
+            that node, so writes through it stop (fail closed). If the canary is dead or silent, HAProxy's own
+            health check fails the same way: see RustFSCanaryAbsent.
 
       - alert: RustFSCanaryAbsent
         expr: absent(rustfs_canary_uptime_seconds)
-        for: 2m
+        for: 1m
         labels:
-          severity: warning
+          severity: critical
           component: write-path
         annotations:
           summary: "Write canary metrics are missing"
           description: >-
-            No canary metrics for two minutes. Writes are then protected only by the readiness check, the
-            behavior before this layer. Restart the canary service.
+            No canary metrics for a minute. HAProxy fails closed: with the canary gone every write server is
+            down and writes get an immediate 503, reads keep working. Restart the canary service, or check the
+            scraper token if only the scrape is failing.
 
       - alert: RustFSCanaryFlapping
         expr: increase(rustfs_canary_write_state_changes_total[10m]) >= 6

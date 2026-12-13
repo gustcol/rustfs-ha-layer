@@ -16,7 +16,9 @@ MITIG_SECRETS_DIR=/path/to/secrets docker compose -f docker-compose.mitigated.ya
 ```
 
 No port is published. Applications join the Docker network and use the service name `rustfs`. Credentials are
-read from files by RustFS and by the canary and are never in the configuration or in logs. Add
+read from files and are never in the configuration or in logs. `prepare-secrets.sh` creates five files: the root
+key pair for the nodes, a separate key pair for the canary, and a metrics token (see "Canary hardening" below).
+A one-shot `canary-init` service creates the canary user with the root key before the canary starts. Add
 `compose.apparmor.yaml` on hosts that need the hardening profile, `compose.subnet.yaml` to pin the network range.
 `lint.sh` runs shellcheck, `ty`, `haproxy -c` on the pinned image, `promtool` on the rules and their unit tests,
 and `docker compose config`.
@@ -31,15 +33,57 @@ What ships:
 
 - `canary/canary.py`, a sidecar that shares the HAProxy network namespace. Every second it does a signed PUT and
   DELETE of a 4 KiB object against each node and keeps a debounced state per node (2 failures to go down, 2
-  successes to come back). It answers HAProxy's `agent-check` on a local port and exports Prometheus metrics.
+  successes to come back). It answers a small HTTP check per node on loopback and exports Prometheus metrics.
   Standard library only; credentials from files.
-- `haproxy/haproxy-mitigated.cfg`, two backends. `rustfs_write` requires the readiness check and the canary
-  agent. `rustfs_read` (reads, HEAD, LIST, DELETE) needs readiness only. When no write server is usable, PUT, POST
-  and PATCH get an immediate 503 from HAProxy with a clear message, `Retry-After: 5` and `X-Ha-Reason`.
-  DELETE stays on the read path on purpose: on a drive that is nearly full it can still work.
+- `haproxy/haproxy-mitigated.cfg`, two backends. `rustfs_write` uses the canary answer as the health check of
+  each node (a passing canary PUT and DELETE implies the node is ready). `rustfs_read` (reads, HEAD, LIST,
+  DELETE) needs readiness only. When no write server is usable, PUT, POST and PATCH get an immediate 503 from
+  HAProxy with a clear message, `Retry-After: 5` and `X-Ha-Reason`. DELETE stays on the read path on purpose: on a
+  drive that is nearly full it can still work.
 - Alerts `RustFSReadyButNotWritable`, `RustFSNodeCannotWrite`, `RustFSCanaryStale`, `RustFSCanaryAbsent`,
-  `RustFSCanaryFlapping`. A stopped canary leaves HAProxy on the last agent answer, so `RustFSCanaryAbsent`
-  matters.
+  `RustFSCanaryFlapping`.
+
+### Canary hardening and failure behavior
+
+A security review of the first version found three problems, all fixed:
+
+- The metrics port was open to every client on the application network, with node state and the last error text
+  in it. Now the canary listens on loopback only. HAProxy publishes `/metrics` (its own) and `/canary/metrics`,
+  `/canary/status` on port 8405, and only for a request with `Authorization: Bearer <token>`. The token lives in
+  a file (`metrics_token` for the scraper, `metrics_auth` for HAProxy, read as a pattern file so it is never in
+  the configuration). Without the token the answer is 401. `/healthz` stays open and has no data. In a Prometheus
+  job use `authorization: {credentials_file: metrics_token}` and `metrics_path: /canary/metrics`.
+- 80 idle connections to the metrics port used up the container's process limit, and the agent stopped answering.
+  The check server is now a single-thread selector loop: an idle or slow client costs a table entry for 0.5 s and
+  never delays an answer; when 64 entries are in use the oldest is dropped. The metrics server caps concurrent
+  connections at 8 and uses a 3 s timeout per read.
+- The canary used the root key. Now `canary-init` uses the root key once to create a user with a policy that only
+  allows `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` on objects of the canary bucket and `s3:ListBucket` on
+  the bucket itself. The canary container never mounts the root key.
+
+Checked after the fixes, on the test stack:
+
+- From a client container on the application network: the canary ports 9100 and 9101 refuse the connection
+  (0 of 80 opened). Port 8405 answers 401 without the token or with a wrong one, and 200 with it.
+- From inside the HAProxy namespace (the worst case, a process next to the canary), 80 idle connections to each
+  of the two canary ports for 20 s: all 40 check polls in that time were answered, writes stayed at 200, the
+  canary stayed at 6 processes of its limit of 64. The first version lost the check server in the same test.
+- Two nodes killed while five such flood containers ran (application network and namespace), twice: HAProxy
+  switched writes to the immediate 503 within 5 to 9 s after RustFS itself began to fail (first failed PUT at 13.2 s and
+  24.5 s after the kill: RustFS kept accepting writes for that long in these runs), so the flood did not delay the
+  detection.
+- Canary killed on a healthy cluster: writes got the immediate 503 within about 3 s, and worked again 5.4 s after
+  the container started. Reads were not affected.
+
+What HAProxy does when the canary is silent. This is the reason the write backend uses a normal HTTP check
+instead of an `agent-check`. HAProxy does not treat a failed connection or a silent agent as an error: "failure to
+connect to the agent is not considered an error", the state stays as the last answer said. A hung canary would
+leave every write server UP and hide a quorum loss. With a normal check (`check addr 127.0.0.1 port 9100`, `fall
+2`, `rise 2`, one second apart), a refused connection, a timeout or a 503 marks the server down after two
+failures, so the write path fails closed: writes get the immediate 503 and reads keep working. The cost: if the
+canary container is stopped or crashes while the cluster is healthy, writes are refused until it is back (the
+container restarts on its own, about 5 s with two passing probes). `RustFSCanaryAbsent` is critical for this
+reason. The canary starts in the failed state, so a fresh stack takes no writes until the first probes pass.
 
 Measured, `tests/test-write-quorum.sh`, a load of one PUT, GET and DELETE per poll, nodes stopped for 30 s:
 
@@ -48,6 +92,11 @@ Measured, `tests/test-write-quorum.sh`, a load of one PUT, GET and DELETE per po
 | 1 | 2 and 0 (two runs) | 0 and 0 | 5.0 s | none |
 | 2 | 12, 5, 7 (three runs) | 6, 11, 13 | 12.0 s, 10.0 s, 5.1 s | 2.0 s, 7.0 s, 7.4 s |
 | 3 | 146 | 149 | 3.5 s | 4.4 s |
+
+The table is from the first version of the canary. After the hardening below, the runs were repeated (the
+the test host was busier, so timings vary by a few seconds): 1 node stopped, 0 and 1 failed PUTs; 2 nodes, 7, 11 and
+19 (longest wait 5.1 s, 7.5 s, 2.0 s); 3 nodes, 110. The same picture: no loss with one node, and with two or
+three the failures are fast proxy answers except for the first request or two.
 
 Reading it honestly:
 
@@ -154,6 +203,9 @@ every response:
 | Mitigated | new connection per request | 28,965 | 0 | 0% | 1.73 s |
 | Mitigated | keep-alive | 43,127 | 4 | 0.009% | 1.61 s |
 
+After the hardening the 20-reload runs gave the same result: 0 failed of 38,854 requests with a new connection
+per request, 2 failed of 34,392 with keep-alive (resets of connections the old worker closed).
+
 The baseline failures were 503 from HAProxy. The mitigated run had no 503. The four keep-alive failures were
 connections that the old worker closed (`RemoteDisconnected`, one `BrokenPipeError`), which a client retry on a
 fresh connection covers. The longest gap between successes is a latency number from the load generator on a
@@ -196,7 +248,7 @@ encrypted PUT and GET per node.
 |---|---|
 | `docker-compose.mitigated.yaml`, `compose.*.yaml` | Stack, AppArmor option, subnet pin, small-disk test volumes |
 | `haproxy/haproxy-mitigated.cfg` | Write-aware routing, seamless reload settings |
-| `canary/canary.py` | Write canary and agent |
+| `canary/canary.py` | Write canary, HTTP check server, metrics, `init` (canary user) |
 | `scripts/` | Secrets, reserve file, reload |
 | `alerts/` | Prometheus rules and their unit tests |
 | `tests/` | Quorum, full disk, headroom and reload tests, plus the baseline arm |

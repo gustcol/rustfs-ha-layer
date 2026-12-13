@@ -87,6 +87,8 @@ services:
     volumes:
       - ./haproxy/haproxy-mitigated.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
       - haproxy-run:/run/haproxy
+    secrets:
+      - metrics_auth
     depends_on:
       node0: {condition: service_healthy}
       node1: {condition: service_healthy}
@@ -109,8 +111,43 @@ services:
     memswap_limit: 512m
     cpus: 1
 
-  # Shares the HAProxy network namespace: the agent is reached on 127.0.0.1 and nothing needs an
-  # address that could change when a container restarts.
+  # One-time setup with the root key: the canary bucket, the canary user and a policy that only allows
+  # Put, Get and Delete on that bucket (and listing it). The canary below never sees the root key.
+  # Runs against the nodes directly (the write backend is closed until the canary works). Safe to run again.
+  canary-init:
+    <<: *hardened
+    image: ${MITIG_PYTHON_IMAGE:-python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7}
+    user: "10001:10001"
+    restart: "no"
+    command: ["python", "-I", "-B", "/canary/canary.py", "init"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      CANARY_ROOT_ACCESS_KEY_FILE: /run/secrets/access_key
+      CANARY_ROOT_SECRET_KEY_FILE: /run/secrets/secret_key
+      CANARY_ACCESS_KEY_FILE: /run/secrets/canary_access_key
+      CANARY_SECRET_KEY_FILE: /run/secrets/canary_secret_key
+      CANARY_BUCKET: ${MITIG_CANARY_BUCKET:-ha-canary}
+      CANARY_NODES: node0:9000,node1:9000,node2:9000,node3:9000
+    secrets:
+      - access_key
+      - secret_key
+      - canary_access_key
+      - canary_secret_key
+    volumes:
+      - ./canary:/canary:ro
+    networks: [storage]
+    depends_on:
+      node0: {condition: service_healthy}
+      node1: {condition: service_healthy}
+      node2: {condition: service_healthy}
+      node3: {condition: service_healthy}
+    pids_limit: 16
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.5
+
+  # Shares the HAProxy network namespace: the check server (127.0.0.1:9100) and the metrics server
+  # (127.0.0.1:9101) are loopback only. HAProxy is the single way in, with a bearer token for metrics.
   canary:
     <<: *hardened
     image: ${MITIG_PYTHON_IMAGE:-python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7}
@@ -120,20 +157,21 @@ services:
     command: ["python", "-I", "-B", "/canary/canary.py"]
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
-      CANARY_ACCESS_KEY_FILE: /run/secrets/access_key
-      CANARY_SECRET_KEY_FILE: /run/secrets/secret_key
+      CANARY_ACCESS_KEY_FILE: /run/secrets/canary_access_key
+      CANARY_SECRET_KEY_FILE: /run/secrets/canary_secret_key
       CANARY_BUCKET: ${MITIG_CANARY_BUCKET:-ha-canary}
       CANARY_INTERVAL: ${MITIG_CANARY_INTERVAL:-1}
       CANARY_FALL: ${MITIG_CANARY_FALL:-2}
       CANARY_RISE: ${MITIG_CANARY_RISE:-2}
       CANARY_NODES: node0:9000,node1:9000,node2:9000,node3:9000
     secrets:
-      - access_key
-      - secret_key
+      - canary_access_key
+      - canary_secret_key
     volumes:
       - ./canary:/canary:ro
     depends_on:
       haproxy: {condition: service_healthy}
+      canary-init: {condition: service_completed_successfully}
     healthcheck:
       test: ["CMD", "python", "-I", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9101/healthz', timeout=2)"]
       interval: 10s
@@ -191,3 +229,9 @@ secrets:
     file: ${MITIG_SECRETS_DIR:?set MITIG_SECRETS_DIR (see scripts/prepare-secrets.sh)}/access_key
   secret_key:
     file: ${MITIG_SECRETS_DIR}/secret_key
+  canary_access_key:
+    file: ${MITIG_SECRETS_DIR}/canary_access_key
+  canary_secret_key:
+    file: ${MITIG_SECRETS_DIR}/canary_secret_key
+  metrics_auth:
+    file: ${MITIG_SECRETS_DIR}/metrics_auth

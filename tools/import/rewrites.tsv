@@ -168,3 +168,4 @@ docs/REPLICA-CONSISTENCY.md	lit	no invalidation. A hit does not ask RustFS anyth
 docs/CONSUMER-ACCEPTANCE.md	lit	Layer base: branch `ha-layer`, tip\n`249f2d116`.	Layer base: the base stacks in `deploy/compose`, as of commit\n`249f2d116` of the working tree they were imported from.
 docs/CONSUMER-ACCEPTANCE.md	lit	(see the\nhardening branch's document)	(see\n[CONTAINER-HARDENING.md](CONTAINER-HARDENING.md))
 deploy/compose/README.md	lit	Results measured on an older snapshot stay on the historical branch	Results measured on an older snapshot are not published
+docs/HA-MITIGATIONS.md	re	sp[x]9 host was busier	the test host was busier

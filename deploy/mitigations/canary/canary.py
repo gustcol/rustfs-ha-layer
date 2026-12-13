@@ -5,9 +5,17 @@ RustFS 1.0.7 answers 200 on /health/ready while every write fails with 503
 client does: for every node it PUTs a small object and DELETEs it again, with
 signed requests, directly against that node. The result is offered two ways:
 
-* HAProxy agent-check: HAProxy connects to the agent port, sends the node name
-  (the "agent-send" string) and reads one line: "up" or "down # reason".
-* Prometheus text format on /metrics, plus /healthz and /status (JSON).
+* HAProxy health check: a tiny HTTP server on 127.0.0.1 answers GET /node/<name>
+  with 200 (the node took the canary PUT and DELETE) or 503 (it did not, the
+  probe is stale, or nothing was probed yet). HAProxy uses it as the health check of
+  the write backend, so a dead, hung or overloaded canary makes the check fail and
+  writes are refused at once (fail closed). A plain agent-check would keep the last
+  state when the agent is silent, which is the wrong way round here.
+* Prometheus text format on /metrics, plus /healthz and /status (JSON), on
+  127.0.0.1 only. HAProxy publishes them behind a bearer token.
+
+"canary.py init" creates the canary user and a policy limited to the canary bucket
+with the root key, then exits. The probe loop never sees the root key.
 
 Credentials come from files only. Nothing secret is logged or exported.
 Standard library only.
@@ -22,7 +30,8 @@ import http.client
 import http.server
 import json
 import os
-import socketserver
+import selectors
+import socket
 import sys
 import threading
 import time
@@ -100,7 +109,7 @@ def sign(
 @dataclass
 class NodeState:
     name: str
-    write_ok: bool = True  # optimistic until proven otherwise: matches the plain readiness check
+    write_ok: bool = False  # fail closed until the first probes have passed
     put_ok: bool = False
     delete_ok: bool = False
     put_seconds: float = 0.0
@@ -120,8 +129,8 @@ class NodeState:
 
 class Canary:
     def __init__(self) -> None:
-        self.access_key = read_secret(env("CANARY_ACCESS_KEY_FILE", "/run/secrets/access_key"))
-        self.secret_key = read_secret(env("CANARY_SECRET_KEY_FILE", "/run/secrets/secret_key"))
+        self.access_key = read_secret(env("CANARY_ACCESS_KEY_FILE", "/run/secrets/canary_access_key"))
+        self.secret_key = read_secret(env("CANARY_SECRET_KEY_FILE", "/run/secrets/canary_secret_key"))
         self.region = env("CANARY_REGION", "us-east-1")
         self.bucket = env("CANARY_BUCKET", "ha-canary")
         self.interval = float(env("CANARY_INTERVAL", "1"))
@@ -198,7 +207,7 @@ class Canary:
             delete_ok = status in (200, 204)
             if not delete_ok and not error:
                 error = f"DELETE HTTP {status}" + (" " + _code(text) if _code(text) else "")
-        except (OSError, http.client.HTTPException, RuntimeError) as exc:
+        except Exception as exc:  # any failure of the probe itself counts as "cannot write"
             error = f"{type(exc).__name__}"
         ok = put_ok and delete_ok
         with node.lock:
@@ -243,7 +252,7 @@ class Canary:
                 if not ok:
                     error = f"SSE GET HTTP {status} {_code(text)}".strip()
                 self.request(target, "DELETE", key)
-        except (OSError, http.client.HTTPException) as exc:
+        except Exception as exc:
             error = type(exc).__name__
         with node.lock:
             node.sse_ok = int(ok)
@@ -252,22 +261,29 @@ class Canary:
     def loop(self, node: NodeState) -> None:
         while not self.stop.is_set():
             began = time.monotonic()
-            self.probe(node)
-            if self.sse:
-                self.probe_sse(node)
+            try:
+                self.probe(node)
+                if self.sse:
+                    self.probe_sse(node)
+            except Exception as exc:  # never let the loop die silently: the stale check turns it into "down"
+                log(f"{node.name} probe loop error: {type(exc).__name__}")
             self.stop.wait(max(0.05, self.interval - (time.monotonic() - began)))
 
     # -- reading the state ----------------------------------------------------
-    def agent_answer(self, name: str) -> str:
+    def check_answer(self, name: str) -> tuple[int, str]:
+        """HTTP status and one-line text for the HAProxy health check of one node. Anything but a fresh,
+        passing probe is a 503, so HAProxy takes the node out of the write backend."""
         node = self.state.get(name)
         if node is None:
-            return "down # unknown node"
+            return 503, "down # unknown node"
         with node.lock:
-            if time.time() - node.last_probe > self.stale_after and node.last_probe > 0:
-                return "down # canary probe is stale"
+            if node.last_probe == 0:
+                return 503, "down # not probed yet"
+            if time.time() - node.last_probe > self.stale_after:
+                return 503, "down # canary probe is stale"
             if node.write_ok:
-                return "up"
-            return "down # " + _clean(node.last_error)
+                return 200, "up"
+            return 503, "down # " + _clean(node.last_error)
 
     def metrics(self) -> str:
         lines = [
@@ -352,31 +368,96 @@ def _clean(text: str) -> str:
     return "".join(c if c.isalnum() or c in " ._:-" else "_" for c in text)[:80]
 
 
-class AgentHandler(socketserver.StreamRequestHandler):
-    def handle(self) -> None:
-        self.request.settimeout(2.0)
-        try:
-            line = self.rfile.readline(64).decode("ascii", "replace").strip()
-        except OSError:
-            return
-        answer = cast("AgentServer", self.server).canary.agent_answer(line)
-        try:
-            self.wfile.write((answer + "\n").encode("ascii", "replace"))
-        except OSError:
-            return
+class CheckServer:
+    """The HAProxy health check endpoint, one thread, no blocking on any client.
 
-
-class AgentServer(socketserver.ThreadingTCPServer):
-    allow_reuse_address = True
-    daemon_threads = True
+    Connections are handled with a selector: a client that sends nothing, or sends slowly, only costs a
+    table entry for CHECK_IDLE seconds and never delays an answer to another client. At most
+    CHECK_MAX_CONNECTIONS are open; when the table is full the oldest connection is dropped, so a flood of
+    idle connections cannot lock out the real check. A request is "GET /node/<name>"; the answer is one
+    small HTTP response and the connection is closed. Reachable only on loopback in the HAProxy namespace."""
 
     def __init__(self, addr: tuple[str, int], canary: Canary) -> None:
-        super().__init__(addr, AgentHandler)
         self.canary = canary
+        self.idle = float(env("CANARY_CHECK_IDLE", "0.5"))
+        self.limit = int(env("CANARY_CHECK_MAX_CONNECTIONS", "64"))
+        self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.listener.bind(addr)
+        self.listener.listen(32)
+        self.listener.setblocking(False)
+
+    def answer(self, request: bytes) -> bytes:
+        parts = request.split(b"\n", 1)[0].decode("ascii", "replace").split()
+        try:
+            if len(parts) >= 2 and parts[0] in ("GET", "HEAD") and parts[1].startswith("/node/"):
+                status, text = self.canary.check_answer(parts[1][len("/node/") :])
+            else:
+                status, text = 404, "not found"
+        except Exception:  # a failing canary must say "down", not stay silent
+            status, text = 503, "down # internal error"
+        reason = {200: "OK", 404: "Not Found", 503: "Service Unavailable"}.get(status, "Error")
+        body = (text + "\n").encode("ascii", "replace")
+        head = f"HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
+        return head.encode("ascii") + (b"" if parts[:1] == ["HEAD"] else body)
+
+    def serve_forever(self) -> None:
+        sel = selectors.DefaultSelector()
+        sel.register(self.listener, selectors.EVENT_READ)
+        pending: dict[socket.socket, tuple[bytearray, float]] = {}
+
+        def drop(conn: socket.socket) -> None:
+            pending.pop(conn, None)
+            try:
+                sel.unregister(conn)
+            except (KeyError, ValueError):
+                pass
+            conn.close()
+
+        while not self.canary.stop.is_set():
+            for key, _ in sel.select(timeout=0.2):
+                if key.fileobj is self.listener:
+                    while True:
+                        try:
+                            conn, _addr = self.listener.accept()
+                        except OSError:
+                            break
+                        if len(pending) >= self.limit:
+                            drop(next(iter(pending)))
+                        conn.setblocking(False)
+                        pending[conn] = (bytearray(), time.monotonic() + self.idle)
+                        sel.register(conn, selectors.EVENT_READ)
+                    continue
+                conn = cast("socket.socket", key.fileobj)
+                if conn not in pending:
+                    continue
+                buf, deadline = pending[conn]
+                try:
+                    chunk = conn.recv(1024)
+                except BlockingIOError:
+                    continue
+                except OSError:
+                    drop(conn)
+                    continue
+                if not chunk:
+                    drop(conn)
+                    continue
+                buf += chunk
+                if b"\r\n\r\n" in buf or b"\n\n" in buf or len(buf) >= 4096:
+                    try:
+                        conn.settimeout(0.2)
+                        conn.sendall(self.answer(bytes(buf)))
+                    except OSError:
+                        pass
+                    drop(conn)
+            now = time.monotonic()
+            for conn in [c for c, (_b, dl) in pending.items() if dl < now]:
+                drop(conn)
 
 
 class WebHandler(http.server.BaseHTTPRequestHandler):
     canary: Canary
+    timeout = 3.0  # seconds per socket operation
 
     def do_GET(self) -> None:  # noqa: N802 (stdlib name)
         if self.path == "/metrics":
@@ -398,15 +479,123 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         return
 
 
+class WebServer(http.server.ThreadingHTTPServer):
+    """Threaded, but with a hard cap on concurrent connections: a client over the cap is closed at once."""
+
+    daemon_threads = True
+    request_queue_size = 16
+
+    def __init__(self, addr: tuple[str, int], limit: int) -> None:
+        super().__init__(addr, WebHandler)
+        self.slots = threading.BoundedSemaphore(limit)
+
+    def process_request(self, request: socket.socket | tuple[bytes, socket.socket], client_address: object) -> None:
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request: socket.socket | tuple[bytes, socket.socket], client_address: object) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
+# -- one-time setup: canary user and policy ----------------------------------------------------------
+POLICY_NAME = "ha-canary-probe"
+
+
+def admin_call(target: str, method: str, path: str, query: str, body: bytes, ak: str, sk: str, region: str) -> tuple[int, str]:
+    headers = sign(method, target, path, query, body, ak, sk, region)
+    if body:
+        headers["Content-Type"] = "application/json"
+    conn = http.client.HTTPConnection(target, timeout=10)
+    try:
+        conn.request(method, path + (("?" + query) if query else ""), body=body or None, headers=headers)
+        resp = conn.getresponse()
+        return resp.status, resp.read(2048).decode("utf-8", "replace")
+    finally:
+        conn.close()
+
+
+def init_user() -> int:
+    """Create the bucket, the canary user and a policy that only allows what the probe does."""
+    root_ak = read_secret(env("CANARY_ROOT_ACCESS_KEY_FILE", "/run/secrets/access_key"))
+    root_sk = read_secret(env("CANARY_ROOT_SECRET_KEY_FILE", "/run/secrets/secret_key"))
+    user = read_secret(env("CANARY_ACCESS_KEY_FILE", "/run/secrets/canary_access_key"))
+    user_secret = read_secret(env("CANARY_SECRET_KEY_FILE", "/run/secrets/canary_secret_key"))
+    bucket = env("CANARY_BUCKET", "ha-canary")
+    region = env("CANARY_REGION", "us-east-1")
+    targets = [n.strip() for n in env("CANARY_NODES", "node0:9000,node1:9000,node2:9000,node3:9000").split(",") if n.strip()]
+    policy = json.dumps(
+        {
+            "Version": "2012-10-17",
+            "Statement": [
+                {"Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": [f"arn:aws:s3:::{bucket}"]},
+                {
+                    "Effect": "Allow",
+                    "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+                    "Resource": [f"arn:aws:s3:::{bucket}/*"],
+                },
+            ],
+        }
+    ).encode()
+    user_body = json.dumps({"secretKey": user_secret, "status": "enabled"}).encode()
+    steps = [
+        ("bucket", "PUT", f"/{bucket}", "", b""),
+        ("user", "PUT", "/rustfs/admin/v3/add-user", f"accessKey={user}", user_body),
+        ("policy", "PUT", "/rustfs/admin/v3/add-canned-policy", f"name={POLICY_NAME}", policy),
+        (
+            "attach",
+            "PUT",
+            "/rustfs/admin/v3/set-user-or-group-policy",
+            f"isGroup=false&policyName={POLICY_NAME}&userOrGroup={user}",
+            b"",
+        ),
+    ]
+    deadline = time.monotonic() + float(env("CANARY_INIT_TIMEOUT", "180"))
+    last = "no attempt"
+    while time.monotonic() < deadline:
+        for target in targets:
+            done = []
+            try:
+                for name, method, path, query, body in steps:
+                    status, text = admin_call(target, method, path, query, body, root_ak, root_sk, region)
+                    # 409 on the bucket means it exists already.
+                    if status in (200, 201, 204) or (name == "bucket" and status == 409):
+                        done.append(name)
+                        continue
+                    last = f"{name}: HTTP {status} {_code(text)}".strip()
+                    break
+            except (OSError, http.client.HTTPException) as exc:
+                last = f"{target}: {type(exc).__name__}"
+            if len(done) == len(steps):
+                log(f"init: bucket {bucket}, user and policy {POLICY_NAME} are in place")
+                return 0
+        time.sleep(3)
+    log(f"init failed, last error: {last}")
+    return 1
+
+
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "init":
+        return init_user()
     canary = Canary()
     log(f"nodes={','.join(canary.targets)} bucket={canary.bucket} interval={canary.interval}s fall={canary.fall} rise={canary.rise}")
     for node in canary.state.values():
         threading.Thread(target=canary.loop, args=(node,), daemon=True).start()
-    agent = AgentServer((env("CANARY_AGENT_BIND", "127.0.0.1"), int(env("CANARY_AGENT_PORT", "9100"))), canary)
-    threading.Thread(target=agent.serve_forever, daemon=True).start()
+    check = CheckServer((env("CANARY_AGENT_BIND", "127.0.0.1"), int(env("CANARY_AGENT_PORT", "9100"))), canary)
+    threading.Thread(target=check.serve_forever, daemon=True).start()
     WebHandler.canary = canary
-    web = http.server.ThreadingHTTPServer((env("CANARY_METRICS_BIND", "0.0.0.0"), int(env("CANARY_METRICS_PORT", "9101"))), WebHandler)
+    web = WebServer(
+        (env("CANARY_METRICS_BIND", "127.0.0.1"), int(env("CANARY_METRICS_PORT", "9101"))),
+        int(env("CANARY_WEB_MAX_CONNECTIONS", "8")),
+    )
     try:
         web.serve_forever()
     except KeyboardInterrupt:
