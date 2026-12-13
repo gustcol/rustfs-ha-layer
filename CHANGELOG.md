@@ -241,8 +241,9 @@ See [docs/HISTORY.md](docs/HISTORY.md) and [docs/PORTING-1.0.7.md](docs/PORTING-
   consumer profile were each run on one host.
 - Encrypted path performance is only partly measured (see the README), and the performance harness has no published results.
 - Helm values were checked with lint and render only, not installed on a cluster.
-- Node memory grew by about 30% during a 20-minute soak and had not leveled off by the end. Longer
-  runs are in progress; watch node RSS in production.
+- Node heap grew by about 30% over 85 minutes of steady load and had not leveled off. Part of it is
+  released when the load stops, and kernel slab for object files grows as well. Leave memory headroom
+  and watch node RSS in production; a longer soak is planned.
 - The YubiHSM 2 device results were measured on OpenBao 2.6.6. The harness now targets 2.7.3 and its
   plugin path was checked without the device.
 - A wrong but well-formed IAM key behaves differently per stack. The encrypted, mitigated and consumer

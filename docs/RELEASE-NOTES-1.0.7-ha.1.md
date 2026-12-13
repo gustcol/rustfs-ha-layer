@@ -57,7 +57,8 @@ results are still being measured.
 - Read-only replicas do not start on 1.0.7, so the replica stacks use a 1.0.4 image.
 - The HAProxy cache stores nothing on 1.0.7.
 - Images have HIGH findings from the 2026-12-12 scans.
-- Node memory grew by about 30% in a 20-minute soak without leveling off; watch node RSS.
+- Node heap grew by about 30% over 85 minutes of steady load without leveling off; part of it is
+  released when load stops. Leave memory headroom and watch node RSS.
 - A wrong but well-formed IAM key leaves the encrypted, mitigated and consumer clusters unhealthy until
   the right key is back. Check `/health/ready` and a user login after any key change.
 - No cloud key service result is from a real account, Helm values were not installed on a cluster,
