@@ -73,6 +73,11 @@ servers on one LAN (see [What was tested](#what-was-tested) for the conditions),
 - **One application, one small setup.** The consumer profile has single-node and four-node compose files
   and a release-gate acceptance script (45 PASS, 0 FAIL, 2 SKIP on the four-node variant).
   [docs/CONSUMER-PROFILE.md](docs/CONSUMER-PROFILE.md)
+- **Kubernetes through a Helm chart.** `rustfs-ha` is derived from upstream's 1.0.7 chart: a
+  four-pod StatefulSet, the IAM master key from a Secret, a PodDisruptionBudget, an optional
+  NetworkPolicy and HPA, a PrometheusRule with the same alerts, hardened pod defaults and a refusal to
+  render with default credentials. So far it is checked with lint and a render matrix; an install test
+  on a real cluster and a CI job for it are in progress. [helm/README.md](helm/README.md)
 - **CI that starts real stacks.** Ten integration jobs each bring up a real stack (distributed, hardened,
   encrypted, backup, preflight, consumer, two-site, external KMS, HSM, KMS failover) and end in PASS or
   FAIL. [CHANGELOG.md](CHANGELOG.md)
