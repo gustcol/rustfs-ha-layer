@@ -114,16 +114,17 @@ expect "the Certificate covers the Ingress hosts" \
   "$(q "${f}" 'select(.kind=="Ingress") | .spec.tls[0].hosts[]' | LC_ALL=C sort | tr '\n' ' ')"
 expect "the Certificate names the configured issuer" \
   "$(q "${f}" 'select(.kind=="Certificate") | .spec.issuerRef.name + "/" + .spec.issuerRef.kind')" "letsencrypt-production/ClusterIssuer"
-must_fail production-without-issuer "issuerRef.name" -f "${chart}/values-production.yaml" --set secret.existingSecret=x
+must_fail production-without-issuer "issuerRef.name" -f "${chart}/values-production.yaml" --set secret.existingSecret=x --set iamMasterKey.existingSecret=x
 expect "production spread constraints select the pods' own labels" "$(spread_mismatch "${f}")" ""
 expect "production spread constraints exist" \
   "$(q "${f}" 'select(.kind=="StatefulSet") | .spec.template.spec.topologySpreadConstraints | length')" 1
 # The digest must come from values-production.yaml itself, not from helm/ci.
-helm template t "${chart}" -f "${chart}/values-production.yaml" --set secret.existingSecret=x \
+helm template t "${chart}" -f "${chart}/values-production.yaml" --set secret.existingSecret=x --set iamMasterKey.existingSecret=x \
   --set ingress.tls.certManager.issuerRef.name=x >"${work}/production-only.yaml" 2>/dev/null
 expect "values-production.yaml pins every image by digest" \
   "$(images "${work}/production-only.yaml" | grep -v '@sha256:' || true)" ""
 
+must_fail production-without-iam-key "iamMasterKey" -f "${chart}/values-production.yaml" --set secret.existingSecret=x --set ingress.tls.certManager.issuerRef.name=x
 # M5: safe defaults.
 for name in default standalone; do
   f="${work}/${name}.yaml"
