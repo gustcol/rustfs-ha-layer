@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 712" width="760" height="712" role="img" aria-labelledby="ttl dsc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="ttl">Two-site replication: normal operation, failover and failback</title>
+<desc id="dsc">Three bands. Normal operation: clients use site A, a single-node RustFS with a versioned bucket, a replication rule and a remote target. Site A replicates asynchronously over TLS, through a TCP relay in the test setup, to site B, a single-node RustFS with a versioned bucket and a least-privilege replication user. Failover when site A is lost: create the application user on site B and point clients there. Failback: start site A, let its backlog drain, add a reverse rule from site B with ExistingObjectReplication and resync, then move clients back.</desc>
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#9198a1"/></marker>
+<marker id="ahs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9198a1"/></marker>
+</defs>
+<rect width="760" height="712" fill="#0d1117"/>
+<text font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start"><tspan x="20" y="30">1  Normal operation</tspan></text>
+<rect x="20" y="46" width="290" height="178" rx="14" fill="#0c2d6b" fill-opacity="0.25" stroke="#58a6ff" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#58a6ff" text-anchor="start"><tspan x="34" y="69">Site A, primary</tspan></text>
+<rect x="40" y="82" width="250" height="120" rx="10" fill="#0c2d6b" stroke="#58a6ff" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="165" y="111.3">RustFS, one node</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="165" y="133.85">versioned bucket</tspan><tspan x="165" y="150.85">replication rule + remote target</tspan><tspan x="165" y="167.85">own key server</tspan></text>
+<rect x="450" y="46" width="290" height="178" rx="14" fill="#0f2d1a" fill-opacity="0.25" stroke="#3fb950" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#3fb950" text-anchor="start"><tspan x="464" y="69">Site B, standby</tspan></text>
+<rect x="470" y="82" width="250" height="120" rx="10" fill="#0f2d1a" stroke="#3fb950" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="595" y="111.3">RustFS, one node</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="595" y="133.85">versioned bucket</tspan><tspan x="595" y="150.85">replication user, least privilege</tspan><tspan x="595" y="167.85">own key server</tspan></text>
+<path d="M290 142 L332 142" fill="none" stroke="#9198a1" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="334" y="112" width="92" height="60" rx="10" fill="#161b22" stroke="#3d444d" stroke-width="1.6"/>
+<text font-size="16" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="380" y="135.6">relay</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="380" y="157.45">test link</tspan></text>
+<path d="M426 142 L470 142" fill="none" stroke="#9198a1" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="346" y="84" width="68" height="24" rx="12" fill="#2b1744" stroke="#a371f7" stroke-width="1.4"/>
+<text x="380" y="100.9" font-size="14" font-weight="650" fill="#e6edf3" text-anchor="middle">async</text>
+<rect x="75" y="252" width="180" height="44" rx="10" fill="#161b22" stroke="#3d444d" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="165" y="281.3">Clients</tspan></text>
+<path d="M165 252 L165 224" fill="none" stroke="#9198a1" stroke-width="1.8" marker-end="url(#ah)"/>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="start"><tspan x="450" y="262">lag, 1 KB objects: median 25 ms</tspan><tspan x="450" y="281">recovery point: a few seconds</tspan></text>
+<text font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start"><tspan x="20" y="340">2  Failover, site A is lost</tspan></text>
+<rect x="20" y="358" width="290" height="100" rx="10" fill="#3d1418" stroke="#f85149" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="165" y="387.3">Site A</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="165" y="409.85">down; in one run the last 1.5 s</tspan><tspan x="165" y="426.85">of writes (3 of 586) were not on B</tspan></text>
+<rect x="330" y="372" width="100" height="44" rx="10" fill="#161b22" stroke="#3d444d" stroke-width="1.6"/>
+<text font-size="17" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="380" y="400.45">Clients</tspan></text>
+<path d="M430 394 L466 394" fill="none" stroke="#9198a1" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="450" y="358" width="290" height="100" rx="10" fill="#0f2d1a" stroke="#3fb950" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="595" y="387.3">Site B takes the writes</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="595" y="409.85">create the application user</tspan><tspan x="595" y="426.85">point clients here: about 4 s</tspan></text>
+<text font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start"><tspan x="20" y="506">3  Failback</tspan></text>
+<rect x="20" y="524" width="290" height="110" rx="10" fill="#0c2d6b" stroke="#58a6ff" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="165" y="553.3">Site A, started again</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="165" y="575.8499999999999">drains its own backlog (34 s)</tspan><tspan x="165" y="592.8499999999999">then receives the resync from B</tspan><tspan x="165" y="609.8499999999999">(1,529 versions in 18 s)</tspan></text>
+<path d="M450 579 L312 579" fill="none" stroke="#9198a1" stroke-width="1.8" marker-end="url(#ah)"/>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="380" y="568">reverse rule</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="380" y="604">resync</tspan></text>
+<rect x="450" y="524" width="290" height="110" rx="10" fill="#0f2d1a" stroke="#3fb950" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#e6edf3" text-anchor="middle"><tspan x="595" y="553.3">Site B</tspan></text>
+<text font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle"><tspan x="595" y="575.8499999999999">add a target and a rule to A</tspan><tspan x="595" y="592.8499999999999">with ExistingObjectReplication</tspan><tspan x="595" y="609.8499999999999">then compare version lists</tspan></text>
+<text font-size="14" font-weight="400" fill="#9198a1" text-anchor="start"><tspan x="20" y="668">When both sides match: move clients back, then remove the reverse rule.</tspan></text>
+<text font-size="14" font-weight="400" fill="#9198a1" text-anchor="start"><tspan x="20" y="690">Times are from single runs on two servers on one LAN.</tspan></text>
+</svg>

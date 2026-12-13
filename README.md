@@ -1,5 +1,9 @@
 # rustfs-ha
 
+[![CI](https://github.com/gustcol/rustfs-ha/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gustcol/rustfs-ha/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/release-v1.0.7--ha.1%20pre--release-orange)](CHANGELOG.md)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
 An HA, encryption and operations layer around the unmodified official
 [RustFS](https://github.com/rustfs/rustfs) 1.0.7 image, which is pulled and pinned by digest. It is
 not a fork and there is no RustFS source code here. The layer is compose stacks, HAProxy configs,
@@ -31,6 +35,48 @@ servers on one LAN, usually busy ones. Read [What was tested](#what-was-tested) 
   <img src="docs/images/overview-light.svg" alt="An S3 client talks to HAProxy, which balances over four RustFS nodes in one erasure set. Four optional parts hang off the cluster: OpenBao Transit for data keys, monitoring through a Collector, Prometheus and Grafana, a backup target filled by rclone, and a second site fed by asynchronous replication.">
 </picture>
 
+## Highlights
+
+Each item says what the layer does and what was measured. The numbers are single samples from busy
+servers on one LAN (see [What was tested](#what-was-tested) for the conditions), not guarantees.
+
+- **A dead node leaves rotation in about 6 seconds.** With one of four nodes killed, 0 to 2 requests
+  failed (in-flight PUTs) and the longest gap was about 2 seconds.
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **TLS on every hop with a post-quantum hybrid.** The group `X25519MLKEM768` was seen by packet capture
+  between HAProxy and the nodes, between nodes, and between a node and the key server. Authentication
+  stays classical. [docs/ENCRYPTION.md](docs/ENCRYPTION.md)
+- **Server-side encryption with the key root of your choice.** SSE-S3 and SSE-C with keys wrapped by
+  OpenBao Transit, sealed by an HSM (SoftHSM2, YubiHSM 2) or by AWS KMS, Azure Key Vault or Google Cloud KMS.
+  IAM records are encrypted at rest too. [docs/EXTERNAL-KMS.md](docs/EXTERNAL-KMS.md),
+  [docs/HSM-YUBIHSM.md](docs/HSM-YUBIHSM.md)
+- **Writes fail fast instead of hanging.** RustFS answers 200 on `/health/ready` even when it cannot
+  write. A canary checks each node with a real PUT and DELETE, and when no node can write HAProxy
+  answers in about 1 ms with 503 and `Retry-After`. [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md)
+- **Reloads and full drives that do not take the cluster down.** 20 HAProxy reloads under load gave 0
+  requests answered 503, against 35 to 39 percent failed with a plain reload. A reserve file per
+  drive keeps DELETE working when a drive fills. [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md)
+- **Containers that run non-root, read-only and without capabilities.** Audit and negative-test
+  scripts check it, and the cost was not measurable. [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md)
+- **Alert rules that were fired on purpose.** Rules are unit tested with promtool and most were
+  triggered in live drills on a four-node cluster, with a Grafana dashboard behind them.
+  [docs/MONITORING.md](docs/MONITORING.md)
+- **Backup you can restore.** rclone with a delete guard and hash manifests: 20,004 objects, 5.35 GB,
+  and a full restore into an empty server in 86 seconds, verified by an independent client.
+  [docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md)
+- **Two-site replication with runbooks.** Asynchronous bucket replication with a median lag of 25 ms for
+  small objects. In the primary-kill run 3 of 586 acknowledged writes were not yet on the second site,
+  and promotion took about 4 seconds. [docs/TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md)
+- **A preflight that refuses a bad disk layout.** Filesystem type, mount options, fsync latency,
+  ownership, free space and more are checked before the first start, and the gate starts a stack only
+  when nothing fails. [docs/PREFLIGHT.md](docs/PREFLIGHT.md)
+- **One application, one small setup.** The consumer profile has single-node and four-node compose files
+  and a release-gate acceptance script (45 PASS, 0 FAIL, 2 SKIP on the four-node variant).
+  [docs/CONSUMER-PROFILE.md](docs/CONSUMER-PROFILE.md)
+- **CI that starts real stacks.** Ten integration jobs each bring up a real stack (distributed, hardened,
+  encrypted, backup, preflight, consumer, two-site, external KMS, HSM, KMS failover) and end in PASS or
+  FAIL. [CHANGELOG.md](CHANGELOG.md)
+
 ## What is in it
 
 **Topologies and HAProxy.** A four-node distributed cluster behind HAProxy 3.2 is the default and the
@@ -40,6 +86,11 @@ object data cache exist as experimental variants. A Helm chart derived from upst
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PORTING-1.0.7.md](docs/PORTING-1.0.7.md),
 [docs/REPLICA-CONSISTENCY.md](docs/REPLICA-CONSISTENCY.md), [docs/SCALING.md](docs/SCALING.md).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/topologies-dark.svg">
+  <img src="docs/images/topologies-light.svg" alt="Three topologies side by side. A, the distributed cluster: HAProxy in front of four erasure-coded nodes, tested. B, read-only replicas: HAProxy answering GET and HEAD only in front of replicas that read one writer's volume, tested with caveats and only with a 1.0.4 replica image. C, the HAProxy cache: B plus a 256 MB cache that skips any request with credentials or a query string and stores only responses marked public, experimental, and on 1.0.7 it stores nothing.">
+</picture>
+
 **Encryption.** TLS with the hybrid key exchange group `X25519MLKEM768` on the hops where both ends
 offer it, and server-side encryption (SSE-S3 and SSE-C) with keys wrapped by OpenBao Transit. Key
 service options: a single OpenBao, a three-node OpenBao, AWS KMS, Azure Key Vault, Google Cloud KMS
@@ -48,23 +99,48 @@ already run. OpenBao can be sealed by an HSM through PKCS#11, tested with SoftHS
 Authentication stays classical. [docs/ENCRYPTION.md](docs/ENCRYPTION.md),
 [docs/EXTERNAL-KMS.md](docs/EXTERNAL-KMS.md), [docs/HSM-YUBIHSM.md](docs/HSM-YUBIHSM.md).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/encryption-dark.svg">
+  <img src="docs/images/encryption-light.svg" alt="A client connects to HAProxy, HAProxy to a RustFS node, nodes to each other, and a node to OpenBao Transit. Each hop is TLS 1.3 with the hybrid group X25519MLKEM768 when both ends offer it. RustFS generates a data key per object and OpenBao Transit wraps it; objects are AES-256-GCM ciphertext on disk. An HSM can optionally seal OpenBao.">
+</picture>
+
 **Container hardening.** An override that runs the stacks as non-root with a read-only root
 filesystem, all capabilities dropped, `no-new-privileges`, resource limits, secrets as files and
 images pinned by digest, plus audit, negative-test, image scan, SBOM and signature scripts.
 [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hardening-dark.svg">
+  <img src="docs/images/hardening-light.svg" alt="A preflight gate runs before docker compose up and stops the start if the data directory fails its checks. The hardened stack then wraps each container in layers: seccomp and AppArmor, an internal network with only HAProxy published on loopback, and per container a non-root user, read-only root filesystem, dropped capabilities, resource limits and secrets as files.">
+</picture>
 
 **Monitoring and alerts.** RustFS 1.0.7 has no Prometheus endpoint, so metrics go through an
 OpenTelemetry Collector. Alert rules (unit tested with promtool and checked against live drills on a
 four-node cluster), a Grafana dashboard and a PrometheusRule template.
 [docs/MONITORING.md](docs/MONITORING.md).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/monitoring-dark.svg">
+  <img src="docs/images/monitoring-light.svg" alt="RustFS nodes push OTLP to an OpenTelemetry Collector. Prometheus scrapes the Collector and the HAProxy exporter, evaluates recording and alert rules, and Grafana reads the same recording rules.">
+</picture>
+
 **Backup and restore.** rclone-based scripts with a delete guard, an archive area for replaced and
 deleted objects, a hash manifest checked before anything is removed, and restore of one object, a
 prefix, a bucket or a point in time. [docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/backup-dark.svg">
+  <img src="docs/images/backup-light.svg" alt="One backup run has five phases: guard against mass deletes, copy with rclone, verify against hash manifests, delete only after verification, record manifests. The copy goes to a second RustFS or a directory. Restore copies from the backup, never deletes at the destination and verifies against the manifest.">
+</picture>
+
 **Two-site replication.** Asynchronous bucket replication between two single-node sites, with lag and
 recovery measurements and failover and failback runbooks.
 [docs/TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/twosite-dark.svg">
+  <img src="docs/images/twosite-light.svg" alt="Three bands. Normal operation: clients use site A, which replicates asynchronously through a relay to site B. Failover when site A is lost: create the application user on site B and point clients there. Failback: start site A, let its backlog drain, add a reverse rule from site B and resync, then move clients back.">
+</picture>
 
 **Filesystem preflight.** Checks of the storage and host before the first start (filesystem type,
 mount options, fsync latency, ownership, free space, shared devices and more), a gate that starts a
@@ -81,6 +157,11 @@ write canary with write-aware HAProxy routing (writes get a fast 503 when the cl
 them), a seamless HAProxy reload that keeps server states, a reserve file and alerts for full disks,
 and client guidance for the KMS failover gap. Described in [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md) and
 [docs/KMS-FAILOVER-CLIENT-GUIDANCE.md](docs/KMS-FAILOVER-CLIENT-GUIDANCE.md).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/mitigations-dark.svg">
+  <img src="docs/images/mitigations-light.svg" alt="HAProxy sends reads, HEAD, LIST and DELETE to a read backend that needs only readiness, and PUT, POST and PATCH to a write backend where a node is up only while its canary check passes. A canary sidecar does a PUT and DELETE on every node each second. When no node can write, HAProxy answers writes itself with 503 and Retry-After. Each drive holds a reserve file so DELETE still works when the drive fills.">
+</picture>
 
 ## Quick start
 

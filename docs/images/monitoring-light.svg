@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 640" width="760" height="640" role="img" aria-labelledby="ttl dsc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="ttl">Monitoring: from RustFS metrics to alerts and a dashboard</title>
+<desc id="dsc">RustFS 1.0.7 has no Prometheus endpoint, so the nodes push OTLP to an OpenTelemetry Collector with a Prometheus exporter. Prometheus scrapes the Collector and the HAProxy built-in exporter, and evaluates recording rules and alert rules. Grafana reads the same recording rules. The up metric describes the Collector, not a node; a dead node shows in haproxy_server_status and in stale samples.</desc>
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#59636e"/></marker>
+<marker id="ahs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#59636e"/></marker>
+</defs>
+<rect width="760" height="640" fill="#ffffff"/>
+<rect x="30" y="20" width="300" height="70" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="180" y="49.3">RustFS nodes</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="180" y="73.1">no Prometheus endpoint in 1.0.7</tspan></text>
+<rect x="430" y="20" width="300" height="70" rx="10" fill="#ddf4ff" stroke="#0969da" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="580" y="49.3">HAProxy 3.2</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="580" y="73.1">built-in exporter, canary metrics</tspan></text>
+<path d="M180 90 L180 160" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="192" y="130">OTLP push</tspan></text>
+<rect x="30" y="162" width="300" height="80" rx="10" fill="#fbefff" stroke="#8250df" stroke-width="1.6"/>
+<text font-size="17" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="180" y="190.45">OpenTelemetry Collector</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="180" y="213.89999999999998">prometheus exporter, send_timestamps</tspan></text>
+<path d="M260 242 L260 300" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="272" y="276">scrape</tspan></text>
+<path d="M560 90 L560 300" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="572" y="200">scrape</tspan></text>
+<rect x="190" y="302" width="380" height="84" rx="10" fill="#ddf4ff" stroke="#0969da" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="380" y="331.3">Prometheus</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="380" y="355.1">scrapes the Collector and HAProxy</tspan><tspan x="380" y="373.1">recording rules, prefix rustfs_ha:</tspan></text>
+<path d="M300 386 L190 444" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M460 386 L570 444" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="20" y="446" width="340" height="92" rx="10" fill="#fff8c5" stroke="#9a6700" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="190" y="475.3">Alert rules</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="190" y="499.1">availability, errors, latency, storage</tspan><tspan x="190" y="517.1">promtool unit tests run in CI</tspan></text>
+<rect x="400" y="446" width="340" height="92" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="570" y="475.3">Grafana dashboard</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="570" y="499.1">reads the same recording rules</tspan><tspan x="570" y="517.1">as the alerts</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="20" y="570">Most alerts were fired in live drills on a four-node cluster.</tspan><tspan x="20" y="590">up describes the Collector, not a node. A dead node shows in haproxy_server_status</tspan><tspan x="20" y="610">and as stale samples.</tspan></text>
+</svg>

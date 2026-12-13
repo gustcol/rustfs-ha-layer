@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 690" width="760" height="690" role="img" aria-labelledby="ttl dsc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="ttl">Backup with rclone and restore with a verified manifest</title>
+<desc id="dsc">One backup run has five phases. Guard: stop if too many objects would be deleted. Copy: rclone copy with checksums, never deleting. Verify: check the copy against MD5 or SHA-256 manifests recorded from the source. Delete: remove disappeared objects only after verification passes. Record: write key lists, hash manifests and lock settings into the repository. The copy goes to a second RustFS or a plain directory. Restore copies from the backup, never deletes at the destination, and verifies against the manifest.</desc>
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#59636e"/></marker>
+<marker id="ahs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#59636e"/></marker>
+</defs>
+<rect width="760" height="690" fill="#ffffff"/>
+<rect x="20" y="150" width="200" height="90" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="120" y="179.3">Source RustFS</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="120" y="203.10000000000002">cluster or single node</tspan></text>
+<rect x="250" y="30" width="260" height="420" rx="14" fill="#ddf4ff" fill-opacity="0.25" stroke="#0969da" stroke-width="1.6"/>
+<text font-size="15" font-weight="650" fill="#0969da" text-anchor="start"><tspan x="264" y="53">backup.sh, one run</tspan></text>
+<rect x="265" y="66" width="230" height="64" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="16" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="380" y="89.6">1  Guard</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="380" y="112.69999999999999">stop if too many deletions</tspan></text>
+<rect x="265" y="142" width="230" height="64" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="16" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="380" y="165.6">2  Copy</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="380" y="188.7">rclone copy, never deletes</tspan></text>
+<rect x="265" y="218" width="230" height="64" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="16" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="380" y="241.6">3  Verify</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="380" y="264.7">MD5 or SHA-256 manifest</tspan></text>
+<rect x="265" y="294" width="230" height="64" rx="10" fill="#fff8c5" stroke="#9a6700" stroke-width="1.6"/>
+<text font-size="16" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="380" y="317.6">4  Delete</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="380" y="340.70000000000005">only after verify passes</tspan></text>
+<rect x="265" y="370" width="230" height="64" rx="10" fill="#f6f8fa" stroke="#afb8c1" stroke-width="1.6"/>
+<text font-size="16" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="380" y="393.6">5  Record</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="380" y="416.70000000000005">key list, hashes, locks</tspan></text>
+<path d="M220 195 L243 195 L243 174 L265 174" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M495 174 L530 174" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="540" y="120" width="200" height="120" rx="10" fill="#fbefff" stroke="#8250df" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="640" y="149.3">Backup copy</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="640" y="173.10000000000002">second RustFS or</tspan><tspan x="640" y="191.10000000000002">a plain directory;</tspan><tspan x="640" y="209.10000000000002">old versions kept</tspan></text>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="540" y="262">Hash manifests are stored in</tspan><tspan x="540" y="280">the repository, so they travel</tspan><tspan x="540" y="298">with the backup.</tspan></text>
+<text font-size="17" font-weight="700" fill="#1f2328" text-anchor="start"><tspan x="20" y="492">Restore</tspan></text>
+<rect x="20" y="510" width="200" height="96" rx="10" fill="#fbefff" stroke="#8250df" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="120" y="539.3">Backup copy</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="120" y="563.0999999999999">read only during</tspan><tspan x="120" y="581.0999999999999">a restore</tspan></text>
+<path d="M220 558 L270 558" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="270" y="510" width="220" height="96" rx="10" fill="#ddf4ff" stroke="#0969da" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="380" y="539.3">restore.sh</tspan></text>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="380" y="561.8499999999999">one object, a prefix,</tspan><tspan x="380" y="578.8499999999999">a bucket or a point in time</tspan></text>
+<path d="M490 558 L540 558" fill="none" stroke="#59636e" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="540" y="510" width="200" height="96" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.6"/>
+<text font-size="18" font-weight="650" fill="#1f2328" text-anchor="middle"><tspan x="640" y="539.3">Restored server</tspan></text>
+<text font-size="13" font-weight="400" fill="#59636e" text-anchor="middle"><tspan x="640" y="561.8499999999999">checked against the</tspan><tspan x="640" y="578.8499999999999">manifest, never deletes</tspan></text>
+<text font-size="14" font-weight="400" fill="#59636e" text-anchor="start"><tspan x="20" y="642">Drill: 20,004 objects, 5.35 GB, full restore into an empty server in 86 s.</tspan><tspan x="20" y="662">verify.sh checks the repository against its own manifests without the source.</tspan></text>
+</svg>

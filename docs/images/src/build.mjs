@@ -183,7 +183,145 @@ function hardening(t) {
   return c.render();
 }
 
-const diagrams = { overview, topologies, encryption, hardening };
+// ---------------------------------------------------------------- 4. HA mitigations
+function mitigations(t) {
+  const c = new Canvas(t, 760, 690, 'HA mitigations: write canary and write-aware routing',
+    'A client sends requests to HAProxy. HAProxy has two backends over the same four RustFS nodes: rustfs_read for GET, HEAD, LIST and DELETE, which needs only readiness, ' +
+    'and rustfs_write for PUT, POST and PATCH, where a node counts as up only while its canary check passes. A canary sidecar sharing the HAProxy network namespace does a signed PUT and DELETE on every node once a second. ' +
+    'When no node can write, HAProxy answers writes itself with 503 and Retry-After. Every drive also holds a reserve file so DELETE still works when the drive is full.');
+  c.box({ x: 30, y: 20, w: 250, h: 50, kind: 'box', title: 'S3 client' });
+  c.arrow([[155, 70], [155, 112]]);
+  c.box({ x: 30, y: 114, w: 250, h: 96, kind: 'blue', title: 'HAProxy 3.2', lines: ['splits traffic by method', 'into two backends'], lsize: 14 });
+  c.box({ x: 340, y: 40, w: 360, h: 84, kind: 'blue', title: 'rustfs_read', lines: ['GET, HEAD, LIST, DELETE', 'node is up while /health/ready says 200'], lsize: 14 });
+  c.box({ x: 340, y: 150, w: 360, h: 84, kind: 'green', title: 'rustfs_write', lines: ['PUT, POST, PATCH', 'node is up only while its canary passes'], lsize: 14 });
+  c.arrow([[280, 140], [310, 140], [310, 82], [340, 82]]);
+  c.arrow([[280, 184], [310, 184], [310, 192], [340, 192]]);
+
+  c.box({ x: 30, y: 262, w: 250, h: 108, kind: 'amber', title: 'Canary sidecar', lines: ['signed PUT and DELETE per node', 'every second; 2 fails = down,', '2 passes = up'], lsize: 14 });
+  c.arrow([[155, 262], [155, 210]]);
+  c.text(167, 244, 'check answer per node', { size: 13, fill: t.muted });
+  c.arrow([[155, 370], [155, 440]]);
+  c.text(167, 410, 'PUT + DELETE of 4 KiB', { size: 13, fill: t.muted });
+
+  c.box({ x: 330, y: 270, w: 250, h: 92, kind: 'red', title: 'No node can write', lines: ['HAProxy answers PUT itself:', '503, Retry-After: 5, in about 1 ms'], lsize: 13 });
+  c.arrow([[455, 234], [455, 270]], { dashed: true, color: t.red.stroke });
+  c.text(467, 258, 'none left', { size: 13, fill: t.muted });
+
+  c.arrow([[640, 234], [640, 440]]);
+  c.arrow([[700, 82], [724, 82], [724, 440]]);
+
+  c.frame({ x: 30, y: 440, w: 700, h: 170, label: 'RustFS 1.0.7, four nodes, same nodes behind both backends', kind: 'green', fillOpacity: 0.3 });
+  for (let i = 0; i < 4; i++) {
+    c.box({ x: 50 + i * 168, y: 484, w: 152, h: 94, kind: 'green', title: `node${i}`, lines: ['one drive, with a', 'reserve file on it'], lsize: 14 });
+  }
+  c.text(30, 640, [
+    'Reserve file: space kept free on every drive, so DELETE still works when the drive fills.',
+    'Release it, delete through the API, then create it again.',
+  ], { size: 14, fill: t.muted, gap: 20 });
+  return c.render();
+}
+
+// ---------------------------------------------------------------- 5. two-site replication
+function twosite(t) {
+  const c = new Canvas(t, 760, 712, 'Two-site replication: normal operation, failover and failback',
+    'Three bands. Normal operation: clients use site A, a single-node RustFS with a versioned bucket, a replication rule and a remote target. Site A replicates asynchronously over TLS, through a TCP relay in the test setup, to site B, ' +
+    'a single-node RustFS with a versioned bucket and a least-privilege replication user. Failover when site A is lost: create the application user on site B and point clients there. ' +
+    'Failback: start site A, let its backlog drain, add a reverse rule from site B with ExistingObjectReplication and resync, then move clients back.');
+  // band 1
+  c.text(20, 30, '1  Normal operation', { size: 17, weight: 700 });
+  c.frame({ x: 20, y: 46, w: 290, h: 178, label: 'Site A, primary', kind: 'blue', fillOpacity: 0.25 });
+  c.box({ x: 40, y: 82, w: 250, h: 120, kind: 'blue', title: 'RustFS, one node', lines: ['versioned bucket', 'replication rule + remote target', 'own key server'], lsize: 13 });
+  c.frame({ x: 450, y: 46, w: 290, h: 178, label: 'Site B, standby', kind: 'green', fillOpacity: 0.25 });
+  c.box({ x: 470, y: 82, w: 250, h: 120, kind: 'green', title: 'RustFS, one node', lines: ['versioned bucket', 'replication user, least privilege', 'own key server'], lsize: 13 });
+  c.arrow([[290, 142], [332, 142]]);
+  c.box({ x: 334, y: 112, w: 92, h: 60, kind: 'box', title: 'relay', lines: ['test link'], lsize: 13, tsize: 16, pad: 10 });
+  c.arrow([[426, 142], [470, 142]]);
+  c.chip(380, 96, 'async', 'purple');
+  c.box({ x: 75, y: 252, w: 180, h: 44, kind: 'box', title: 'Clients' });
+  c.arrow([[165, 252], [165, 224]]);
+  c.text(450, 262, ['lag, 1 KB objects: median 25 ms', 'recovery point: a few seconds'], { size: 13, fill: t.muted, gap: 19 });
+
+  // band 2
+  c.text(20, 340, '2  Failover, site A is lost', { size: 17, weight: 700 });
+  c.box({ x: 20, y: 358, w: 290, h: 100, kind: 'red', dashed: true, title: 'Site A', lines: ['down; in one run the last 1.5 s', 'of writes (3 of 586) were not on B'], lsize: 13 });
+  c.box({ x: 330, y: 372, w: 100, h: 44, kind: 'box', title: 'Clients', tsize: 17 });
+  c.arrow([[430, 394], [466, 394]]);
+  c.box({ x: 450, y: 358, w: 290, h: 100, kind: 'green', title: 'Site B takes the writes', lines: ['create the application user', 'point clients here: about 4 s'], lsize: 13 });
+
+  // band 3
+  c.text(20, 506, '3  Failback', { size: 17, weight: 700 });
+  c.box({ x: 20, y: 524, w: 290, h: 110, kind: 'blue', title: 'Site A, started again', lines: ['drains its own backlog (34 s)', 'then receives the resync from B', '(1,529 versions in 18 s)'], lsize: 13 });
+  c.arrow([[450, 579], [312, 579]]);
+  c.text(380, 568, 'reverse rule', { size: 13, fill: t.muted, anchor: 'middle' });
+  c.text(380, 604, 'resync', { size: 13, fill: t.muted, anchor: 'middle' });
+  c.box({ x: 450, y: 524, w: 290, h: 110, kind: 'green', title: 'Site B', lines: ['add a target and a rule to A', 'with ExistingObjectReplication', 'then compare version lists'], lsize: 13 });
+  c.text(20, 668, 'When both sides match: move clients back, then remove the reverse rule.', { size: 14, fill: t.muted });
+  c.text(20, 690, 'Times are from single runs on two servers on one LAN.', { size: 14, fill: t.muted });
+  return c.render();
+}
+
+// ---------------------------------------------------------------- 6. monitoring
+function monitoring(t) {
+  const c = new Canvas(t, 760, 640, 'Monitoring: from RustFS metrics to alerts and a dashboard',
+    'RustFS 1.0.7 has no Prometheus endpoint, so the nodes push OTLP to an OpenTelemetry Collector with a Prometheus exporter. Prometheus scrapes the Collector and the HAProxy built-in exporter, ' +
+    'and evaluates recording rules and alert rules. Grafana reads the same recording rules. The up metric describes the Collector, not a node; a dead node shows in haproxy_server_status and in stale samples.');
+  c.box({ x: 30, y: 20, w: 300, h: 70, kind: 'green', title: 'RustFS nodes', lines: ['no Prometheus endpoint in 1.0.7'], lsize: 14 });
+  c.box({ x: 430, y: 20, w: 300, h: 70, kind: 'blue', title: 'HAProxy 3.2', lines: ['built-in exporter, canary metrics'], lsize: 14 });
+  c.arrow([[180, 90], [180, 160]]);
+  c.text(192, 130, 'OTLP push', { size: 13, fill: t.muted });
+  c.box({ x: 30, y: 162, w: 300, h: 80, kind: 'purple', title: 'OpenTelemetry Collector', lines: ['prometheus exporter, send_timestamps'], lsize: 14, tsize: 17 });
+  c.arrow([[260, 242], [260, 300]]);
+  c.text(272, 276, 'scrape', { size: 13, fill: t.muted });
+  c.arrow([[560, 90], [560, 300]]);
+  c.text(572, 200, 'scrape', { size: 13, fill: t.muted });
+  c.box({ x: 190, y: 302, w: 380, h: 84, kind: 'blue', title: 'Prometheus', lines: ['scrapes the Collector and HAProxy', 'recording rules, prefix rustfs_ha:'], lsize: 14 });
+  c.arrow([[300, 386], [190, 444]]);
+  c.arrow([[460, 386], [570, 444]]);
+  c.box({ x: 20, y: 446, w: 340, h: 92, kind: 'amber', title: 'Alert rules', lines: ['availability, errors, latency, storage', 'promtool unit tests run in CI'], lsize: 14 });
+  c.box({ x: 400, y: 446, w: 340, h: 92, kind: 'box', title: 'Grafana dashboard', lines: ['reads the same recording rules', 'as the alerts', ], lsize: 14 });
+  c.text(20, 570, [
+    'Most alerts were fired in live drills on a four-node cluster.',
+    'up describes the Collector, not a node. A dead node shows in haproxy_server_status',
+    'and as stale samples.',
+  ], { size: 14, fill: t.muted, gap: 20 });
+  return c.render();
+}
+
+// ---------------------------------------------------------------- 7. backup and restore
+function backup(t) {
+  const c = new Canvas(t, 760, 690, 'Backup with rclone and restore with a verified manifest',
+    'One backup run has five phases. Guard: stop if too many objects would be deleted. Copy: rclone copy with checksums, never deleting. Verify: check the copy against MD5 or SHA-256 manifests recorded from the source. ' +
+    'Delete: remove disappeared objects only after verification passes. Record: write key lists, hash manifests and lock settings into the repository. The copy goes to a second RustFS or a plain directory. ' +
+    'Restore copies from the backup, never deletes at the destination, and verifies against the manifest.');
+  c.box({ x: 20, y: 150, w: 200, h: 90, kind: 'green', title: 'Source RustFS', lines: ['cluster or single node'], lsize: 14 });
+  c.frame({ x: 250, y: 30, w: 260, h: 420, label: 'backup.sh, one run', kind: 'blue', fillOpacity: 0.25 });
+  const steps = [
+    ['1  Guard', 'stop if too many deletions'],
+    ['2  Copy', 'rclone copy, never deletes'],
+    ['3  Verify', 'MD5 or SHA-256 manifest'],
+    ['4  Delete', 'only after verify passes'],
+    ['5  Record', 'key list, hashes, locks'],
+  ];
+  steps.forEach((s, i) => c.box({ x: 265, y: 66 + i * 76, w: 230, h: 64, kind: i === 3 ? 'amber' : 'box', title: s[0], lines: [s[1]], lsize: 14, tsize: 16, pad: 10 }));
+  c.arrow([[220, 195], [243, 195], [243, 174], [265, 174]]);
+  c.arrow([[495, 174], [530, 174]]);
+  c.box({ x: 540, y: 120, w: 200, h: 120, kind: 'purple', title: 'Backup copy', lines: ['second RustFS or', 'a plain directory;', 'old versions kept'], lsize: 14 });
+  c.text(540, 262, ['Hash manifests are stored in', 'the repository, so they travel', 'with the backup.'], { size: 13, fill: t.muted, gap: 18 });
+
+  c.text(20, 492, 'Restore', { size: 17, weight: 700 });
+  c.box({ x: 20, y: 510, w: 200, h: 96, kind: 'purple', title: 'Backup copy', lines: ['read only during', 'a restore'], lsize: 14 });
+  c.arrow([[220, 558], [270, 558]]);
+  c.box({ x: 270, y: 510, w: 220, h: 96, kind: 'blue', title: 'restore.sh', lines: ['one object, a prefix,', 'a bucket or a point in time'], lsize: 13 });
+  c.arrow([[490, 558], [540, 558]]);
+  c.box({ x: 540, y: 510, w: 200, h: 96, kind: 'green', title: 'Restored server', lines: ['checked against the', 'manifest, never deletes'], lsize: 13 });
+  c.text(20, 642, [
+    'Drill: 20,004 objects, 5.35 GB, full restore into an empty server in 86 s.',
+    'verify.sh checks the repository against its own manifests without the source.',
+  ], { size: 14, fill: t.muted, gap: 20 });
+  return c.render();
+}
+
+const diagrams = { overview, topologies, encryption, hardening, mitigations, twosite, monitoring, backup };
 for (const [name, fn] of Object.entries(diagrams)) {
   for (const mode of ['light', 'dark']) {
     writeFileSync(join(outDir, `${name}-${mode}.svg`), fn(themes[mode]));
