@@ -300,6 +300,7 @@ run_backup() {
 case "${mode}" in
   distributed) run_distributed ;;
   preflight) run_preflight ;;
+  consumer) run_consumer ;;
   hardened) run_hardened ;;
   encryption) run_encryption ;;
   backup | backup-large) run_backup ;;

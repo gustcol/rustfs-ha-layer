@@ -127,6 +127,8 @@ jobs:
         include:
           # scripts/preflight self-test (90 checks) and the gate in front of the distributed stack
           - {mode: preflight, minutes: 30}
+          # policycheck unit tests, then init.py against a real single node (init-tests.sh)
+          - {mode: consumer, minutes: 15}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

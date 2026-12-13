@@ -46,3 +46,60 @@ run_preflight() {
   step "preflight self-test (scripts/preflight/tests/run.sh)"
   bash "${work}/tree/scripts/preflight/tests/run.sh"
 }
+
+# ---------------------------------------------------------------------------------------------
+# consumer: unit tests of the init policy check, then init.py against a real single-node stack
+# (scripts/consumer/init-tests.sh): three runs, convergence from a wider policy, refusal of a
+# public bucket policy, a passing run again.
+# ---------------------------------------------------------------------------------------------
+run_consumer() {
+  local initdir
+  # The busybox image integration.sh uses to remove files that containers own.
+  local busybox='busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec'
+  step "init unit tests (policycheck)"
+  initdir="${root}/deploy/consumer/init"
+  [[ -f "${initdir}/test_policycheck.py" ]] || { echo "integration: ${initdir}/test_policycheck.py is missing" >&2; return 1; }
+  # The test file imports policycheck from its own directory; -I drops the working directory from
+  # the module path, so the path is given explicitly in the one-line runner.
+  (cd "${initdir}" && python3 -B -c 'import sys, unittest; sys.dont_write_bytecode = True; sys.path.insert(0, "."); unittest.main(module="test_policycheck", argv=["unittest", "-v"])')
+
+  copy_tree deploy/consumer scripts/consumer
+  ccompose="${work}/tree/deploy/consumer"
+  secrets="${work}/consumer-secrets"
+  cproj="${P}-consumer"
+  cnet="${P}-consumer-net"
+  CONSUMER_PROJECT="${cproj}" CONSUMER_NETWORK="${cnet}"
+  export CONSUMER_PROJECT CONSUMER_NETWORK
+  export CONSUMER_SECRETS_DIR="${secrets}" CONSUMER_BUCKET=app-data
+  cargs="-f compose.single.yaml"
+  if [[ -n "${APPARMOR}" ]]; then
+    export CONSUMER_APPARMOR_PROFILE="${APPARMOR}"
+    cargs="${cargs} -f compose.single.apparmor.yaml"
+  fi
+  if [[ -n "${NET_PREFIX}" ]]; then
+    export CONSUMER_SUBNET="${NET_PREFIX}.46.0/24"
+    cargs="${cargs} -f compose.subnet.yaml"
+  fi
+  export CONSUMER_COMPOSE_ARGS="${cargs}"
+  # shellcheck disable=SC2206  # word splitting of the -f list is intended
+  dcargs=(${cargs})
+  diag() { (cd "${ccompose}" && docker compose "${dcargs[@]}" ps -a && docker compose "${dcargs[@]}" logs --no-color --tail 30); }
+  down() {
+    (cd "${ccompose}" && docker compose "${dcargs[@]}" down -v --remove-orphans)
+    remove_by_prefix "${cproj}"
+  }
+  step "generate secrets"
+  "${work}/tree/scripts/consumer/gen-secrets.sh" "${secrets}" >/dev/null
+  # The container user is 10001. As root gen-secrets hands the files over itself; otherwise a
+  # throwaway container does it, so no sudo is needed on a runner.
+  if [[ "$(id -u)" -ne 0 ]]; then
+    docker run --rm --user 0:0 -v "${secrets}:/s" --entrypoint sh "${busybox}" -c 'chown -R 10001:10001 /s'
+  fi
+  step "pull the images and start the single node"
+  (cd "${ccompose}" && docker compose "${dcargs[@]}" pull --quiet)
+  # CONSUMER_PYTHON_IMAGE is the one the compose file uses; the test tools run it with --pull never.
+  (cd "${ccompose}" && docker compose "${dcargs[@]}" up -d --wait --wait-timeout 300 rustfs)
+  echo "node healthy after $(( $(date +%s) - start ))s"
+  step "init tests against the running node (scripts/consumer/init-tests.sh)"
+  "${work}/tree/scripts/consumer/init-tests.sh" "${ccompose}" "${secrets}" "${cnet}" http://rustfs:9000 app-data
+}

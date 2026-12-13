@@ -1,6 +1,6 @@
 # Integration checks
 
-The integration jobs of CI (`Integration (distributed)`, `(hardened)`, `(encryption)`, `(backup)`, `(preflight)`) are one script, `integration.sh MODE`. You can run the same script, with the same
+The integration jobs of CI (`Integration (distributed)`, `(hardened)`, `(encryption)`, `(backup)`, `(preflight)` and `(consumer)`) are one script, `integration.sh MODE`. You can run the same script, with the same
 images and environment, on a Docker host before you push.
 
 **Run it before you push changes that touch `deploy/`, `scripts/` or `tools/ci/`.**
@@ -37,6 +37,7 @@ logs (`tail -f`), and each suite stays bounded.
 | `encryption` | `deploy/encryption` with hybrid post-quantum TLS and SSE-S3 (OpenBao Transit): multipart, range and copy on encrypted objects |
 | `backup` | small and self-contained (`backup-ci.sh`): seed about 150 objects, full backup, incremental, the delete guard (refused with exit 3, applied with `ALLOW_MASS_DELETE=1`), restore into an empty server, point-in-time restore. Every restore is checked by an independent client (own SigV4 code) that lists, downloads and hashes each object against the manifest |
 | `preflight` | `scripts/preflight/tests/run.sh`: 90 checks of `preflight.sh` (ownership as uid 10001, space, inodes, fsync, xattrs, symlinks, ports, output formats) and `gate.sh` in front of the distributed stack (a wrong data directory stops it, a right one starts it, put and get work). About 12 to 20 minutes |
+| `consumer` | the `policycheck` unit tests (22), then a single-node consumer stack and `scripts/consumer/init-tests.sh`: three init runs, convergence from a wider policy, refusal of public bucket policies, a passing run again. About 3 minutes |
 | `backup-large` | the same sequence with `OBJECTS` (default 5000) objects and the full-size large objects. Weekly and on request: `.github/workflows/backup-drill.yml` |
 
 The exploratory drill steps (consistency under concurrent writes, cold copy, failure injection)
