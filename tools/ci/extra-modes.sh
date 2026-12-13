@@ -39,6 +39,10 @@ run_preflight() {
   compose_tree 45 scripts/preflight
   patch_distributed
   mkdir -p "${work}/pf"
+  # The base stack reads the IAM master key from a file and refuses to start without it.
+  (umask 027; openssl rand -hex 32 >"${work}/tree/deploy/compose/.iam-master-key")
+  RUSTFS_IAM_KEY_GID="$(id -g)"
+  export RUSTFS_IAM_KEY_GID
   export PREFLIGHT_TEST_DIR="${work}/pf" PREFLIGHT_TEST_PREFIX="${P}-pf" PREFLIGHT_TEST_GATE=1
   export PREFLIGHT_TEST_GATE_PORT="${PREFLIGHT_TEST_GATE_PORT:-18210}"
   [[ -z "${APPARMOR}" ]] || export PREFLIGHT_TEST_APPARMOR="${APPARMOR}"
