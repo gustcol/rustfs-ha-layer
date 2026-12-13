@@ -81,12 +81,14 @@ Consumer profile
   bound measurement, node-loss, IAM propagation and MinIO migration drills, and an acceptance script
   that can be used as a release gate.
 
-HA mitigations
+HA mitigations (see [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md) and [docs/KMS-FAILOVER-CLIENT-GUIDANCE.md](docs/KMS-FAILOVER-CLIENT-GUIDANCE.md))
 - A write canary and write-aware HAProxy routing: a node that cannot write is taken out of the write
   backend, and writes get an immediate 503 with `Retry-After` when no node can take them.
 - A seamless HAProxy reload that saves and loads server state.
 - A reserve file per drive, alert rules for capacity and write failures, and a disk-full runbook.
 - Client guidance and alerts for the KMS circuit breaker gap.
+- A TLS overlay and a backend network for the mitigated stack.
+- A measurement of what encryption costs (item 1, partial): see the README.
 
 Tooling
 - An import tool, publication checks, a lint gate that runs the same checks as CI (locally or on a
@@ -130,7 +132,7 @@ Tooling
   changed and after the key was rotated. Requests with an Authorization header, a cookie, a security
   token header or any query string now skip the cache, and only responses marked public are stored.
 - HAProxy logged the full request line, which put `X-Amz-Signature` and `X-Amz-Credential` of
-  presigned URLs in the logs. The path is logged without the query string.
+  presigned URLs in the logs. The path is logged without the query string, in every proxy config including the encrypted stacks.
 - Replicas shared the writer's root credential. They now have their own, and clients get a read-only
   IAM user.
 - Secret directories were opened to a group before every path was checked. Permissions now fail
@@ -166,6 +168,18 @@ Tooling
 - Grafana's admin password was read through the `__FILE` suffix. It now uses `$__file` with a secret file.
 - Several alert rules fired wrongly or not at all in live drills (server down after a container
   stopped, quorum loss, flapping after an HAProxy start). They were corrected.
+- IAM records were stored in plain form. They are now encrypted at rest with a master key file, with
+  rotation, in all stacks and in the Helm chart.
+- A wrong IAM key now fails closed on four-node clusters.
+- Forwarded-address headers from clients could be trusted. The trusted proxy is pinned and spoofed
+  forwarding headers are dropped.
+- TLS is limited to AEAD cipher suites.
+- Monitoring networks are internal, and the exporters and Prometheus are bound to their monitoring
+  addresses instead of all interfaces.
+- The Grafana secret file is mode 0640.
+- `stack.sh` remembers its switches between commands.
+- The write canary was hardened (see [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md)).
+- The external-KMS and HSM harnesses run on OpenBao 2.7.3 with the seal plugins.
 
 ### Security
 
@@ -204,7 +218,7 @@ See [docs/HISTORY.md](docs/HISTORY.md) and [docs/PORTING-1.0.7.md](docs/PORTING-
 ### Known issues
 
 - A series of server-side fixes for RustFS is prepared separately and is not included in this release.
-  The layer works around some of the defects (see `docs/HA-MITIGATIONS.md`) and cannot fix the rest.
+  The layer works around some of the defects (see [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md)) and cannot fix the rest.
 - `/health/ready` answers 200 while the cluster cannot take writes. The write canary softens this.
 - A full drive refuses DELETE as well as PUT. The reserve file and runbook soften this.
 - Encrypted requests fail for about 31 seconds after a KMS problem because of a fixed circuit breaker.
@@ -215,7 +229,7 @@ See [docs/HISTORY.md](docs/HISTORY.md) and [docs/PORTING-1.0.7.md](docs/PORTING-
   none yet for nine BusyBox findings in the HAProxy 3.2.28 image.
 - No cloud result for the external key services is from a real account, and the YubiHSM 2 and the
   consumer profile were each run on one host.
-- Encrypted path performance is not measured yet, and the performance harness has no published results.
+- Encrypted path performance is only partly measured (see the README), and the performance harness has no published results.
 - Helm values were checked with lint and render only, not installed on a cluster.
 - Authentication is classical everywhere, so the hybrid key exchange is not post-quantum
   authentication.

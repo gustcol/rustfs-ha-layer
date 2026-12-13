@@ -8,6 +8,8 @@
 | [ENCRYPTION.md](ENCRYPTION.md) | TLS with hybrid post-quantum key exchange, SSE with OpenBao Transit, HSM seal |
 | [MONITORING.md](MONITORING.md) | Metrics, alert rules and the dashboard for HAProxy-fronted RustFS |
 | [PBS-INTEGRATION.md](PBS-INTEGRATION.md) | Proxmox Backup Server with a RustFS bucket as datastore |
+| [HA-MITIGATIONS.md](HA-MITIGATIONS.md) | Write canary, seamless HAProxy reload, full-disk reserve, IAM records at rest, forwarded addresses, and the encrypted stack variant, with before and after numbers |
+| [KMS-FAILOVER-CLIENT-GUIDANCE.md](KMS-FAILOVER-CLIENT-GUIDANCE.md) | What clients should do about the KMS circuit breaker gap |
 | [PORTING-1.0.7.md](PORTING-1.0.7.md) | What changed when the layer moved from the alpha snapshot to 1.0.7 |
 | [HISTORY.md](HISTORY.md) | Where the project started and what happened to the alpha-era snapshot |
 | [CONTAINER-HARDENING.md](CONTAINER-HARDENING.md) | Container hardening profile: controls, threat model, test results, performance cost, image scans |

@@ -79,8 +79,8 @@ bucket, an idempotent init, TLS variants, monitoring, and an acceptance script.
 **HA mitigations.** For defects of RustFS 1.0.7 that the layer can soften without touching RustFS: a
 write canary with write-aware HAProxy routing (writes get a fast 503 when the cluster cannot take
 them), a seamless HAProxy reload that keeps server states, a reserve file and alerts for full disks,
-and client guidance for the KMS failover gap. Described in `docs/HA-MITIGATIONS.md` and
-`docs/KMS-FAILOVER-CLIENT-GUIDANCE.md`.
+and client guidance for the KMS failover gap. Described in [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md) and
+[docs/KMS-FAILOVER-CLIENT-GUIDANCE.md](docs/KMS-FAILOVER-CLIENT-GUIDANCE.md).
 
 ## Quick start
 
@@ -161,15 +161,27 @@ hardware, a WAN link or a quieter or busier machine will give other numbers. The
 | Consumer profile | Acceptance script on the four-node variant: 45 PASS, 0 FAIL, 2 SKIP in 202 s. | One shared Linux server ([CONSUMER-ACCEPTANCE.md](docs/CONSUMER-ACCEPTANCE.md)) |
 | Container hardening | Non-root, read-only root filesystem, all capabilities dropped. No measurable performance cost. | Two kernels, six alternating runs of a short curl workload |
 | Read-only replicas | Not safe on 1.0.7: the server refuses a read-only data directory, and an overlay workaround served stale and deleted objects. They work with a 1.0.4 replica image. | Bucket configuration on replicas can be stale |
-| HA mitigations | One node down: no failed PUTs with the canary routing, against 2 in one of two baseline runs. Two nodes down: PUTs fail either way, but after 3 to 5 s HAProxy answers them in about 1 ms with `Retry-After`. 20 HAProxy reloads under load: 0 requests answered 503, against 35 to 39 percent failed with a plain reload. | One four-node test stack, one run per arm (`docs/HA-MITIGATIONS.md`) |
+| HA mitigations | One node down: no failed PUTs with the canary routing, against 2 in one of two baseline runs. Two nodes down: PUTs fail either way, but after 3 to 5 s HAProxy answers them in about 1 ms with `Retry-After`. 20 HAProxy reloads under load: 0 requests answered 503, against 35 to 39 percent failed with a plain reload. | One four-node test stack, one run per arm ([docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md)) |
 
 ### Encrypted path performance
 
-<!-- PLACEHOLDER: numbers for the encrypted path (SSE-S3 with OpenBao Transit, TLS on every hop)
-     against the unencrypted base stack are being measured. Fill this section with the table and the
-     conditions, and link the document that holds the run. -->
+Partial results, from the first item of a larger measurement that is still running: encryption at rest on one
+node over plain HTTP, paired runs against the unencrypted variant, on two shared machines (a workstation-class
+host with ext4 on NVMe and a server-class host with ZFS on NVMe), cores pinned, key server on 4 cores. Ratios are
+medians of paired blocks, so they are fair between variants but say nothing about disk reads (all GETs came from
+memory) or about other hardware.
 
-Not available yet. There are no throughput numbers for the encrypted path in this release.
+- **SSE-S3, small objects:** 4 KiB GET ran at about 0.1 of the unencrypted rate (4,862 against 40,100 ops/s at
+  concurrency 16 on the server-class host), because every GET makes one OpenBao Transit decrypt call and the key
+  server was at its ceiling (about 5,000 ops/s on 4 cores).
+- **SSE-C, small objects:** about 0.75 of unencrypted for 4 KiB GET. There is no key server call, so this is the
+  cipher.
+- **Large objects:** 16 MiB GET ran at 0.48 to 0.70 of unencrypted for both SSE-S3 and SSE-C.
+- **PUT:** no cost measurable above the noise. Storage and fsync set the PUT rate; that means encryption is
+  smaller than the noise, not free.
+
+TLS, combined, durability and key server delay results are pending and are not in this release's numbers.
+Full method and tables: `ENCRYPTION-PERFORMANCE.md` (published with the results).
 
 ## Status by component
 
@@ -188,11 +200,11 @@ the piece is not in this repository yet.
 | External key service: AWS KMS, Azure Key Vault, Google Cloud KMS, an existing OpenBao or Vault | tested with caveats | [docs/EXTERNAL-KMS.md](docs/EXTERNAL-KMS.md) | Every cloud result is from a local emulator (moto, Lowkey Vault, a community Cloud KMS emulator), none from a real cloud account. The OpenBao or Vault case ran against a local OpenBao server. Scripts for real accounts exist and have only had a dry run. |
 | Container hardening | tested with caveats | [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md) | Two hosts. One needs a custom AppArmor profile. Helm values not installed on a cluster. Image scans find HIGH issues (see Known issues). |
 | Backup and restore | tested with caveats | [docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md), [scripts/backup](scripts/backup/backup.sh) | One drill on single-node instances without TLS or SSE. Not tested on a cluster. Multipart objects are verified against a SHA-256 manifest because rclone cannot hash them. |
-| Two-site replication | tested with caveats | [docs/TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md) | Single-node sites on one LAN. No WAN, SSE objects or Object Lock. |
+| Two-site replication | tested with caveats | [docs/TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md) | Single-node sites on one LAN, each with its own key server. No WAN. SSE-S3, SSE-KMS, SSE-C and Object Lock objects replicated and were readable on the standby; IAM is copied by a script, not by replication. |
 | Monitoring: alert rules, dashboard, PrometheusRule | tested with caveats | [docs/MONITORING.md](docs/MONITORING.md) | promtool unit tests in CI, and most alerts were fired in live drills on a four-node cluster. The heal backlog alert only has a unit test; the doc lists what the live run could not show. |
 | Filesystem preflight and gate | tested with caveats | [docs/PREFLIGHT.md](docs/PREFLIGHT.md), [scripts/preflight](scripts/preflight/gate.sh) | Run on two Linux hosts, with a gate run that stopped a stack and one that let it start. No power loss, no multi-host layout, no NFS data paths. |
 | Single-application consumer profile | tested with caveats | [docs/CONSUMER-PROFILE.md](docs/CONSUMER-PROFILE.md), [docs/CONSUMER-ACCEPTANCE.md](docs/CONSUMER-ACCEPTANCE.md) | One usage pattern on one shared Linux server. Not tested: versioned buckets, power loss, a second real host, the upgrade procedure. |
-| HA mitigations: write canary, seamless reload, full-disk reserve | tested with caveats | `docs/HA-MITIGATIONS.md` | One four-node test stack, one run per arm. The KMS failover gap has guidance and alerts only. |
+| HA mitigations: write canary, seamless reload, full-disk reserve | tested with caveats | [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md) | One four-node test stack, one run per arm. The KMS failover gap has guidance and alerts only. |
 | Helm chart `rustfs-ha` | experimental | [helm](helm/README.md) | Lint and render checks only. Not installed on a cluster. |
 | Performance harness | experimental | [bench/harness](bench/harness/README.md) | No results published yet. |
 | Proxmox Backup Server as a client | not tested | [docs/PBS-INTEGRATION.md](docs/PBS-INTEGRATION.md) | Verified on an earlier RustFS version, not on 1.0.7. |
@@ -200,15 +212,15 @@ the piece is not in this repository yet.
 ## Known issues
 
 - **RustFS answers 200 on `/health/ready` while it cannot write** (lost write quorum, full drive).
-  Workaround: the write canary and write-aware routing in `docs/HA-MITIGATIONS.md`. A real fix needs a
+  Workaround: the write canary and write-aware routing in [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md). A real fix needs a
   RustFS change.
 - **A full drive refuses DELETE as well as PUT.** Workaround: keep a reserve file on each drive and
-  follow the runbook in `docs/HA-MITIGATIONS.md`.
+  follow the runbook in [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md).
 - **A plain HAProxy reload gives a short burst of 503**, because servers start `fully-down`.
-  Workaround: the reload script that saves and loads server state, in `docs/HA-MITIGATIONS.md`.
+  Workaround: the reload script that saves and loads server state, in [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md).
 - **KMS circuit breaker.** After a KMS problem encrypted requests fail for about 31 seconds even if
   another KMS node is healthy. The layer cannot shorten it; use client retries
-  (`docs/KMS-FAILOVER-CLIENT-GUIDANCE.md`). With the key server down, `/health/ready` still says 200,
+  ([docs/KMS-FAILOVER-CLIENT-GUIDANCE.md](docs/KMS-FAILOVER-CLIENT-GUIDANCE.md)). With the key server down, `/health/ready` still says 200,
   so the load balancer will not notice. [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 - **Read-only replicas do not start on 1.0.7** (the server refuses a read-only data directory).
   Workaround: a 1.0.4 replica image, which is the default in the replica stacks, with the limits in
