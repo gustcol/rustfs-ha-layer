@@ -165,7 +165,6 @@ deploy/compose/README.md	lit	Results measured on an older snapshot stay on the h
 docs/HA-MITIGATIONS.md	re	sp[x]9 host was busier	the test host was busier
 docs/operations/iam-master-key.md	lit	`.docker/compose/docker-compose.test-*.yaml`	`deploy/compose/*.yaml`
 docs/operations/iam-master-key.md	lit	cd .docker/compose	cd deploy/compose
-docs/TWO-SITE-REPLICATION.md	re	`10\.88\.200\.1`	`198.51.100.1`
 
 deploy/hardening/encryption/docker-compose.hardening.monitoring-grafana.yml	re	10\.250\.0\.	198.19.250.
 scripts/hardening/encryption-test.sh	lit	http://$MON_PROM_IP:9090/api/v1/targets	"http://$MON_PROM_IP:9090/api/v1/targets"

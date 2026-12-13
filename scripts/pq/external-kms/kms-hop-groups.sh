@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Which TLS key exchange groups do the clients of the KMS hop offer? A local OpenSSL s_server
-# with tracing plays the cloud endpoint inside an isolated network; the client under test is
-# pointed at it (AWS_KMS_ENDPOINT for the OpenBao awskms seal, RUSTFS_KMS_AWS_ENDPOINT_URL for
-# the RustFS aws backend) and trusts the test CA. The ClientHello shows what the client offers
-# and which key share it sends. No cloud endpoint is contacted.
+# with tracing plays the cloud endpoint inside a test network; the client under test is pointed
+# at it (the endpoint setting of the OpenBao awskms seal, which from OpenBao 2.7 is the kms-aws
+# plugin, and RUSTFS_KMS_AWS_ENDPOINT_URL for the RustFS aws backend) and trusts the test CA.
+# The ClientHello shows what the client offers and which key share it sends. No cloud endpoint
+# is contacted; the only outside request is the one-time pull of the plugin image from ghcr.io.
 # Usage: kms-hop-groups.sh
 set -uo pipefail
 # shellcheck source=lib.sh
@@ -40,7 +41,7 @@ print("  key shares sent: " + (" ".join(shares) if shares else "see raw trace"))
 '
 }
 
-echo "== OpenBao ${OPENBAO_IMAGE##*/}, awskms seal, Go TLS client"
+echo "== OpenBao ${OPENBAO_IMAGE##*/}, awskms seal (kms-aws plugin), Go TLS client"
 cfg="${XK_STATE}/hop-bao.hcl"
 cat >"${cfg}" <<'HCL'
 disable_mlock = true
@@ -54,6 +55,11 @@ listener "tcp" {
 }
 api_addr     = "http://127.0.0.1:8200"
 cluster_addr = "http://127.0.0.1:8201"
+plugin_directory     = "/tmp/plugins"
+plugin_auto_download = true
+plugin "kms" "awskms" {
+  image = "ghcr.io/openbao/openbao-plugin-kms-aws:v0.1.1@sha256:24a0a1294385a34224848d0d6ff2c9287f9c9b0ded1de953cc539dc76ced160c"
+}
 seal "awskms" {
   kms_key_id = "alias/hop"
   region     = "us-east-1"
@@ -61,10 +67,10 @@ seal "awskms" {
 }
 HCL
 chmod 644 "${cfg}"
-docker run -d --name "${XK_PROJECT}-hopbao" --network "${NET}" --tmpfs /tmp/hop:uid=100 --cpus 1 --memory 256m -v "${cfg}:/c.hcl:ro" \
+docker run -d --name "${XK_PROJECT}-hopbao" --network "${NET}" --tmpfs /tmp/hop:uid=100 --tmpfs /tmp/plugins:uid=100,gid=1000,mode=750,exec --cpus 1 --memory 256m -v "${cfg}:/c.hcl:ro" \
   -v "${XK_STATE}/certs/srv:/trust:ro" -e SSL_CERT_FILE=/trust/ca.crt -e AWS_ACCESS_KEY_ID=hop -e AWS_SECRET_ACCESS_KEY=hop \
   -e AWS_EC2_METADATA_DISABLED=true --entrypoint bao "${OPENBAO_IMAGE}" server -config=/c.hcl >/dev/null
-sleep 15
+sleep 25
 docker rm -f "${XK_PROJECT}-hopbao" >/dev/null 2>&1
 hello_groups
 

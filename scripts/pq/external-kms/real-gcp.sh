@@ -20,7 +20,7 @@ xk_require_docker || exit 2
 real_need REAL_GCP_PROJECT REAL_GCP_LOCATION REAL_GCP_KEY_RING REAL_GCP_CRYPTO_KEY REAL_GCP_CREDENTIALS_FILE || exit 2
 real_cred_file REAL_GCP_CREDENTIALS_FILE || exit 2
 xk_init real-gcp
-XK_FILES=("${XK_EXT_DIR}/common/docker-compose.rustfs.yml" "${XK_EXT_DIR}/common/docker-compose.openbao.yml" "${XK_EXT_DIR}/gcp/docker-compose.seal.real.yml")
+XK_FILES=("${XK_EXT_DIR}/common/docker-compose.rustfs.yml" "${XK_EXT_DIR}/common/docker-compose.openbao.yml" "${XK_EXT_DIR}/common/docker-compose.plugins.yml" "${XK_EXT_DIR}/gcp/docker-compose.seal.real.yml")
 trap xk_cleanup EXIT
 mkdir -p "${XK_STATE}/secrets/gcp"
 chmod 700 "${XK_STATE}/secrets/gcp"

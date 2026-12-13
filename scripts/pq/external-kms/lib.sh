@@ -13,7 +13,7 @@ XK_RUNDIR="${EXTKMS_RUNDIR:-${TMPDIR:-/tmp}/extkms-run}"
 
 # Image pins. Override with a local tag when the registry is not reachable.
 RUSTFS_IMAGE="${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}"
-OPENBAO_IMAGE="${OPENBAO_IMAGE:-openbao/openbao:2.6.6@sha256:91f37e006ca5a1ea274b146c5406e2abfb67e5338267ce56c0874285879d9e2d}"
+OPENBAO_IMAGE="${OPENBAO_IMAGE:-openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9}"
 MOTO_IMAGE="${MOTO_IMAGE:-motoserver/moto@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219}"
 LOWKEY_IMAGE="${LOWKEY_IMAGE:-nagyesta/lowkey-vault:7.3.37-ubi10-minimal}"
 AWSCLI_IMAGE="${AWSCLI_IMAGE:-amazon/aws-cli:2.34.0@sha256:97cc5f847898f54432492c128408c62e0df2153d9ad36573be8e5a03826123b0}"
@@ -71,7 +71,7 @@ xk_grant() {
     chown -R "${ug}" "$@"
   else
     chmod -R go+rX "$@"
-    note "not root: secret files are readable by other local users until cleanup"
+    note "not root: secret files are readable by other local users until cleanup" >&2
   fi
 }
 

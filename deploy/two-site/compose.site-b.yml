@@ -14,19 +14,11 @@ services:
   rustfs-b:
     image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
     container_name: rustfsha-twosite-b
-    # The IAM master key is read from the TLS volume by this wrapper and exported
-    # for the RustFS process only, so it is not part of the container configuration
-    # (docker inspect). The image is unmodified; it fails closed if the key is missing.
-    entrypoint:
-      - /bin/sh
-      - -c
-      - |
-        [ -s /opt/tls/iam-master.key ] || { echo "missing /opt/tls/iam-master.key" >&2; exit 1; }
-        RUSTFS_IAM_MASTER_KEY=$$(cat /opt/tls/iam-master.key)
-        [ "$${#RUSTFS_IAM_MASTER_KEY}" -ge 32 ] || { echo "IAM master key shorter than 32 characters" >&2; exit 1; }
-        export RUSTFS_IAM_MASTER_KEY
-        exec /etc/rustfs/entrypoint.sh "$$@"
-      - --
+    # The IAM master key is read from the TLS volume by a wrapper (same logic as the
+    # base compose stacks: trim, at least 32 characters, extra lines are old keys) and
+    # exported for the RustFS process only, so it is not in docker inspect. The image
+    # is unmodified; the wrapper fails closed.
+    entrypoint: ["/bin/sh", "/opt/tls/iam-key-entrypoint.sh", "--image-entrypoint"]
     command: ["rustfs"]
     user: "10001:10001"
     restart: "no"
@@ -53,6 +45,7 @@ services:
       RUSTFS_OBS_LOG_DIRECTORY: /logs
       # Root credential and IAM key come from files in the TLS volume, so nothing
       # secret is part of the container configuration (docker inspect).
+      RUSTFS_IAM_MASTER_KEY_FILE: /opt/tls/iam-master.key
       RUSTFS_ACCESS_KEY_FILE: /opt/tls/root-access-key
       RUSTFS_SECRET_KEY_FILE: /opt/tls/root-secret-key
       # No proxy sits in front of the nodes (the inter-site relay is plain TCP and

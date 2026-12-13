@@ -11,7 +11,7 @@ set -uo pipefail
 . "${XK_LIB_DIR}/seal-battery.sh"
 xk_require_docker || exit 2
 xk_init aws-seal
-XK_FILES=("${XK_EXT_DIR}/common/docker-compose.rustfs.yml" "${XK_EXT_DIR}/common/docker-compose.openbao.yml" "${XK_EXT_DIR}/aws/docker-compose.seal.yml")
+XK_FILES=("${XK_EXT_DIR}/common/docker-compose.rustfs.yml" "${XK_EXT_DIR}/common/docker-compose.openbao.yml" "${XK_EXT_DIR}/common/docker-compose.plugins.yml" "${XK_EXT_DIR}/aws/docker-compose.seal.yml")
 trap xk_cleanup EXIT
 SEAL_TYPE=awskms
 CRED_DIR="${XK_STATE}/secrets/aws"

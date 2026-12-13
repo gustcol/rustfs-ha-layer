@@ -44,7 +44,7 @@ and S3 operations.
 | File | Purpose |
 |---|---|
 | `fetch-source.sh` | Downloads the yubihsm-shell source release, checks the OpenPGP signature against Yubico's published release keys and the pinned SHA-256. |
-| `Dockerfile` | Multi-stage build: the PKCS#11 module and the shell are built from that source on Alpine and copied into the OpenBao HSM image. Nothing from the host is mounted. |
+| `Dockerfile` | Multi-stage build: the PKCS#11 module and the shell are built from that source on Alpine and copied into the standard OpenBao 2.7 image. Nothing from the host is mounted. |
 | `docker-compose.yml` | OpenBao, one RustFS node, and a relay that is in its own profile. Own project, own bridge, loopback ports only, CPU and memory limits. |
 | `run.sh` | The test driver. Modes: `softhsm`, `probe`, `yubihsm`, `clean`. |
 | `lib.sh` | Small helpers. |
@@ -53,9 +53,20 @@ and S3 operations.
 
 ```
 ./fetch-source.sh
-docker build -t rustfsha-hsm-openbao:local \
-  --build-arg OPENBAO_HSM_IMAGE=<the OpenBao HSM image pinned by digest, see .env.example> .
+docker build -t rustfsha-hsm-openbao:local .
 ```
+
+The base image is the standard `openbao/openbao:2.7.3`, pinned by digest in the Dockerfile
+(`OPENBAO_IMAGE` build argument). The OpenBao HSM distribution is discontinued and from 2.7 the
+`pkcs11` seal is no longer built in: it is the `kms-pkcs11` plugin. `run.sh` declares it in the
+server configuration by OCI image, pinned by digest (`PKCS11_PLUGIN_IMAGE`), and OpenBao pulls it
+into a volume at the first start, so the OpenBao container needs egress to `ghcr.io` once. The
+plugin is a glibc binary and runs on the Alpine image through `gcompat`, which the image
+includes. The plugin starts as its own process; the module settings reach it through the
+`env` list of the `plugin` stanza (`LD_PRELOAD` for the stack shim, `LD_LIBRARY_PATH`, and the
+two module configuration paths). The container runs under the confined AppArmor profile
+(`HSM_APPARMOR_PROFILE`, default `rustfs-hardening-default`), because the plugin talks to OpenBao
+over a unix socket and the stock profile can block that on some hosts.
 
 Two build-only patches are applied to Yubico's source, and both are in the Dockerfile where you
 can read them. The project adds `-pie` to its shared-library link flags, which fails on musl, so
@@ -161,10 +172,43 @@ All device objects are in the test domain and carry the label prefix `rustfsha-t
   process list, so the device run uses `yubihsm-shell` with a password file instead. The SoftHSM2
   run puts its random throwaway PIN in the arguments of a container that lives for seconds.
 
+## Re-validation on OpenBao 2.7.3 (software token only)
+
+The harness moved from the discontinued OpenBao 2.6.6 HSM build to the standard OpenBao 2.7.3
+image with the `kms-pkcs11` plugin v0.2.1 (see Build). Run on 2026-12-13 against SoftHSM2
+(`run.sh softhsm`): 26 of 26 checks passed. Restart to unsealed, median 268 ms (five restarts:
+608, 268, 249, 251, 369 ms; the 2.6.6 dry run gave 230 ms, the plugin adds a process start).
+Transit encrypt mean 5.93 ms, decrypt mean 6.29 ms. Both seal migrations through Shamir worked
+(137 ms and 175 ms), the new key unsealed alone (376 ms), and OpenBao still unsealed with the old
+key deleted (363 ms). The host was under heavy load from other jobs, so latencies are noisy.
+
+One behavior differs from 2.6.6 and the harness now measures it. After the device comes back and
+OpenBao unseals, the first successful encrypted read through RustFS took 2.4 s in one run and
+18.6 s in another, where the 2.6.6 run read at once after a 3 s wait. The health endpoint of
+OpenBao answered 200 within 15 to 230 ms of the unseal, so the delay is on the RustFS side,
+which retries its Vault connection with a back-off. `run.sh` now polls for up to 60 s and reports
+the wait, instead of failing after a fixed 3 s.
+
+**The YubiHSM device was not rerun on 2.7.3.** The device is attached to the server that ran the
+first device test and its connector answers (`run.sh probe` lists the token, serial number and
+firmware 2.41, and the audit log counter reads 0 of 62), but the limited authentication key of
+the first run was deleted afterwards, as designed, and creating a new one is the owner's step
+(see Preparing the device). So the device numbers below are from OpenBao 2.6.6 (HSM build).
+
+What was checked without the device, to cover the one part that changed: the YubiHSM module
+runs inside the plugin process now, not inside OpenBao. The module needs more than 256 KiB of
+stack in `C_Initialize`, and the plugin, a glibc binary running on Alpine through `gcompat`, has
+the same musl thread limit. Two throwaway runs with the module configured and its connector
+address unreachable (nothing reaches the device): with the stack shim passed through the `env`
+list of the `plugin` stanza the module initializes and OpenBao reports a clean error ("no
+matching token"); with the shim removed the plugin process exits with status 2 and OpenBao
+reports "rpc error: code = Unavailable ... EOF". So the shim is still required and the `env`
+list does carry it into the plugin.
+
 ## Device result
 
 One run, YubiHSM 2 firmware 2.4.1, PKCS#11 module 2.6.0 built from source, OpenBao 2.6.6 (HSM
-build), RustFS 1.0.7. The test authentication key saw one domain and could only create and delete
+build, no longer produced), RustFS 1.0.7. The test authentication key saw one domain and could only create and delete
 asymmetric keys and use them for OAEP decryption. It could not see any other object on the device.
 Seal mechanism `RSA_PKCS_OAEP` with SHA-256, RSA-2048 key, non-exportable.
 

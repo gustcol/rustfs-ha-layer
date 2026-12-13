@@ -153,15 +153,28 @@ audit log. Disabling the key makes every object unreadable at once (AWS semantic
 ## 3. OpenBao seal support, checked
 
 Checked against the OpenBao documentation (seal pages for `awskms`, `azurekeyvault`,
-`gcpckms`, and the seal overview) and against the image used here, `openbao/openbao:2.6.6`.
+`gcpckms`, and the seal overview), the 2.7.0 release notes, and the image used here,
+`openbao/openbao:2.7.3` (the current release at the time of writing, and the version the
+encryption layer uses).
 
-* In 2.6.6 the three seals are built in. Starting the server logs a warning: support has been
-  moved into an external plugin and will be removed from the main distribution in the next
-  minor release. The documentation says the same: from v2.6.0 unsupported seals may be
-  installed as `kms` plugins (`plugin "kms" "<name>" { command = "..." }` next to
-  `seal "<name>" { }`), and in v2.7.0 many built-in mechanisms are no longer in the standalone
-  binary. **A move to 2.7 or later needs the plugin binaries for these seals.** That was not
-  tested here (the plugin collection is `openbao-plugins`). Pin the image and test the upgrade.
+* **From 2.7.0 the three seals are plugins.** The 2.7.0 release notes list `pkcs11`,
+  `alicloudkms`, `awskms`, `azurekeyvault`, `gcpckms` and `ocikms` as no longer built in. They are
+  `kms` plugins from the `openbao-plugins` collection (`kms-aws`, `kms-azure`, `kms-gcp`). In 2.6.x they were built in, and the
+  harnesses were pinned to 2.6.6 for that reason only.
+* The server configuration declares the plugin next to the seal, by OCI image pinned by digest,
+  and `plugin_auto_download = true` makes OpenBao pull it into `plugin_directory` at the first
+  start (`plugin "kms" "<seal name>" { image = "..." }`, the name must equal the seal name). The
+  container needs egress to `ghcr.io` once; after that the plugin is cached in a volume. The
+  stock image has no plugin directory, so `common/docker-compose.plugins.yml` creates a volume
+  owned by the OpenBao user in a one-shot step. Plugin images used: `kms-aws` v0.1.1, `kms-azure`
+  v0.1.1, `kms-gcp` v0.1.1 (digests in the three `seal.hcl` files). The plugins are glibc binaries
+  and run on the Alpine image through `gcompat`.
+* The seal settings keep their names and the plugin inherits the container environment, so
+  `VAULT_AWSKMS_SEAL_KEY_ID`, `AWS_REGION` and `AWS_KMS_ENDPOINT` work as before. One difference
+  was found: the `kms-aws` plugin does not pick up `AWS_SHARED_CREDENTIALS_FILE` from the
+  environment (it fails with "failed to get shared config profile, default"), so the credentials
+  file is named in the seal stanza with `shared_creds_filename`. Leave that line out when the
+  instance profile, task role or IRSA supplies the credentials.
 * `awskms`: `kms_key_id` (id, ARN or alias; env `VAULT_AWSKMS_SEAL_KEY_ID`), `region`,
   `endpoint` (env `AWS_KMS_ENDPOINT`, for VPC endpoints), credentials from the AWS SDK chain.
   Permissions on the key: `kms:Encrypt`, `kms:Decrypt`, `kms:DescribeKey` (OpenBao docs).
@@ -237,7 +250,7 @@ vault.azure.net                    does not resolve (no vault name)
   without an existing vault name (`vault.azure.net` itself does not resolve), so the group for
   `<vault>.vault.azure.net` was not measured.
 * **What the clients offer** (`kms-hop-groups.sh`, local OpenSSL `s_server` as the endpoint):
-  the OpenBao 2.6.6 seal (Go TLS client) offered `X25519MLKEM768`, `SecP256r1MLKEM768`,
+  the OpenBao 2.7.3 awskms seal (the `kms-aws` plugin, Go TLS client) offered `X25519MLKEM768`, `SecP256r1MLKEM768`,
   `SecP384r1MLKEM1024` and `X25519`, and sent a key share for `X25519MLKEM768` and one for
   `X25519`. The RustFS 1.0.7 `aws` backend (rustls) offered `X25519MLKEM768` and `X25519` and
   sent key shares for both.
@@ -261,10 +274,10 @@ this work; the common overlay uses the plain `server` command).
 
 Two rules for every provider:
 
-* Pin `openbao/openbao` to a version you have tested and read its release notes before moving
-  to 2.7 (section 3).
+* Pin `openbao/openbao` by digest to a version you have tested and read its release notes before
+  moving to a new minor release (section 3).
 * Run OpenBao with `restart: unless-stopped` or the Kubernetes equivalent. With an auto-unseal
-  seal, OpenBao 2.6 exits when it cannot reach the cloud key at start; the restart policy is
+  seal, OpenBao exits when it cannot reach the cloud key at start; the restart policy is
   what makes it unseal by itself once the key is reachable again (section 6.1).
 
 ### 5.1 AWS
@@ -342,7 +355,7 @@ Overlays: `external-bao/docker-compose.client-approle.yml` or `...-tokenfile.yml
 Where: a Linux host with Docker, one compose project per test, names starting with
 `rustfsha-extkms`, CPU and memory limits on every container, AppArmor profile
 `rustfs-hardening-default` on RustFS (the stock Docker profile on that host blocks unix
-sockets and RustFS exits). Images: `rustfs/rustfs:1.0.7`, `openbao/openbao:2.6.6`, moto (AWS
+sockets and RustFS exits). Images: `rustfs/rustfs:1.0.7`, `openbao/openbao:2.7.3`, moto (AWS
 KMS and IAM emulator), Lowkey Vault 7.3.37 (Azure Key Vault emulator),
 `gcp-kms-emulator-dual` 0.12.0 (community Cloud KMS emulator). All credentials were generated
 per run into mode 600 files and never printed. The scripts are `scripts/pq/external-kms/*.sh`.
@@ -355,6 +368,13 @@ AWS, Azure or Google themselves.
 
 Same battery for the three providers, run against each emulator. Passed: AWS 29 of 29, Azure 27
 of 27 (the denied-operation step cannot be run there), Google 28 of 28.
+
+These numbers are from OpenBao 2.7.3 with the `kms-aws`, `kms-azure` and `kms-gcp` plugins
+v0.1.1, run on 2026-12-13. The same batteries passed with the same counts on 2.6.6 with the
+built-in seals, so moving to 2.7.3 changed no result. What the plugin changes in practice: the
+first start of a fresh container pulls the plugin image from `ghcr.io` (a few seconds), and the
+log line for a failed seal is now a plugin error ("plugin process exited", then "Error
+configuring seal"). The restart-loop behavior with the cloud key unreachable is the same.
 
 | Step | Result (all three providers) |
 | --- | --- |
@@ -426,7 +446,7 @@ and no request after the handshake.
 
 ### 6.4 An OpenBao or Vault server you already run (`external-bao.sh`, local server)
 
-Passed 37 of 37. The "existing server" is a separate OpenBao 2.6.6 compose project with its own
+Passed 37 of 37. The "existing server" is a separate OpenBao 2.7.3 compose project with its own
 CA, Shamir seal and a TLS listener, reached over a shared network under the name
 `vault.external.test`; RustFS runs in a second compose project.
 
@@ -453,7 +473,7 @@ CA, Shamir seal and a TLS listener, reached over a shared network under the name
   everything and RustFS failed closed (GET error, PUT 503). After the operator unsealed it, reads
   worked again 45 s later without restarting RustFS (RustFS backs off between retries). The same
   after stopping and starting the server container.
-* **Namespace.** OpenBao 2.6.6 accepted `bao namespace create team-a`; Transit, KV, policy and
+* **Namespace.** OpenBao 2.7.3 accepted `bao namespace create team-a`; Transit, KV, policy and
   AppRole inside the namespace worked with `RUSTFS_KMS_VAULT_NAMESPACE=team-a`; a round trip
   passed and the encrypt requests appear in the namespace's audit trail. Vault Enterprise
   namespaces were not tested.

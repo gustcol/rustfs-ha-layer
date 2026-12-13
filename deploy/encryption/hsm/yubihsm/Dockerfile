@@ -1,10 +1,11 @@
-# OpenBao HSM build + the YubiHSM PKCS#11 module built from Yubico's signed source release
+# Standard OpenBao 2.7 image (the pkcs11 seal is the kms-pkcs11 plugin, pulled at first start, see
+# run.sh) + the YubiHSM PKCS#11 module built from Yubico's signed source release
 # (multi-stage; nothing from the host is mounted) + SoftHSM2 for the dry run + pkcs11-tool.
 # One build-only patch: cmake/SecurityFlags.cmake adds -pie to the shared-library link, which
 # fails on musl ("undefined reference to main"); that single line is removed. GCC 15 flags string initializers in the project's own test sources
 # (-Werror), so that one warning is not treated as an error; the tests are not installed.
 # Build context: this directory, with src/yubihsm-shell-<version>.tar.gz from fetch-source.sh.
-ARG OPENBAO_HSM_IMAGE
+ARG OPENBAO_IMAGE=openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
 ARG ALPINE_IMAGE=alpine:3.24.4
 FROM ${ALPINE_IMAGE} AS build
 ARG YUBIHSM_SHELL_VERSION=2.6.0
@@ -21,10 +22,12 @@ RUN echo "${YUBIHSM_SHELL_SHA256}  /src/ys.tar.gz" | sha256sum -c - \
 COPY stackshim.c /src/stackshim.c
 RUN gcc -O2 -shared -fPIC -o /opt/yubihsm/lib/stackshim.so /src/stackshim.c -ldl
 
-FROM ${OPENBAO_HSM_IMAGE}
+FROM ${OPENBAO_IMAGE}
 USER root
 RUN apk add --no-cache softhsm opensc libedit libusb libcurl pcsc-lite-libs socat curl
 COPY --from=build /opt/yubihsm /opt/yubihsm
+# Plugin directory owned by the OpenBao user, so a fresh named volume inherits that owner.
+RUN mkdir -p /openbao/plugins && chown openbao:openbao /openbao/plugins && chmod 750 /openbao/plugins
 # libyubihsm loads its HTTP backend with dlopen, which needs the library directory on the path.
 ENV YUBIHSM_PKCS11_MODULE=/opt/yubihsm/lib/pkcs11/yubihsm_pkcs11.so \
     LD_LIBRARY_PATH=/opt/yubihsm/lib

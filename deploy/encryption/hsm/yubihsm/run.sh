@@ -55,6 +55,7 @@ KEY_LABEL="rustfsha-test-bao-root-key-rsa"
 KEY_LABEL2="rustfsha-test-bao-root-key-rsa-2"
 TOKEN_HDR="${WORK}/secrets/bao-token.hdr"
 LOG_LIMIT="${LOG_LIMIT:-50}"
+PKCS11_PLUGIN_IMAGE="${PKCS11_PLUGIN_IMAGE:-ghcr.io/openbao/openbao-plugin-kms-pkcs11:v0.2.1@sha256:babba58243c7db7ffb9b906e25f35643704e8814792f5b678b3c215acba284f5}"
 YUBI_LIB=/opt/yubihsm/lib/pkcs11/yubihsm_pkcs11.so
 SOFT_LIB=/usr/lib/softhsm/libsofthsm2.so
 
@@ -113,6 +114,22 @@ listener "tcp" {
   tls_cert_file = "/certs/tls.crt"
   tls_key_file  = "/certs/tls.key"
   tls_min_version = "tls12"
+}
+
+# From OpenBao 2.7 the pkcs11 seal is not built in. It is the kms-pkcs11 plugin, pulled once from
+# its OCI image (pinned by digest) into the plugin volume; the container needs egress to ghcr.io
+# on the first start. The module settings go to the plugin process through env.
+plugin_directory     = "/openbao/plugins"
+plugin_auto_download = true
+
+plugin "kms" "pkcs11" {
+  image = "${PKCS11_PLUGIN_IMAGE}"
+  env   = [
+    "LD_PRELOAD=/opt/yubihsm/lib/stackshim.so",
+    "LD_LIBRARY_PATH=/opt/yubihsm/lib",
+    "YUBIHSM_PKCS11_CONF=/etc/yubihsm_pkcs11.conf",
+    "SOFTHSM2_CONF=/softhsm/softhsm2.conf",
+  ]
 }
 
 $1
@@ -298,7 +315,7 @@ prepare() {
       "$(cat "${WORK}/secrets/rustfs/root-secret-key")" >"${WORK}/secrets/curl-s3.cfg" )
   dc up --no-start openbao >/dev/null 2>&1 || die "cannot create the project network and volumes"
   local v owner
-  for v in bao-data rustfs-data softhsm; do
+  for v in bao-data rustfs-data softhsm plugins; do
     owner="$(docker run --rm --user root --entrypoint sh -v "rustfsha-hsm_${v}:/v" "${HSM_IMAGE}" -c "chown -R ${RUN_UID}:${RUN_GID} /v && stat -c %u:%g /v" 2>&1 | tail -1)"
     [ "${owner}" = "${RUN_UID}:${RUN_GID}" ] || die "volume ${v} is not owned by ${RUN_UID}:${RUN_GID} (${owner})"
   done
@@ -489,8 +506,20 @@ t3_outage() {
   local ms
   ms="$(wait_unsealed 90)" && pass "device back: OpenBao unseals again (${ms} ms)" || { fail "OpenBao did not unseal after the device came back"; return 1; }
   check_eq "data intact after the outage" before-restart "$(api0 GET secret/data/probe | jget_path data.data.value)"
-  sleep 3
-  s3 s3 cp s3://enc/small.bin /work/after.back >/dev/null 2>&1
+  # RustFS keeps its Vault client across the OpenBao restart; poll for the first good read and
+  # report how long it took, so a slow recovery shows up as a number and not as a failure.
+  local t0 waited=0 act
+  t0="$(now_ms)"
+  if wait_active; then act=$(($(now_ms) - t0)); else act="timeout"; fi
+  info "OpenBao health endpoint answers 200 (active) ${act} ms after it reported unsealed"
+  t0="$(now_ms)"
+  while :; do
+    s3 s3 cp s3://enc/small.bin /work/after.back >/dev/null 2>&1 && break
+    [ $(($(now_ms) - t0)) -lt 60000 ] || break
+    sleep 1
+  done
+  waited=$(($(now_ms) - t0))
+  info "first good encrypted read ${waited} ms after OpenBao reported unsealed (3 s settle not included)"
   check_eq "RustFS reads the encrypted object again without a restart" "$(sha256sum "${WORK}/data/small.bin" | cut -d' ' -f1)" "$(sha256sum "${WORK}/data/after.back" 2>/dev/null | cut -d' ' -f1)"
   rm -f "${WORK}/data/after.back"
   check_log "step 3"

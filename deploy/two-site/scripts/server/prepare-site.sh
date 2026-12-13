@@ -83,16 +83,19 @@ docker run --rm --name "rustfsha-twosite-init-$site" --network none \
   -v "rustfsha-twosite-$site-data:/data" -v "rustfsha-twosite-$site-logs:/logs" \
   -v "rustfsha-twosite-$site-tls:/opt/tls" -v "$home/tls:/src:ro" \
   -v "$home/creds/$site-iam.key:/src-iam:ro" -v "$home/creds/$site-root.env:/src-root:ro" \
+  -v "$home/scripts/server/iam-key-entrypoint.sh:/src-wrap:ro" \
   "$helper_image" sh -ec "
     cp /src/ca.crt /opt/tls/ca.crt
     cp /src/site-$site.crt /opt/tls/rustfs_cert.pem
     cp /src/site-$site.key /opt/tls/rustfs_key.pem
     cp /src-iam /opt/tls/iam-master.key
+    cp /src-wrap /opt/tls/iam-key-entrypoint.sh
     sed -n 's/^ACCESS_KEY=//p' /src-root | tr -d '\\n' >/opt/tls/root-access-key
     sed -n 's/^SECRET_KEY=//p' /src-root | tr -d '\\n' >/opt/tls/root-secret-key
     chown -R 10001:10001 /data /logs /opt/tls
     chmod 644 /opt/tls/ca.crt /opt/tls/rustfs_cert.pem
     chmod 600 /opt/tls/rustfs_key.pem
+    chmod 444 /opt/tls/iam-key-entrypoint.sh
     chmod 400 /opt/tls/iam-master.key /opt/tls/root-access-key /opt/tls/root-secret-key"
 
 echo "site $site prepared"

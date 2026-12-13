@@ -11,7 +11,7 @@ set -uo pipefail
 . "${XK_LIB_DIR}/seal-battery.sh"
 xk_require_docker || exit 2
 xk_init azure-seal
-XK_FILES=("${XK_EXT_DIR}/common/docker-compose.rustfs.yml" "${XK_EXT_DIR}/common/docker-compose.openbao.yml" "${XK_EXT_DIR}/azure/docker-compose.seal.yml")
+XK_FILES=("${XK_EXT_DIR}/common/docker-compose.rustfs.yml" "${XK_EXT_DIR}/common/docker-compose.openbao.yml" "${XK_EXT_DIR}/common/docker-compose.plugins.yml" "${XK_EXT_DIR}/azure/docker-compose.seal.yml")
 trap xk_cleanup EXIT
 SEAL_TYPE=azurekeyvault
 KEY_NAME=openbao-seal

@@ -22,7 +22,7 @@ xk_require_docker || exit 2
 real_need REAL_AWS_KEY_ID REAL_AWS_REGION REAL_AWS_CREDENTIALS_FILE || exit 2
 real_cred_file REAL_AWS_CREDENTIALS_FILE || exit 2
 xk_init real-aws
-XK_FILES=("${XK_EXT_DIR}/common/docker-compose.rustfs.yml" "${XK_EXT_DIR}/common/docker-compose.openbao.yml" "${XK_EXT_DIR}/aws/docker-compose.seal.real.yml")
+XK_FILES=("${XK_EXT_DIR}/common/docker-compose.rustfs.yml" "${XK_EXT_DIR}/common/docker-compose.openbao.yml" "${XK_EXT_DIR}/common/docker-compose.plugins.yml" "${XK_EXT_DIR}/aws/docker-compose.seal.real.yml")
 trap xk_cleanup EXIT
 SEAL_TYPE=awskms
 mkdir -p "${XK_STATE}/secrets/aws"

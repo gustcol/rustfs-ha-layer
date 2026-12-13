@@ -6,5 +6,11 @@
 # and the authentication method (see docs/EXTERNAL-KMS.md):
 #   VAULT_AZUREKEYVAULT_AUTH_METHOD  certificate | client_secret | managed_identity | workload_identity
 # The key must be an RSA key; the seal calls wrapKey and unwrapKey with RSA-OAEP-256.
+# From OpenBao 2.7 this seal is the external kms-azure plugin, pulled from its OCI image (pinned
+# by digest) at the first start; see common/docker-compose.plugins.yml and docs/EXTERNAL-KMS.md.
+plugin "kms" "azurekeyvault" {
+  image = "ghcr.io/openbao/openbao-plugin-kms-azure:v0.1.1@sha256:505c99420e6c55722f7892e0ab367ab36712ddd54fe554c80b225e405e3f3a78"
+}
+
 seal "azurekeyvault" {
 }

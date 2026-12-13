@@ -24,7 +24,7 @@ xk_require_docker || exit 2
 real_need REAL_AZ_VAULT_NAME REAL_AZ_KEY_NAME REAL_AZ_TENANT_ID REAL_AZ_CLIENT_ID REAL_AZ_CERT_FILE || exit 2
 real_cred_file REAL_AZ_CERT_FILE || exit 2
 xk_init real-azure
-XK_FILES=("${XK_EXT_DIR}/common/docker-compose.rustfs.yml" "${XK_EXT_DIR}/common/docker-compose.openbao.yml" "${XK_EXT_DIR}/azure/docker-compose.seal.real.yml")
+XK_FILES=("${XK_EXT_DIR}/common/docker-compose.rustfs.yml" "${XK_EXT_DIR}/common/docker-compose.openbao.yml" "${XK_EXT_DIR}/common/docker-compose.plugins.yml" "${XK_EXT_DIR}/azure/docker-compose.seal.real.yml")
 trap xk_cleanup EXIT
 mkdir -p "${XK_STATE}/secrets/azure"
 chmod 700 "${XK_STATE}/secrets/azure"

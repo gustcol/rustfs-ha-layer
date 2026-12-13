@@ -1,0 +1,35 @@
+# From OpenBao 2.7 the awskms, azurekeyvault, gcpckms and pkcs11 seals are not built in: each is
+# a kms plugin. The provider seal.hcl declares the plugin by OCI image, pinned by digest, and
+# OpenBao pulls it into /openbao/plugins at the first start (plugin_auto_download), so the
+# container needs egress to ghcr.io once. The stock image has no plugin directory, so a named
+# volume gets one owned by the OpenBao user in a one-shot step before the server starts.
+# Use together with common/docker-compose.openbao.yml and a provider seal overlay.
+services:
+  plugins-init:
+    image: "${OPENBAO_IMAGE:?}"
+    container_name: "${COMPOSE_PROJECT_NAME:?}-plugins-init"
+    user: root
+    entrypoint: ["sh", "-c", "chown 100:1000 /p && chmod 750 /p"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - plugins:/p
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+    restart: "no"
+
+  openbao:
+    depends_on:
+      plugins-init:
+        condition: service_completed_successfully
+    volumes:
+      - plugins:/openbao/plugins
+      - "${XK_EXT_DIR:?}/common/plugins.hcl:/openbao/config/plugins.hcl:ro"
+
+volumes:
+  plugins:

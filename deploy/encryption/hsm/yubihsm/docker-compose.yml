@@ -26,12 +26,16 @@ services:
       BAO_CACERT: /certs/ca.crt
     security_opt:
       - no-new-privileges:true
+      # The kms-pkcs11 plugin talks to OpenBao over a unix socket, which the stock docker-default
+      # AppArmor profile can block on some hosts. The confined profile allows it.
+      - "apparmor=${HSM_APPARMOR_PROFILE:-rustfs-hardening-default}"
     cap_drop: [ALL]
     ports:
       - "127.0.0.1:${BAO_PORT:?}:8200"
     volumes:
       - bao-data:/openbao/file
       - softhsm:/softhsm
+      - plugins:/openbao/plugins
       - "${WORK:?}/conf/openbao.hcl:/openbao/config/openbao.hcl:ro"
       - "${WORK:?}/conf/yubihsm_pkcs11.conf:/etc/yubihsm_pkcs11.conf:ro"
       - "${WORK:?}/secrets/hsm:/run/hsm:ro"
@@ -113,4 +117,5 @@ networks:
 volumes:
   bao-data:
   softhsm:
+  plugins:
   rustfs-data:

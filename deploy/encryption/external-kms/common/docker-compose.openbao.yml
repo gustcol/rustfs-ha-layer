@@ -31,7 +31,7 @@ services:
         limits:
           cpus: "1"
           memory: 512M
-    # With an auto-unseal seal, OpenBao 2.6 exits when the cloud key cannot be reached at start
+    # With an auto-unseal seal, OpenBao exits when the cloud key cannot be reached at start
     # (it does not stay sealed and retry). The restart policy is what makes it come back by
     # itself once the key is reachable again.
     restart: unless-stopped
