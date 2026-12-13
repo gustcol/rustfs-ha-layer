@@ -48,6 +48,8 @@ Deployment facts:
   --replica-image IMAGE   image replicas will run (shared-read role)
   --secret FILE           credential or key file to check (repeatable)
   --container-secret FILE same, and it must also be readable by the image user
+  --container-secret-groups GIDS  numeric supplementary groups (compose group_add) the container gets
+                          for the preceding --container-secret, comma separated
   --backup-env FILE       backup environment file (verification mode, and DST_LOCAL_DIR as target)
   --ports 8090,8405       ports that must be free (host role)
   --peers host1,host2     peer names to resolve and reach with full-size packets (host role)
@@ -72,7 +74,7 @@ die_usage() { echo "preflight: $*" >&2; echo "Try: preflight.sh --help" >&2; exi
 # ---------------------------------------------------------------- arguments
 
 DATA_ITEMS=()   # "group, kind, source, container path" joined by $US, kind: bind, volume, drive, tmpfs
-BACKUP_PATHS=(); SHARED_PATHS=(); SECRETS=(); CSECRETS=()
+BACKUP_PATHS=(); SHARED_PATHS=(); SECRETS=(); CSECRETS=(); CSECRET_GROUPS=()
 CUR_GRP=""
 US=$'\x1f'   # field separator that read does not collapse when a field is empty
 add_item() { DATA_ITEMS+=("$CUR_GRP$US$1$US$2$US${3:-}"); }
@@ -126,7 +128,10 @@ while (($#)); do
         --bypass-disk-check) setcli PF_BYPASS_DISK_CHECK true ;;
         --replica-image) setcli PF_REPLICA_IMAGE "${2:?}"; shift ;;
         --secret) SECRETS+=("${2:?}"); shift ;;
-        --container-secret) CSECRETS+=("${2:?}"); shift ;;
+        --container-secret) CSECRETS+=("${2:?}"); CSECRET_GROUPS+=(""); shift ;;
+        --container-secret-groups)
+            ((${#CSECRETS[@]})) || die_usage "--container-secret-groups needs a --container-secret before it"
+            CSECRET_GROUPS[${#CSECRET_GROUPS[@]} - 1]=${2:?}; shift ;;
         --backup-env) BACKUP_ENV=${2:?}; shift ;;
         --ports) setcli PF_PORTS "${2:?}"; shift ;;
         --peers) setcli PF_PEERS "${2:?}"; shift ;;
@@ -352,7 +357,7 @@ for p in "${SHARED_PATHS[@]}"; do
 done
 ((DO_HOST)) && check_host
 for f in "${SECRETS[@]}"; do check_secret "$f" 0; done
-for f in "${CSECRETS[@]}"; do check_secret "$f" 1; done
+for i in "${!CSECRETS[@]}"; do check_secret "${CSECRETS[$i]}" 1 "${CSECRET_GROUPS[$i]}"; done
 
 # ---------------------------------------------------------------- output and exit code
 

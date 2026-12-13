@@ -76,6 +76,7 @@ facts=$(jq -r --arg only "$services" '
     (($v.pids_limit // empty) | "P\u001f\($svc)\u001f\(.)"),
     (($v.security_opt // [])[] | select(startswith("apparmor=")) | "A\u001f\($svc)\u001f\(sub("apparmor=";""))"),
     (($v.ports // [])[] | select(.published != null) | "T\u001f\($svc)\u001f\(.published)"),
+    (($v.group_add // []) | map(tostring) | join(",") | select(length > 0) | "G\u001f\($svc)\u001f\(.)"),
     (($v.secrets // [])[] | (if type == "object" then .source else . end) as $n | ($root.secrets // {})[$n].file // empty | "C\u001f\($svc)\u001f\(.)")
 ' <<< "$cfg") || die "cannot read the compose configuration"
 
@@ -138,8 +139,12 @@ for svc in $svcs; do
     ap=$(awk -F'\037' -v s="$svc" '$1 == "A" && $2 == s { print $3; exit }' <<< "$facts")
     [[ -n $ap && $ap != unconfined ]] && args+=(--apparmor "$ap")
     while IFS= read -r port; do [[ -n $port ]] && ports+=("$port"); done < <(awk -F'\037' -v s="$svc" '$1 == "T" && $2 == s { print $3 }' <<< "$facts")
+    ga=$(awk -F'\037' -v s="$svc" '$1 == "G" && $2 == s { print $3; exit }' <<< "$facts")
     while IFS= read -r sec; do
-        [[ -n $sec && -z ${seen_secret[$sec]:-} ]] && { seen_secret[$sec]=1; args+=(--container-secret "$sec"); }
+        [[ -n $sec && -z ${seen_secret["$sec|$ga"]:-} ]] || continue
+        seen_secret["$sec|$ga"]=1
+        args+=(--container-secret "$sec")
+        [[ -n $ga ]] && args+=(--container-secret-groups "$ga")
     done < <(awk -F'\037' -v s="$svc" '$1 == "C" && $2 == s { print $3 }' <<< "$facts")
 done
 args+=(--group "")

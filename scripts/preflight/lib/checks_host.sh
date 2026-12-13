@@ -97,8 +97,18 @@ dir_blocks_others() { # an ancestor directory without search permission for othe
     return 1
 }
 
+# check_secret FILE CONTAINER [GIDS]: CONTAINER=1 also requires the file to be readable by the image user.
+# GIDS is a comma separated list of numeric supplementary groups the container gets (compose group_add).
+secret_group_granted() { # secret_group_granted GID GIDS: GID is one of the numeric ids in the comma list
+    local want=$1 g
+    for g in ${2//,/ }; do
+        [[ $g =~ ^[0-9]+$ && $g == "$want" ]] && return 0
+    done
+    return 1
+}
+
 check_secret() {
-    local file=$1 container=$2
+    local file=$1 container=$2 extra=${3:-}
     if [[ ! -e $file ]]; then
         emit WARN SEC-FILE secrets "$file" "file not found" "present" "A configured credential or key file does not exist." "Create it or fix the path."
         return 0
@@ -126,11 +136,11 @@ check_secret() {
     if [[ $container == 1 ]]; then
         local can=0
         if [[ $uid == "$PF_UID" ]]; then ((8#$mode & 0400)) && can=1
-        elif [[ $gid == "$PF_GID" ]]; then ((8#$mode & 040)) && can=1
+        elif [[ $gid == "$PF_GID" ]] || secret_group_granted "$gid" "$extra"; then ((8#$mode & 040)) && can=1
         else ((8#$mode & 04)) && can=1; fi
         if ((!can)); then
             issues+=("not readable by uid $PF_UID (owner $uid:$gid)"); st=FAIL
-            why="The server runs as uid $PF_UID and cannot read the mounted secret (Compose bind-mounts file secrets with the host file's owner and mode and ignores uid, gid and mode)."
+            why="The server runs as uid $PF_UID and cannot read the mounted secret (Compose bind-mounts file secrets with the host file's owner and mode and ignores uid, gid and mode). Add the file's group to the service's group_add or change the owner or mode."
         fi
     fi
     if [[ $st == PASS ]]; then
