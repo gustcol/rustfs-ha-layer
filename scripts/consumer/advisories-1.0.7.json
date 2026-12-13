@@ -1,0 +1,1070 @@
+{
+  "schema": 1,
+  "checked_commit": "03c8a1733",
+  "checked_version": "1.0.7",
+  "advisory_source": "repos/rustfs/rustfs/security-advisories",
+  "captured": "2026-12-13",
+  "advisories": [
+    {
+      "id": "GHSA-cg33-pxfp-qcj3",
+      "cve": null,
+      "severity": "medium",
+      "title": "RustFS: Versioned HeadObject and Object Tagging Bypass Version-Specific Authorization",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.1",
+      "patched": "1.0.2",
+      "published": "2026-12-08",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "low: versioning and tagging unused",
+      "fix_refs": [
+        "769b0d757 (private-fork merge)"
+      ],
+      "evidence": [
+        "rustfs/src/storage/access.rs:1342 versioned_read_action",
+        "rustfs/src/storage/access.rs:1350 versioned_tagging_action"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.2",
+      "first_release_basis": "git tag --contains 769b0d75788b, semantic version order"
+    },
+    {
+      "id": "GHSA-xm99-m3gq-83g8",
+      "cve": null,
+      "severity": "high",
+      "title": "RustFS 1.0.0-rc.5: an upload URL still reads any bucket, high severity",
+      "package": "rustfs",
+      "vulnerable_range": "< 1.0.0",
+      "patched": "1.0.0",
+      "published": "2026-10-18",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "yes: header-signed SigV4 is how the SDK talks to the server",
+      "fix_refs": [
+        "5eee2aaea (#7796)",
+        "703b1a5c9 (branch commit, not in the 1.0.7 history; the squash above is)"
+      ],
+      "evidence": [
+        "rustfs/src/auth.rs:1260 reject_unsigned_amz_headers_on_sigv4_request (doc at 1241)",
+        "rustfs/src/server/http.rs:1978 SigV4HeaderGuardLayer applied to the service",
+        "rustfs/src/server/layer.rs:1870 SigV4HeaderGuardLayer",
+        "rustfs/src/server/http.rs:3136 layer registered",
+        "rustfs/src/admin/router.rs:3449 custom routes"
+      ],
+      "notes": "The advisory says patched in 1.0.0. The fix commit first appears in release 1.0.1 (git tag --contains), so 1.0.0 is affected too. The CHANGELOG at 1.0.7 still lists it under Unreleased; the changelog lags.",
+      "first_release_with_fix": "1.0.1",
+      "first_release_basis": "git tag --contains 5eee2aaeadbe, semantic version order"
+    },
+    {
+      "id": "GHSA-wqmc-vjgv-jrpw",
+      "cve": null,
+      "severity": "medium",
+      "title": "SSE-C objects expose plaintext MD5 as ETag, allowing content recovery with only s3:ListBucket",
+      "package": "rustfs",
+      "vulnerable_range": "= 1.0.0",
+      "patched": "1.0.2",
+      "published": "2026-10-18",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": false,
+      "consumer_exposure": "none: SSE-C unused",
+      "fix_refs": [
+        "b77bd2687 (private-fork merge)"
+      ],
+      "evidence": [
+        "crates/rio/src/etag_reader.rs:54 new_encrypted",
+        "crates/rio/src/etag_reader.rs:155",
+        "crates/utils/src/http/object_encryption_keys.rs:77 etag_can_be_listed"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.2",
+      "first_release_basis": "git tag --contains b77bd2687421, semantic version order"
+    },
+    {
+      "id": "GHSA-rhg6-jrf2-29c4",
+      "cve": null,
+      "severity": "high",
+      "title": "Alternate protocol listeners (WebDAV, FTP, SFTP) bypass bucket policies and condition-key policy denials",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.1",
+      "patched": "1.0.2",
+      "published": "2026-10-18",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: WebDAV, FTP and SFTP listeners unused",
+      "fix_refs": [
+        "68ad1a1d7 (#8262)"
+      ],
+      "evidence": [
+        "crates/protocols/src/ftps/driver.rs:127,188,198 authorize_operation",
+        "crates/protocols/src/webdav/driver.rs:530,668",
+        "crates/protocols/src/sftp/driver.rs:300,326"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.2",
+      "first_release_basis": "git tag --contains 68ad1a1d7bb4, semantic version order"
+    },
+    {
+      "id": "GHSA-g7fq-6xjm-mxf4",
+      "cve": null,
+      "severity": "medium",
+      "title": "DeleteObjects writes delete markers at the resolved path of dot-segment keys, bypassing prefix-scoped delete permissions",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.1",
+      "patched": "1.0.2",
+      "published": "2026-10-18",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": false,
+      "consumer_exposure": "low: DeleteObjects not used by the app",
+      "fix_refs": [
+        "956c1cf02 (private-fork merge)"
+      ],
+      "evidence": [
+        "crates/ecstore/src/store/object.rs:6079 batch delete validation",
+        "crates/ecstore/src/store/object.rs:11371 regression test batch_delete_rejects_dot_segments",
+        "rustfs/src/app/object/delete.rs:593"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.2",
+      "first_release_basis": "git tag --contains 956c1cf02737, semantic version order"
+    },
+    {
+      "id": "GHSA-gjph-xcgw-4p7w",
+      "cve": null,
+      "severity": "medium",
+      "title": "PutObject with ?versionId= lets a writer overwrite an existing object version without DeleteObjectVersion permission",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.1",
+      "patched": "1.0.2",
+      "published": "2026-10-18",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "low: versioning unused",
+      "fix_refs": [
+        "8b9d44110 (private-fork merge)"
+      ],
+      "evidence": [
+        "rustfs/src/storage/options.rs:386 rejects client-chosen version id without replication authorization",
+        "rustfs/src/storage/options.rs:225"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.2",
+      "first_release_basis": "git tag --contains 8b9d44110ebc, semantic version order"
+    },
+    {
+      "id": "GHSA-28w4-rp2p-636w",
+      "cve": null,
+      "severity": "high",
+      "title": "Object Lock COMPLIANCE bypass: force-deleting a bucket destroys retained objects in RustFS 1.0.0",
+      "package": "rustfs",
+      "vulnerable_range": "= 1.0.0",
+      "patched": "1.0.2",
+      "published": "2026-10-18",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": false,
+      "consumer_exposure": "none: Object Lock and force delete unused",
+      "fix_refs": [
+        "44ce8d114 (private-fork merge)"
+      ],
+      "evidence": [
+        "crates/ecstore/src/store/bucket.rs:1627 Configured lock state refuses force delete",
+        "crates/ecstore/src/bucket/object_lock/objectlock_sys.rs:45 ensure_recursive_force_delete_allowed_for_state"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.2",
+      "first_release_basis": "git tag --contains 44ce8d114fa1, semantic version order"
+    },
+    {
+      "id": "GHSA-9wgh-5r68-49p7",
+      "cve": null,
+      "severity": "medium",
+      "title": "AWS policy variable resolution can loop forever (`resolve_single_pass`), hanging a worker thread",
+      "package": "rustfs-policy",
+      "vulnerable_range": "= 1.0.1",
+      "patched": "1.0.2",
+      "published": "2026-10-18",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "low: policy variables not used by the one-key policy",
+      "fix_refs": [
+        "03e775947 (private-fork merge)"
+      ],
+      "evidence": [
+        "crates/policy/src/policy/variables.rs:258 resolve_aws_variables_with_depth (depth bound)",
+        "crates/policy/src/policy/variables.rs:280 resolve_single_pass"
+      ],
+      "notes": "Package is rustfs-policy, not the server; the range was compared against the server tag.",
+      "first_release_with_fix": "1.0.2",
+      "first_release_basis": "git tag --contains 03e775947d04, semantic version order"
+    },
+    {
+      "id": "GHSA-q23w-fp7p-472v",
+      "cve": null,
+      "severity": "medium",
+      "title": "PutObjectRetention: policy conditions read the request header, the handler applies the request body",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.1",
+      "patched": "1.0.2",
+      "published": "2026-10-18",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: Object Lock unused",
+      "fix_refs": [
+        "99af59a91 (private-fork merge)"
+      ],
+      "evidence": [
+        "rustfs/src/storage/access.rs:3802 put_object_retention calls set_requested_object_lock_retention before authorizing",
+        "rustfs/src/storage/access.rs:1053-1057 the body retention replaces the header value for the policy decision",
+        "rustfs/src/storage/access.rs:5844,5862,5901 regression tests",
+        "rustfs/src/storage/ecfs.rs:437 object_lock_retention_from_metadata"
+      ],
+      "notes": "Full check done: the policy decision uses the XML body that the handler applies, not the header.",
+      "first_release_with_fix": "1.0.2",
+      "first_release_basis": "git tag --contains 99af59a914a8, semantic version order"
+    },
+    {
+      "id": "GHSA-g8w9-qw9q-fghr",
+      "cve": null,
+      "severity": "medium",
+      "title": "Unsigned `x-amz-*` request headers are honoured on presigned uploads, letting an untrusted uploader set object properties the presign never authorised",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.0-rc.5",
+      "patched": "1.0.0",
+      "published": "2026-09-08",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "low: presigned URLs not used",
+      "fix_refs": [
+        "d6bb61d42 (#7425)"
+      ],
+      "evidence": [
+        "rustfs/src/auth.rs:1353 reject_unsigned_amz_headers_on_presigned_request (doc at 1329)",
+        "rustfs/src/server/layer.rs:1870"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-rc.6",
+      "first_release_basis": "git tag --contains d6bb61d42, semantic version order"
+    },
+    {
+      "id": "GHSA-g3vq-vv42-f647",
+      "cve": "CVE-2026-73287",
+      "severity": "medium",
+      "title": "FTPS MKD bypasses IAM CreateBucket authorization",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.0-beta.11",
+      "patched": "1.0.0-beta.12",
+      "published": "2026-08-09",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: FTPS unused",
+      "fix_refs": [
+        "92f83bfe1 (private-fork merge)"
+      ],
+      "evidence": [
+        "crates/protocols/src/ftps/driver.rs:632-652 mkd authorizes S3Action::CreateBucket",
+        "crates/protocols/src/ftps/driver.rs:842 regression test"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-beta.12",
+      "first_release_basis": "git tag --contains 92f83bfe155d, semantic version order"
+    },
+    {
+      "id": "GHSA-5w8r-p896-6vq2",
+      "cve": "CVE-2026-73285",
+      "severity": "high",
+      "title": "OPA policy plugin omits ExistingObjectTag conditions, allowing tag-based authorization policies to treat tagged objects as untagged",
+      "package": "rustfs",
+      "vulnerable_range": ">= 1.0.0-alpha.64, <= 1.0.0-beta.12",
+      "patched": "1.0.0-rc.1",
+      "published": "2026-08-09",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: no OPA policy plugin",
+      "fix_refs": [
+        "98d361961 (#5648)"
+      ],
+      "evidence": [
+        "crates/iam/src/sys.rs:94-104 PolicyPluginState::prepared_iam_auth (needs_existing_object_tag true when the plugin is ready, Deny while it initializes or failed)",
+        "crates/iam/src/sys.rs:1713-1744 prepare_auth consults the plugin state first; plugin-attempt credentials never skip it",
+        "rustfs/src/storage/access.rs:1385 maybe_merge_object_tag_conditions"
+      ],
+      "notes": "Full check done. The bypass needs RUSTFS_POLICY_PLUGIN_URL, which the profile does not set.",
+      "first_release_with_fix": "1.0.0-rc.1",
+      "first_release_basis": "git tag --contains 98d361961, semantic version order"
+    },
+    {
+      "id": "GHSA-v9cp-qfw9-9pfp",
+      "cve": "CVE-2026-73289",
+      "severity": "high",
+      "title": "ForAllValues/ForAnyValue negated string conditions are transposed, inverting IAM and bucket-policy decisions",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.0-beta.11",
+      "patched": "1.0.0-beta.12",
+      "published": "2026-08-09",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "low: quantified negation operators unused",
+      "fix_refs": [
+        "92f83bfe1 (private-fork merge)"
+      ],
+      "evidence": [
+        "crates/policy/src/policy/function/string.rs:28-54",
+        "crates/policy/src/policy/function/condition.rs:24,225"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-beta.12",
+      "first_release_basis": "git tag --contains 92f83bfe155d, semantic version order"
+    },
+    {
+      "id": "GHSA-6r96-hmgc-726c",
+      "cve": "CVE-2026-73286",
+      "severity": "high",
+      "title": "Request headers can populate server-derived IAM condition keys, letting a caller satisfy identity-based policy conditions",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.0-beta.11",
+      "patched": "1.0.0-beta.12",
+      "published": "2026-08-09",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "low: headers cannot set server-derived condition keys",
+      "fix_refs": [
+        "92f83bfe1 (private-fork merge)"
+      ],
+      "evidence": [
+        "rustfs/src/auth.rs:888 is_reserved_condition_key",
+        "crates/policy/src/policy/function/key_name.rs:128 is_server_derived"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-beta.12",
+      "first_release_basis": "git tag --contains 92f83bfe155d, semantic version order"
+    },
+    {
+      "id": "GHSA-x298-9x87-fvjq",
+      "cve": "CVE-2026-73290",
+      "severity": "medium",
+      "title": "Anonymous ListObjectVersions bypasses RestrictPublicBuckets through the ListBucket fallback",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.0-beta.11",
+      "patched": "1.0.0-beta.12",
+      "published": "2026-08-09",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: no public buckets",
+      "fix_refs": [
+        "92f83bfe1 (private-fork merge)"
+      ],
+      "evidence": [
+        "rustfs/src/storage/access.rs:1903-1925 ListBucketVersions fallback stays inside the public-access gate (restrict_public_buckets at 1925)"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-beta.12",
+      "first_release_basis": "git tag --contains 92f83bfe155d, semantic version order"
+    },
+    {
+      "id": "GHSA-j548-9grx-fh4f",
+      "cve": "CVE-2026-73288",
+      "severity": "high",
+      "title": "Object Lock (WORM) protections are treated as absent when bucket metadata cannot be read, allowing retained objects to be deleted",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.0-beta.12",
+      "patched": "1.0.0-rc.1",
+      "published": "2026-08-09",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": false,
+      "consumer_exposure": "none: Object Lock unused",
+      "fix_refs": [
+        "98d361961 (#5648)"
+      ],
+      "evidence": [
+        "crates/ecstore/src/bucket/object_lock/objectlock_sys.rs:45-54,377 fabricated metadata is not authoritative",
+        "crates/ecstore/src/bucket/lifecycle/object_lock_boundary.rs:16"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-rc.1",
+      "first_release_basis": "git tag --contains 98d361961, semantic version order"
+    },
+    {
+      "id": "GHSA-3ppv-fx5m-m749",
+      "cve": "CVE-2026-73265",
+      "severity": "medium",
+      "title": "Version-specific object reads authorize the non-version action",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.0-beta.10",
+      "patched": "1.0.0-beta.11",
+      "published": "2026-07-23",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "low: versioning unused",
+      "fix_refs": [
+        "816656170 (#5142)"
+      ],
+      "evidence": [
+        "rustfs/src/storage/access.rs:1332-1346 versioned_read_action",
+        "rustfs/src/storage/access.rs:2680,3254,3911 call sites"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-beta.11",
+      "first_release_basis": "git tag --contains 816656170, semantic version order"
+    },
+    {
+      "id": "GHSA-5354-r3w2-34m8",
+      "cve": "CVE-2026-73284",
+      "severity": "high",
+      "title": "Critical Privilege Escalation: AddServiceAccount Handler Allows Creation of Root-Parent Service Accounts in RustFS",
+      "package": "rustfs",
+      "vulnerable_range": "< 1.0.0-beta.11",
+      "patched": "1.0.0-beta.11",
+      "published": "2026-07-23",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "low: no service accounts or admin delegation used",
+      "fix_refs": [
+        "9866f68d8 (#5141)",
+        "b94bf874b (#5144 guard test)"
+      ],
+      "evidence": [
+        "rustfs/src/admin/handlers/service_account.rs:153 add_service_account_parent_within_scope",
+        "rustfs/src/admin/handlers/service_account.rs:433-439 call site"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-beta.11",
+      "first_release_basis": "git tag --contains 9866f68d8, semantic version order"
+    },
+    {
+      "id": "GHSA-7gcx-wg4x-q9x6",
+      "cve": "CVE-2026-62378",
+      "severity": "critical",
+      "title": "Incomplete fix: Critical Stored XSS in Preview Modal leading to Administrative Account Takeover",
+      "package": "rustfs",
+      "vulnerable_range": ">= 1.0.0-alpha.86, <= 1.0.0-beta.8",
+      "patched": ">= 1.0.0-beta.9",
+      "published": "2026-06-26",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: console disabled in the consumer profile and never published",
+      "fix_refs": [
+        "console project (separate repository); not pinned"
+      ],
+      "evidence": [
+        "the pinned image (amd64 manifest d56a18b7, config 4e6d414b) embeds a Next.js console in /usr/bin/rustfs, read from the binary: PDF preview is chosen only when the content type is exactly application/pdf (q=Q&&\"application/pdf\"===z), with no file-extension test",
+        "the same bundle sends every other unrecognized type to an iframe with sandbox=\"\" (not an extension-based PDF path)",
+        "deploy/consumer/compose.single.yaml:41 RUSTFS_CONSOLE_ENABLE=false; docs/CONSUMER-ACCEPTANCE.md:244 records that nothing listens on 9001 and the console path on 9000 answers 403"
+      ],
+      "notes": "Verified in the shipped console bundle of the pinned image (string reading of minified code, amd64 only; the arm64 image was not read). The advisory describes the old Vue console; this image ships a rewritten console, so the exact fixed commit does not apply. The console is also off in the profile. Dockerfile:123 sets RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS=* in the image environment, which matters only if the console is turned on.",
+      "first_release_with_fix": "not determined",
+      "first_release_basis": "console is a separate project; only the shipped 1.0.7 image was read"
+    },
+    {
+      "id": "GHSA-f5cv-v44x-2xgf",
+      "cve": "CVE-2026-55838",
+      "severity": "medium",
+      "title": "Missing admin authorization on /rustfs/admin/v3/metrics allows any authenticated user to read server metrics",
+      "package": "rustfs",
+      "vulnerable_range": ">= 1.0.0-alpha.1, <= 1.0.0-beta.8",
+      "patched": ">= 1.0.0-beta.9",
+      "published": "2026-06-25",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: admin API not exposed",
+      "fix_refs": [
+        "not pinned (fix is in the 1.0.0-beta.9 range)"
+      ],
+      "evidence": [
+        "rustfs/src/admin/handlers/realtime.rs:222-226 MetricsHandler calls authorize_metrics_request"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-beta.9",
+      "first_release_basis": "authorize_metrics_request absent at beta.8, present in metrics.rs at beta.9"
+    },
+    {
+      "id": "GHSA-796f-j7xp-hwf4",
+      "cve": "CVE-2026-55188",
+      "severity": "high",
+      "title": "ListRemoteTargetHandler authorization bypass leaks replication target credentials",
+      "package": "rustfs",
+      "vulnerable_range": ">= 1.0.0-alpha.1, <= 1.0.0-beta.8",
+      "patched": ">= 1.0.0-beta.9",
+      "published": "2026-06-11",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: replication unused",
+      "fix_refs": [
+        "not pinned (fix is in the 1.0.0-beta.9 range)"
+      ],
+      "evidence": [
+        "rustfs/src/admin/handlers/replication.rs:633 validate_replication_admin_request",
+        "rustfs/src/admin/handlers/replication.rs:998 ListRemoteTargetHandler authorizes GetBucketTargetAction",
+        "rustfs/src/admin/handlers/replication.rs:1027 redacted_credentials"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-beta.9",
+      "first_release_basis": "guard symbols absent at beta.8, present at beta.9 (git grep at the tags)"
+    },
+    {
+      "id": "GHSA-3g29-xff2-92vp",
+      "cve": "CVE-2026-55189",
+      "severity": "high",
+      "title": "FTP frontend skips IAM authorization on object reads",
+      "package": "rustfs",
+      "vulnerable_range": ">= 1.0.0-alpha.1, <= 1.0.0-beta.8",
+      "patched": ">= 1.0.0-beta.9",
+      "published": "2026-06-11",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: FTP unused",
+      "fix_refs": [
+        "d60deba9b (#3347)"
+      ],
+      "evidence": [
+        "crates/protocols/src/ftps/driver.rs:464-468 GetObject authorized before the read",
+        "crates/protocols/src/ftps/driver.rs:188,198 list and delete"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-beta.9",
+      "first_release_basis": "git tag --contains d60deba9b, semantic version order"
+    },
+    {
+      "id": "GHSA-f4vq-9ffr-m8m3",
+      "cve": "CVE-2026-49991",
+      "severity": "high",
+      "title": "RustFS Snowball Auto-Extract: Path Traversal allows cross-bucket object injection",
+      "package": "rustfs",
+      "vulnerable_range": ">= 1.0.0-alpha.1, <= 1.0.0-beta.8",
+      "patched": ">= 1.0.0-beta.9",
+      "published": "2026-06-01",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": false,
+      "consumer_exposure": "low: Snowball auto-extract unused; a writer with the one key could still send the header",
+      "fix_refs": [
+        "ff28b7908 (#6942)"
+      ],
+      "evidence": [
+        "rustfs/src/app/object/extract.rs:1188 validate_extract_relative_path",
+        "rustfs/src/app/object/extract.rs:1051"
+      ],
+      "notes": "The parent-directory guard exists from 1.0.0-beta.6; ff28b7908 (rc.5) is a later hardening, so it is not the first fix.",
+      "first_release_with_fix": "1.0.0-beta.6",
+      "first_release_basis": "contains_parent_dir_component absent at beta.5, present at beta.6"
+    },
+    {
+      "id": "GHSA-x5xv-223c-8vm7",
+      "cve": "CVE-2026-46685",
+      "severity": "medium",
+      "title": "Reflective CORS with credentials on RustFS S3 listener",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.0-beta.1",
+      "patched": ">= 1.0.0-beta.2",
+      "published": "2026-05-25",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": false,
+      "consumer_exposure": "low: internal network only, no browsers",
+      "fix_refs": [
+        "eb23710d2 (#2774)"
+      ],
+      "evidence": [
+        "rustfs/src/server/layer.rs:2360-2380 credentials header only for allow-listed origins",
+        "crates/config/src/constants/console.rs:15-20"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-beta.2",
+      "first_release_basis": "git tag --contains eb23710d2, semantic version order"
+    },
+    {
+      "id": "GHSA-xp32-gxq2-3v52",
+      "cve": "CVE-2026-47136",
+      "severity": "low",
+      "title": "Unauthenticated RustFS console license endpoint exposes license metadata",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.0-beta.1",
+      "patched": ">= 1.0.0-beta.2",
+      "published": "2026-05-25",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": false,
+      "consumer_exposure": "none: console disabled",
+      "fix_refs": [
+        "eb23710d2 (#2774)"
+      ],
+      "evidence": [
+        "rustfs/src/admin/console.rs:317-321 license_handler returns coarse status only"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-beta.2",
+      "first_release_basis": "git tag --contains eb23710d2, semantic version order"
+    },
+    {
+      "id": "GHSA-923g-jp7v-f97f",
+      "cve": "CVE-2026-45041",
+      "severity": "high",
+      "title": "Hard-coded RSA private key in license verifier permits arbitrary license forgery",
+      "package": "rustfs",
+      "vulnerable_range": ">= 1.0.0-alpha.1, <= 1.0.0-beta.1",
+      "patched": ">= 1.0.0-beta.2",
+      "published": "2026-05-09",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": false,
+      "consumer_exposure": "none: licensing unused",
+      "fix_refs": [
+        "eb23710d2 (#2774)"
+      ],
+      "evidence": [
+        "rustfs/src/license.rs:51-53,94-111 only a public key, taken from the environment",
+        "crates/crypto/src/license_token.rs:78-98 RSA-PSS verification with that public key",
+        "git grep at the tag for PKCS8 and PEM private key markers finds only test fixtures and redaction code; the key that shipped at 1.0.0-beta.1 (crates/appauth/src/token.rs) is gone"
+      ],
+      "notes": "Full check done.",
+      "first_release_with_fix": "1.0.0-beta.2",
+      "first_release_basis": "git tag --contains eb23710d2, semantic version order"
+    },
+    {
+      "id": "GHSA-8cm2-h255-v749",
+      "cve": "CVE-2026-45040",
+      "severity": "low",
+      "title": "Sensitive Information Leakage (SessionToken and SecretAccessKey) in RustFS Logs [Debug Mode]",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.0-beta.1",
+      "patched": ">= 1.0.0-beta.2",
+      "published": "2026-05-09",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "low: only at debug log level",
+      "fix_refs": [
+        "66c38b629 (#2773)"
+      ],
+      "evidence": [
+        "crates/credentials/src/credentials.rs:375-380 secret_key and session_token masked in Debug",
+        "rustfs/src/admin/handlers/sts.rs:95-98"
+      ],
+      "notes": "RESIDUAL, NOT VERIFIED: the advisory also describes a local patch of the s3s dependency so Body::Once does not print its bytes. The s3s revision pinned at the tag (Cargo.toml:330, rev 5761ddfe4) still prints them (crates/s3s/src/http/body.rs:294-295). Nothing in the server code was found that debug-prints a request body, and the default log level is info. Keep the log level at info or above.",
+      "first_release_with_fix": "1.0.0-beta.2",
+      "first_release_basis": "git tag --contains 66c38b629, semantic version order"
+    },
+    {
+      "id": "GHSA-wfxj-ph3v-7mjf",
+      "cve": "CVE-2026-45042",
+      "severity": "high",
+      "title": "UploadPartCopy Does Not Enforce Destination Bucket Policy on Copy Source",
+      "package": "rustfs",
+      "vulnerable_range": ">= 1.0.0-alpha.1, <= 1.0.0-beta.8",
+      "patched": ">= 1.0.0-beta.9",
+      "published": "2026-05-09",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: multipart and copy unused",
+      "fix_refs": [
+        "not pinned: the x-amz-copy-source policy condition first appears in release 1.0.5"
+      ],
+      "evidence": [
+        "rustfs/src/storage/access.rs:977-978 x-amz-copy-source condition key",
+        "rustfs/src/storage/access.rs:3902 and 2671 RequestedCopySource set for UploadPartCopy and CopyObject",
+        "rustfs/src/storage/access.rs:3913,3922 source read and destination write both authorized"
+      ],
+      "notes": "The advisory says patched in 1.0.0-beta.9, but the destination-side copy-source condition is absent from every release up to 1.0.4 (git grep at the tags). The advisory range looks too optimistic; 1.0.7 has the guard.",
+      "first_release_with_fix": "1.0.5",
+      "first_release_basis": "x-amz-copy-source condition key absent at 1.0.4, present at 1.0.5 (git grep RequestedCopySource at the tags)"
+    },
+    {
+      "id": "GHSA-566f-q62r-wcr8",
+      "cve": "CVE-2026-45043",
+      "severity": "critical",
+      "title": "ImportIam Allows Creation of Backdoor Service Accounts Under Any Parent Including Root",
+      "package": "rustfs",
+      "vulnerable_range": ">= 1.0.0-alpha.1, <= 1.0.0-beta.8",
+      "patched": ">= 1.0.0-beta.9",
+      "published": "2026-05-09",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: ImportIam unused",
+      "fix_refs": [
+        "66c38b629 (#2773)"
+      ],
+      "evidence": [
+        "rustfs/src/admin/handlers/user.rs:165 imported_service_account_parent_allowed",
+        "rustfs/src/admin/handlers/user.rs:185,1124"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-beta.2",
+      "first_release_basis": "git tag --contains 66c38b629, semantic version order"
+    },
+    {
+      "id": "GHSA-8784-9m7f-c6p6",
+      "cve": "CVE-2026-45044",
+      "severity": "medium",
+      "title": "Authentication bypass in /profile/cpu and /profile/memory allows unauthenticated access to profiling handlers",
+      "package": "rustfs",
+      "vulnerable_range": ">= 1.0.0-alpha.1, <= 1.0.0-beta.8",
+      "patched": ">= 1.0.0-beta.9",
+      "published": "2026-05-09",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: admin API not exposed",
+      "fix_refs": [
+        "66c38b629 (#2773)"
+      ],
+      "evidence": [
+        "rustfs/src/admin/handlers/profile.rs:24-29 authorize_profile_request",
+        "rustfs/src/admin/route_policy.rs:166-167"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-beta.2",
+      "first_release_basis": "git tag --contains 66c38b629, semantic version order"
+    },
+    {
+      "id": "GHSA-r5qv-rc46-hv8q",
+      "cve": "CVE-2026-45039",
+      "severity": "high",
+      "title": "Internode RPC HMAC secret falls back to public default credential, enabling peer impersonation",
+      "package": "rustfs",
+      "vulnerable_range": ">= 1.0.0-alpha.1, <= 1.0.0-beta.1",
+      "patched": ">= 1.0.0-beta.2",
+      "published": "2026-05-09",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "yes in principle: internode RPC secret; single node, but the secret must not be the default",
+      "fix_refs": [
+        "66c38b629 (#2773)",
+        "eb8868397 (#2781)",
+        "#4402 (named in the upstream regression map)"
+      ],
+      "evidence": [
+        "crates/ecstore/src/cluster/rpc/http_auth.rs:600-612 resolve_shared_secret rejects the default key",
+        "crates/ecstore/src/cluster/rpc/http_auth.rs:2097 verify_rpc_signature",
+        "crates/credentials/src/credentials.rs:281-295"
+      ],
+      "notes": "Operator check: the root secret must be a non-default value (their criterion T12-i), otherwise the node refuses RPC.",
+      "first_release_with_fix": "1.0.0-beta.2",
+      "first_release_basis": "git tag --contains 66c38b629, semantic version order"
+    },
+    {
+      "id": "GHSA-mm2q-qcmx-gw4w",
+      "cve": null,
+      "severity": "high",
+      "title": "ListServiceAccount authorizes against wrong admin action, enabling cross-user enumeration and root service account takeover",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.0-alpha.91",
+      "patched": "1.0.0-alpha.98",
+      "published": "2026-04-25",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: service accounts unused",
+      "fix_refs": [
+        "fa1554be7 (#2640)"
+      ],
+      "evidence": [
+        "rustfs/src/admin/handlers/service_account.rs:1013-1021 cross-user listing authorized by ListServiceAccountsAdminAction"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-alpha.98",
+      "first_release_basis": "git tag --contains fa1554be7, semantic version order"
+    },
+    {
+      "id": "GHSA-pfcq-4gjr-6gjm",
+      "cve": "CVE-2026-40937",
+      "severity": "medium",
+      "title": "Missing admin authorization on notification target endpoints allows unauthenticated configuration of event webhooks",
+      "package": "rustfs",
+      "vulnerable_range": "<= 1.0.0-alpha.93",
+      "patched": "1.0.0-alpha.94",
+      "published": "2026-04-22",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: notification targets unused",
+      "fix_refs": [
+        "e160633ac (#2508)"
+      ],
+      "evidence": [
+        "rustfs/src/admin/handlers/event.rs:333,401-405,471",
+        "rustfs/src/admin/handlers/audit.rs:217-221"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-alpha.94",
+      "first_release_basis": "git tag --contains e160633ac, semantic version order"
+    },
+    {
+      "id": "GHSA-mx42-j6wv-px98",
+      "cve": "CVE-2026-39360",
+      "severity": "medium",
+      "title": "Authorization bypass in multipart UploadPartCopy enables cross-bucket object exfiltration",
+      "package": "rustfs",
+      "vulnerable_range": ">= 1.0.0-alpha.1, < 1.0.0-alpha.91",
+      "patched": "alpha.90",
+      "published": "2026-04-07",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: multipart and copy unused",
+      "fix_refs": [
+        "97b06afd6 (#2411)"
+      ],
+      "evidence": [
+        "rustfs/src/storage/access.rs:3888-3913"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-alpha.91",
+      "first_release_basis": "git tag --contains 97b06afd6, semantic version order"
+    },
+    {
+      "id": "GHSA-v9fg-3cr2-277j",
+      "cve": "CVE-2026-27822",
+      "severity": "critical",
+      "title": "Critical Stored XSS in Preview Modal leading to Administrative Account Takeover",
+      "package": "rustfs",
+      "vulnerable_range": "< 1.0.0-alpha.82",
+      "patched": "1.0.0-alpha.83",
+      "published": "2026-02-24",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: console disabled in the consumer profile and never published",
+      "fix_refs": [
+        "console project PR 71 (separate repository)"
+      ],
+      "evidence": [
+        "the pinned image (amd64 manifest d56a18b7, config 4e6d414b) embeds a Next.js console in /usr/bin/rustfs, read from the binary: PDF preview is chosen only when the content type is exactly application/pdf (q=Q&&\"application/pdf\"===z), with no file-extension test",
+        "the same bundle sends every other unrecognized type to an iframe with sandbox=\"\" (not an extension-based PDF path)",
+        "deploy/consumer/compose.single.yaml:41 RUSTFS_CONSOLE_ENABLE=false; docs/CONSUMER-ACCEPTANCE.md:244 records that nothing listens on 9001 and the console path on 9000 answers 403"
+      ],
+      "notes": "Verified in the shipped console bundle of the pinned image (string reading of minified code, amd64 only; the arm64 image was not read). The advisory describes the old Vue console; this image ships a rewritten console, so the exact fixed commit does not apply. The console is also off in the profile. Dockerfile:123 sets RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS=* in the image environment, which matters only if the console is turned on.",
+      "first_release_with_fix": "not determined",
+      "first_release_basis": "console is a separate project; only the shipped 1.0.7 image was read"
+    },
+    {
+      "id": "GHSA-w5fh-f8xh-5x3p",
+      "cve": "CVE-2026-27607",
+      "severity": "high",
+      "title": "Missing Post Policy Validation leads to Arbitrary Object Write",
+      "package": "rustfs",
+      "vulnerable_range": "1.0.0-alpha.56 - 1.0.0-alpha.82",
+      "patched": "alpha.83",
+      "published": "2026-02-24",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": false,
+      "consumer_exposure": "none: browser POST uploads unused",
+      "fix_refs": [
+        "s3s dad62090e (feat(s3s): post policy, #470, 2026-02-03), external"
+      ],
+      "evidence": [
+        "Cargo.toml:330 s3s pinned to rev 5761ddfe4",
+        "GitHub compare: dad62090e is an ancestor of 5761ddfe4; it is also an ancestor of 7b8e22b49 (pinned by alpha.83) and not of 3cdb3fe22 (pinned by alpha.82)",
+        "s3s crates/s3s/src/post_policy.rs:130 validate_conditions_only at the pinned rev",
+        "s3s crates/s3s/src/ops/mod.rs:627-638 parse_post_policy at the pinned rev"
+      ],
+      "notes": "Ancestry proved with the GitHub compare API on the s3s repository, and the enforcing code read at the pinned revision.",
+      "first_release_with_fix": "1.0.0-alpha.83",
+      "first_release_basis": "s3s rev pinned at alpha.83 (7b8e22b49) descends from dad62090e; the alpha.82 rev does not"
+    },
+    {
+      "id": "GHSA-fc6g-2gcp-2qrq",
+      "cve": "CVE-2026-21862",
+      "severity": "medium",
+      "title": "SourceIp bypass via spoofed X-Forwarded-For/Real-IP headers",
+      "package": "rustfs",
+      "vulnerable_range": ">= 0.1.0-alpha.13, <= 0.1.0-alpha.77",
+      "patched": ">= 0.1.0-alpha.78",
+      "published": "2026-02-03",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: no SourceIp conditions",
+      "fix_refs": [
+        "b4ba62fa3 (#1306)",
+        "de4a3fa76 (#1356)"
+      ],
+      "evidence": [
+        "rustfs/src/auth.rs:566-569 policy_source_ip uses client info or socket address",
+        "rustfs/src/admin/auth.rs:298 policy_source_addr"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-alpha.78",
+      "first_release_basis": "git tag --contains b4ba62fa3, semantic version order"
+    },
+    {
+      "id": "GHSA-r54g-49rx-98cr",
+      "cve": "CVE-2026-24762",
+      "severity": "low",
+      "title": "Sensitive Credentials Logged in Plaintext",
+      "package": "rustfs",
+      "vulnerable_range": "alpha.13 - alpha.81",
+      "patched": "alpha.82",
+      "published": "2026-02-03",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": false,
+      "consumer_exposure": "low",
+      "fix_refs": [
+        "2108c4ad2 (#1619)"
+      ],
+      "evidence": [
+        "crates/credentials/src/credentials.rs:375-380",
+        "rustfs/src/admin/handlers/sts.rs:95-96"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-alpha.82",
+      "first_release_basis": "git tag --contains 2108c4ad2, semantic version order"
+    },
+    {
+      "id": "GHSA-333v-68xh-8mmq",
+      "cve": "CVE-2026-22782",
+      "severity": "low",
+      "title": "RPC signature verification logs shared secret",
+      "package": "rustfs",
+      "vulnerable_range": ">= 1.0.0-alpha.1, <= 1.0.0-alpha.79",
+      "patched": "1.0.0-alpha.80",
+      "published": "2026-01-16",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "low: RPC signature logging",
+      "fix_refs": [
+        "6b2eebee1 (#1466)"
+      ],
+      "evidence": [
+        "crates/ecstore/src/cluster/rpc/http_auth.rs:665 redacted_rpc_path",
+        "crates/ecstore/src/cluster/rpc/http_auth.rs:614-620 error path logs no secret"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-alpha.80",
+      "first_release_basis": "git tag --contains 6b2eebee1, semantic version order"
+    },
+    {
+      "id": "GHSA-xgr5-qc6w-vcg9",
+      "cve": "CVE-2026-22043",
+      "severity": "medium",
+      "title": "rustfs IAM deny_only Short-Circuit Allows Privilege Escalation via Service Account Minting",
+      "package": "rustfs",
+      "vulnerable_range": "alpha.13 - alpha.78",
+      "patched": "alpha.79",
+      "published": "2026-01-08",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: service accounts unused",
+      "fix_refs": [
+        "356dc7e0c (#1401)"
+      ],
+      "evidence": [
+        "rustfs/src/admin/handlers/service_account.rs:408-423 creation needs an explicit Allow of CreateServiceAccountAdminAction (deny_only false)",
+        "rustfs/src/admin/handlers/user.rs:112-120 should_check_deny_only: service accounts never, temporary credentials only for their own parent",
+        "crates/iam/src/sys.rs:1930-1944 deny_only with an unresolved policy name becomes Deny",
+        "crates/policy/src/policy/policy.rs:69-83 the short-circuit itself, now reachable only through the guarded callers"
+      ],
+      "notes": "Full check done. The AssumeRole path still uses deny_only by design (sts.rs:256); see GHSA-m77q and the STS note.",
+      "first_release_with_fix": "1.0.0-alpha.79",
+      "first_release_basis": "git tag --contains 356dc7e0c, semantic version order"
+    },
+    {
+      "id": "GHSA-vcwh-pff9-64cc",
+      "cve": "CVE-2026-22042",
+      "severity": "medium",
+      "title": "rustfs IAM Incorrect Authorization in ImportIam Allows Privilege Escalation",
+      "package": "rustfs",
+      "vulnerable_range": "All versions",
+      "patched": "alpha.79",
+      "published": "2026-01-08",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "none: ImportIam unused",
+      "fix_refs": [
+        "b95bee64b (#1402)",
+        "66c38b629 (#2773)"
+      ],
+      "evidence": [
+        "rustfs/src/admin/handlers/user.rs:1118-1124 imported service accounts checked against parent scope"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-alpha.79",
+      "first_release_basis": "git tag --contains b95bee64b, semantic version order"
+    },
+    {
+      "id": "GHSA-gw2x-q739-qhcr",
+      "cve": "CVE-2025-69255",
+      "severity": "critical",
+      "title": "RustFS gRPC GetMetrics deserialization panic enables remote DoS",
+      "package": "rustfs",
+      "vulnerable_range": ">= 0.1.0-alpha.13, <= 0.1.0-alpha.77",
+      "patched": ">= 0.1.0-alpha.78",
+      "published": "2026-01-07",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "yes in principle: internode RPC; panic fix",
+      "fix_refs": [
+        "eb33e82b5 (#1291)"
+      ],
+      "evidence": [
+        "rustfs/src/storage/rpc/node_service/metrics.rs:35-60 invalid metric_type is rejected without panic",
+        "rustfs/src/storage/rpc/node_service.rs:2214 get_metrics entry and :12648 invalid input test"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-alpha.78",
+      "first_release_basis": "git tag --contains eb33e82b5, semantic version order"
+    },
+    {
+      "id": "GHSA-pq29-69jg-9mxc",
+      "cve": "CVE-2025-68705",
+      "severity": "high",
+      "title": "RustFS Path Traversal Vulnerability",
+      "package": "rustfs",
+      "vulnerable_range": "alpha.13 - alpha.78",
+      "patched": "alpha.79",
+      "published": "2026-01-07",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": false,
+      "consumer_exposure": "low: key validation",
+      "fix_refs": [
+        "ab752458c (#1387)"
+      ],
+      "evidence": [
+        "crates/ecstore/src/disk/local.rs:12924-12927 local_disk_object_path checks the final path",
+        "crates/ecstore/src/bucket/utils.rs:110 has_bad_path_component",
+        "crates/ecstore/src/bucket/utils.rs:166 is_valid_object_name",
+        "crates/ecstore/src/disk/local.rs:8890 check_valid_path"
+      ],
+      "notes": "",
+      "first_release_with_fix": "1.0.0-alpha.79",
+      "first_release_basis": "git tag --contains ab752458c, semantic version order"
+    },
+    {
+      "id": "GHSA-h956-rh7x-ppgj",
+      "cve": "CVE-2025-68926",
+      "severity": "medium",
+      "title": "gRPC Hardcoded Token Authentication Bypass - Reproduction Report",
+      "package": "rustfs",
+      "vulnerable_range": "alpha.13 - alpha.77",
+      "patched": "alpha.78",
+      "published": "2025-12-30",
+      "verdict": "fixed",
+      "touches_auth_iam_policy_rpc": true,
+      "consumer_exposure": "yes in principle: gRPC node service auth",
+      "fix_refs": [
+        "5660208e8 (#1391 RPC auth refactor)"
+      ],
+      "evidence": [
+        "crates/ecstore/src/cluster/rpc/http_auth.rs:600-612 no built-in token, default key rejected",
+        "crates/ecstore/src/cluster/rpc/http_auth.rs:2097 verify_rpc_signature",
+        "git grep for the old literal token finds nothing outside tests"
+      ],
+      "notes": "Fix commit not pinned exactly; verified by absence of the hardcoded token and by the fail-closed secret resolution.",
+      "first_release_with_fix": "1.0.0-alpha.78",
+      "first_release_basis": "the hardcoded rpc token literal is present at alpha.77 and absent at alpha.78"
+    }
+  ],
+  "unpublished_known_in_code": [
+    {
+      "id": "GHSA-m77q-r63m-pj89",
+      "state": "not in the public list; the source marks it intentionally unfixed",
+      "summary": "STS session JWTs are signed with the shared root secret",
+      "evidence": [
+        "crates/iam/src/root_credentials.rs:27-34 token_signing_key returns the root secret",
+        "crates/iam/src/sys.rs:5001-5012 a test pins the behavior",
+        "rustfs/src/admin/handlers/sts.rs:252-256 AssumeRole is authorized with deny_only true: any authenticated principal without an explicit Deny may call it",
+        "rustfs/src/admin/handlers/sts.rs:312 the session token is signed with that key",
+        "deploy/consumer/init/init.py build_policy: explicit Deny of sts:* in the service key policy",
+        "scripts/consumer/py/sts_check.py and acceptance.sh item3.sts-denied: AssumeRole as the service key must answer 403 AccessDenied"
+      ],
+      "consumer_exposure": "MITIGATED for the service key: measured on a single-node stack, AssumeRole answered 200 and issued credentials with the old policy, and 403 AccessDenied with the Deny; S3 put, get, list and delete still work. Upstream is not fixed: any other key without a Deny can still call AssumeRole.",
+      "verdict": "mitigated"
+    },
+    {
+      "id": "GHSA-3p3x-734c-h5vx",
+      "state": "not in the public list; fixed per the upstream regression map",
+      "summary": "constant-time secret comparison on WebDAV and FTPS password login",
+      "evidence": [
+        "docs/testing/security-regressions.md at the tag names fix rustfs/rustfs#4403"
+      ],
+      "consumer_exposure": "none: WebDAV and FTPS unused",
+      "verdict": "fixed"
+    }
+  ]
+}

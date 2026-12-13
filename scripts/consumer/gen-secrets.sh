@@ -16,7 +16,7 @@
 # Values are random and never printed. An existing directory with secrets is not overwritten.
 set -euo pipefail
 
-owner=10001:10001
+owner=${CONSUMER_UID:-10001}:${CONSUMER_GID:-10001}
 while [ $# -gt 0 ]; do
     case "$1" in
         --owner) owner=$2; shift 2 ;;

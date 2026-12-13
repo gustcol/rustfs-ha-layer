@@ -8,6 +8,9 @@
 CONSUMER_NODE_IMAGE=${CONSUMER_NODE_IMAGE:-node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070}
 CONSUMER_PYTHON_IMAGE=${CONSUMER_PYTHON_IMAGE:-python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7}
 CONSUMER_RCLONE_IMAGE=${CONSUMER_RCLONE_IMAGE:-rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134}
+# User the stack and the tool containers run as; it must own the data volume and the secret files.
+CONSUMER_UID=${CONSUMER_UID:-10001}
+CONSUMER_GID=${CONSUMER_GID:-10001}
 CONSUMER_SDK_VOLUME=${CONSUMER_SDK_VOLUME:-rustfsha-consumer-sdk-modules}
 
 CONSUMER_SCRIPTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -19,7 +22,7 @@ need() { command -v "$1" > /dev/null 2>&1 || die "missing command: $1"; }
 
 # Docker options common to every throwaway tool container: non-root, no capabilities, read-only root.
 tool_opts() {
-    printf '%s\n' --rm --pull never --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true \
+    printf '%s\n' --rm --pull never --user "$CONSUMER_UID:$CONSUMER_GID" --cap-drop ALL --security-opt no-new-privileges:true \
         --read-only --tmpfs /tmp:rw,noexec,nosuid,size=256m --memory 1g --cpus 2 --pids-limit 512
 }
 
@@ -58,14 +61,14 @@ run_node() {
         "${NODE_ENV[@]}" "${NODE_DOCKER_OPTS[@]}" "$CONSUMER_NODE_IMAGE" node "$script" "$@"
 }
 
-# shared_dir <dir>: a scratch directory the tool containers (uid 10001) can write. As root it is owned by that uid
+# shared_dir <dir>: a scratch directory the tool containers (CONSUMER_UID, default 10001) can write. As root it is owned by that uid
 # with mode 0700; otherwise it stays mode 0777 inside whatever private parent you chose. It never holds credentials.
 shared_dir() {
     mkdir -p "$1"
-    if [ "$(id -u)" -eq 0 ]; then chown 10001:10001 "$1" && chmod 700 "$1"; else chmod 777 "$1"; fi
+    if [ "$(id -u)" -eq 0 ]; then chown "$CONSUMER_UID:$CONSUMER_GID" "$1" && chmod 700 "$1"; else chmod 777 "$1"; fi
 }
 
 # shared_file <file>: same for a file the tool containers write (an empty log, say).
 shared_file() {
-    if [ "$(id -u)" -eq 0 ]; then chown 10001:10001 "$1" && chmod 600 "$1"; else chmod 666 "$1"; fi
+    if [ "$(id -u)" -eq 0 ]; then chown "$CONSUMER_UID:$CONSUMER_GID" "$1" && chmod 600 "$1"; else chmod 666 "$1"; fi
 }

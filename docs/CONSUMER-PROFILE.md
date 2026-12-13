@@ -42,8 +42,12 @@ prints a secret. The policy for the seven operations:
 ```json
 {"Version": "2012-10-17", "Statement": [
   {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": ["arn:aws:s3:::BUCKET/*"]},
-  {"Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ["arn:aws:s3:::BUCKET"]}]}
+  {"Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ["arn:aws:s3:::BUCKET"]},
+  {"Effect": "Deny", "Action": ["sts:*"], "Resource": ["*"]}]}
 ```
+
+The last statement keeps the key away from STS: without it any authenticated key can call AssumeRole, and the tokens
+are signed with the root secret (see `ADVISORIES-1.0.7.md`).
 
 The three multipart actions are not needed for objects up to 10 MB with the SDK or rclone defaults (rclone switches to
 multipart above 200 MiB). Set `CONSUMER_MULTIPART_ACTIONS=true` only if you want to list and abort multipart uploads

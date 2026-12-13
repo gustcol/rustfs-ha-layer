@@ -74,7 +74,7 @@ if [ -n "$rootcreds" ]; then
     # the test containers run as uid 10001. As root: hand the files to that uid, read-only, never world-readable.
     # As another user: they stay 0600 and owned by that user, so a container cannot read them; run the gate as root
     # (or with a Docker user that maps to 10001) when ACC_ROOT_CREDS is used. The directory is 0700 in both cases.
-    if [ "$(id -u)" -eq 0 ]; then chown 10001:10001 "$work/ra" "$work/rs" "$work/aa"; chmod 400 "$work/ra" "$work/rs" "$work/aa"; fi
+    if [ "$(id -u)" -eq 0 ]; then chown "$CONSUMER_UID:$CONSUMER_GID" "$work/ra" "$work/rs" "$work/aa"; chmod 400 "$work/ra" "$work/rs" "$work/aa"; fi
     other=nt-ci-other-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')
     rootenv
     if run_py "$net" "$here/py/state.py" mkbucket "$other" > "$work/mk.log" 2>&1; then :; else other=""; fi
@@ -121,6 +121,13 @@ PY
 chmod 644 "$work/anon.py"
 run_py "$net" "$work/anon.py" > "$work/anon.log" 2>&1
 run_check item3.bucket-not-public "$work/anon.log" $?
+
+# ---- item 3: the application key cannot use STS (explicit Deny of sts:* in the init policy)
+PY_ENV=(-e "S3_ENDPOINT=$endpoint" -e "S3_BUCKET=$bucket" -e APP_ENV=/s/app.env -e "S3_CA_FILE=${ca:+/s/ca.pem}")
+PY_DOCKER_OPTS=(-v "$creds:/s/app.env:ro")
+[ -z "$ca" ] || PY_DOCKER_OPTS+=(-v "$ca:/s/ca.pem:ro")
+run_py "$net" "$here/py/sts_check.py" > "$work/sts.log" 2>&1
+run_check item3.sts-denied "$work/sts.log" $?
 
 # ---- item 6: erasure bound (needs the data volumes)
 if [ -n "${ACC_VOLUMES:-}" ]; then
@@ -187,22 +194,47 @@ fi
 # ---- item 5: durability setting, and kill cycles when allowed
 if [ -n "${ACC_NODES:-}" ]; then
     okd=0
+    # the output is captured first: "grep -q" closes the pipe at the first match, and with pipefail the writer's
+    # SIGPIPE would turn a match into a failure on a log of any size
     for n in $ACC_NODES; do
-        if docker logs "$n" 2>&1 | grep >/dev/null '"message":"Storage durability mode resolved".*"mode":"strict"' \
-            && ! docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$n" | grep >/dev/null -E '^RUSTFS_(DURABILITY_MODE|DRIVE_SYNC_ENABLE)='; then okd=$((okd + 1)); fi
+        nlog=$(docker logs "$n" 2>&1)
+        nenv=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$n")
+        if grep -q '"message":"Storage durability mode resolved".*"mode":"strict"' <<< "$nlog" \
+            && ! grep -q -E '^RUSTFS_(DURABILITY_MODE|DRIVE_SYNC_ENABLE)=' <<< "$nenv"; then okd=$((okd + 1)); fi
     done
     # shellcheck disable=SC2086
     total=$(echo $ACC_NODES | wc -w)
     noover=0
     for n in $ACC_NODES; do
-        docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$n" | grep >/dev/null -E '^RUSTFS_(DURABILITY_MODE|DRIVE_SYNC_ENABLE)=' || noover=$((noover + 1))
+        nenv=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$n")
+        grep -q -E '^RUSTFS_(DURABILITY_MODE|DRIVE_SYNC_ENABLE)=' <<< "$nenv" || noover=$((noover + 1))
     done
     if [ "$okd" -eq "$total" ]; then
         report item5.durability-strict PASS "log says mode=strict, no override variable set"
     elif [ "$noover" -ne "$total" ]; then
         report item5.durability-strict FAIL "a durability override variable is set"
     else
-        report item5.durability-strict SKIP "start-up log line no longer in the container log (rotated); no override variable is set, so the default (strict) applies"
+        report item5.durability-strict SKIP "the start-up line is not in the container log (it is logged at info level; the profile default level is warn, or the log rotated); no override variable is set, so the default (strict) applies"
+    fi
+    # data directory ownership: nothing in the node's data mount may belong to a user other than the node's own
+    # (a leftover from the image, or a file written by another user, would be a surprise for a shared host)
+    badown=0 ownchecked=0 owndetail=""
+    for n in $ACC_NODES; do
+        nuid=$(docker inspect -f '{{.Config.User}}' "$n" | cut -d: -f1)
+        vol=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$n")
+        if [ -z "$nuid" ] || [ -z "$vol" ]; then owndetail="$owndetail $n:no-uid-or-volume"; continue; fi
+        ownchecked=$((ownchecked + 1))
+        # read-only mount; root with only the capability to read through directories the node's user owns
+        other=$(docker run --rm --pull never --user 0 --cap-drop ALL --cap-add DAC_READ_SEARCH --security-opt no-new-privileges:true --read-only \
+            -v "$vol:/v:ro" --entrypoint find "$CONSUMER_PYTHON_IMAGE" /v ! -user "$nuid" 2>&1 | head -n 5)
+        if [ -n "$other" ]; then badown=$((badown + 1)); owndetail="$owndetail $n:uid-not-$nuid:$(echo "$other" | head -n 1 | cut -c1-80)"; fi
+    done
+    if [ "$ownchecked" -eq 0 ]; then
+        report item5.data-ownership SKIP "no /data volume found on the node containers"
+    elif [ "$badown" -eq 0 ]; then
+        report item5.data-ownership PASS "every file in the data volume belongs to the node user"
+    else
+        report item5.data-ownership FAIL "files owned by another user:$owndetail"
     fi
     if [ "${ACC_DESTRUCTIVE:-0}" = 1 ]; then
         mkdir -p "$work/kill"

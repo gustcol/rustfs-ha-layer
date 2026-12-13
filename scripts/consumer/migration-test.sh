@@ -57,7 +57,7 @@ step "4 freeze writes, preview the final sync, run it, verify"
 must rc_step preview mig/ 2>&1 | tail -n 3
 must rc_step sync mig/ 2>&1 | tail -n 3
 out=$(py_step verify); echo "$out"
-echo "$out" | grep >/dev/null "MIGRATION-VERIFY PASS" || fail=1
+grep -q "MIGRATION-VERIFY PASS" <<< "$out" || fail=1
 step "5 cutover: the application now writes to RustFS (add 15, modify 8, delete 4)"
 # on this drill the tool's side A is MinIO, so mutate B
 must py_step mutate B 15 8 4
@@ -65,11 +65,11 @@ step "6 rollback: copy the changes made after cutover back to MinIO, verify"
 ROLE_SWAP=1 must rc_step preview mig/ 2>&1 | tail -n 3
 ROLE_SWAP=1 must rc_step sync mig/ 2>&1 | tail -n 3
 out=$(py_step verify); echo "$out"
-echo "$out" | grep >/dev/null "MIGRATION-VERIFY PASS" || fail=1
+grep -q "MIGRATION-VERIFY PASS" <<< "$out" || fail=1
 step "7 negative check: change one object's metadata on RustFS, verify must fail"
 must py_step corrupt B
 out=$(py_step verify); echo "$out" | tail -n 1
-echo "$out" | grep >/dev/null "MIGRATION-VERIFY FAIL" || { echo "verify did not notice the change"; fail=1; }
+grep -q "MIGRATION-VERIFY FAIL" <<< "$out" || { echo "verify did not notice the change"; fail=1; }
 rc_step clean mig/ > /dev/null 2>&1
 echo "MIGRATION-DRILL $([ $fail -eq 0 ] && echo PASS || echo FAIL)"
 exit $fail

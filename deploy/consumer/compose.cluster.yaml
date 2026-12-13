@@ -24,7 +24,7 @@ x-hardened: &hardened
 x-node: &node
   <<: *hardened
   image: ${CONSUMER_RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
-  user: "10001:10001"
+  user: "${CONSUMER_UID:-10001}:${CONSUMER_GID:-10001}"
   init: true
   restart: unless-stopped
   stop_grace_period: 30s
@@ -35,7 +35,7 @@ x-node: &node
     RUSTFS_ACCESS_KEY_FILE: /run/secrets/root_access_key
     RUSTFS_SECRET_KEY_FILE: /run/secrets/root_secret_key
     RUSTFS_OBS_LOG_DIRECTORY: ""
-    RUSTFS_OBS_LOGGER_LEVEL: ${CONSUMER_LOG_LEVEL:-info}
+    RUSTFS_OBS_LOGGER_LEVEL: ${CONSUMER_LOG_LEVEL:-warn,rustfs::storage::access=error}
     # Believe forwarding headers only from HAProxy (fixed address on the backend network) and from the
     # node itself. The 1.0.7 default trusts any private address, so a client could pick the source
     # address that an aws:SourceIp policy sees.
@@ -120,7 +120,7 @@ services:
   init:
     <<: *hardened
     image: ${CONSUMER_PYTHON_IMAGE:-python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7}
-    user: "10001:10001"
+    user: "${CONSUMER_UID:-10001}:${CONSUMER_GID:-10001}"
     restart: "no"
     depends_on:
       haproxy: {condition: service_healthy}

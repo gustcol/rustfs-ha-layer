@@ -44,6 +44,7 @@ updates:
       - /deploy/observability/preflight
       - /deploy/two-site
       - /scripts/backup
+      - /scripts/consumer/powerloss
       - /bench/harness/tools
       - /helm/rustfs-ha
     schedule:

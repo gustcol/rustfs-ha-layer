@@ -105,6 +105,7 @@ consumer-profile	changed	.docker/compose/consumer/	deploy/consumer/
 consumer-profile	changed	scripts/consumer/	scripts/consumer/
 consumer-profile	changed	docs/CONSUMER-PROFILE.md	docs/CONSUMER-PROFILE.md
 consumer-profile	changed	docs/CONSUMER-ACCEPTANCE.md	docs/CONSUMER-ACCEPTANCE.md
+consumer-profile	changed	docs/ADVISORIES-1.0.7.md	docs/ADVISORIES-1.0.7.md
 
 # ha-mitigations: workarounds for four measured 1.0.7 defects, on top of ha-layer.
 ha-mitigations	changed	.docker/compose/mitigations/	deploy/mitigations/

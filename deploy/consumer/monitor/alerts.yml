@@ -43,6 +43,19 @@ groups:
         for: 10m
         labels: {severity: warn}
         annotations: {summary: "more than 20% of S3 requests answer 4xx (credentials, policy or application bug)"}
+      # Denials are no longer written to the RustFS log (see CONSUMER_LOG_LEVEL), so this counter is the signal.
+      # The series has no object key, bucket or access key label: only the HTTP method, the S3 operation name and the
+      # outcome class. Requests that fail authentication (wrong secret, unknown access key, bad or expired signature,
+      # anonymous) are not matched to an operation and carry op="unknown". A policy denial of a known operation
+      # carries its op name, with outcome="4xx", together with 404 answers: RustFS does not split 403 from 404 here.
+      - alert: RustfsRejectedRequestsBurst
+        expr: sum(increase(rustfs_s3_http_requests_total{outcome="4xx", op="unknown"}[5m])) > 20
+        labels: {severity: warn}
+        annotations: {summary: "more than 20 requests in 5 minutes were rejected before reaching an S3 operation (wrong or unknown credentials, bad signature, anonymous): a wrong key in the application or someone probing"}
+      - alert: RustfsClientErrorBurst
+        expr: sum(increase(rustfs_s3_http_requests_total{outcome="4xx"}[5m])) > 50
+        labels: {severity: warn}
+        annotations: {summary: "more than 50 requests in 5 minutes answered 4xx (denied by policy, rejected, or not found); check by op: sum by (op) (increase(rustfs_s3_http_requests_total{outcome=\"4xx\"}[5m]))"}
       - alert: RustfsGetSlow
         expr: |
           1 - (sum(rate(rustfs_io_get_object_request_duration_seconds_bucket{le=~"1|1.0"}[5m]))

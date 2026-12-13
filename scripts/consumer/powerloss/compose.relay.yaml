@@ -1,0 +1,31 @@
+# Test-only overlay for the power-loss harness. Adds a TCP relay so that a writer on another machine can reach the node
+# while the node itself still publishes nothing. Use together with compose.single.yaml:
+#
+#   docker compose -f compose.single.yaml -f ../../../scripts/consumer/powerloss/compose.relay.yaml up -d
+#
+# PL_BIND is the address of the VM to publish on (required).
+
+services:
+  relay:
+    image: ${CONSUMER_PYTHON_IMAGE:-python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7}
+    user: "${CONSUMER_UID:-10001}:${CONSUMER_GID:-10001}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    init: true
+    command: ["python", "-I", "-B", "/relay/relay.py", "9000", "rustfs:9000"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ../../../scripts/consumer/powerloss/relay.py:/relay/relay.py:ro
+    ports:
+      - "${PL_BIND:?set PL_BIND to the address to publish on}:9000:9000"
+    networks: [storage, outside]
+    pids_limit: 128
+    mem_limit: 256m
+
+networks:
+  outside:
+    name: ${CONSUMER_PROJECT:-rustfsha-consumer-single}-outside

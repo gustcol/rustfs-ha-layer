@@ -49,7 +49,7 @@ class Response:
 
 
 class Client:
-    def __init__(self, endpoint: str, access: str = "", secret: str = "", ca_file: str = "", region: str = "us-east-1", timeout: float = 30.0) -> None:
+    def __init__(self, endpoint: str, access: str = "", secret: str = "", ca_file: str = "", region: str = "us-east-1", timeout: float = 30.0, service: str = "s3") -> None:
         u = urlsplit(endpoint)
         self.scheme = u.scheme or "http"
         self.host = u.hostname or ""
@@ -57,6 +57,7 @@ class Client:
         self.access = access
         self.secret = secret
         self.region = region
+        self.service = service
         self.timeout = timeout
         self.ctx: ssl.SSLContext | None = None
         if self.scheme == "https":
@@ -94,11 +95,11 @@ class Client:
             canon_headers = "".join(f"{n}:{hdrs[n].strip()}\n" for n in names)
             signed = ";".join(names)
             canonical = "\n".join([method, canon_path, canon_query, canon_headers, signed, payload_hash])
-            scope = f"{day}/{self.region}/s3/aws4_request"
+            scope = f"{day}/{self.region}/{self.service}/aws4_request"
             sts = "\n".join(["AWS4-HMAC-SHA256", amz_date, scope, _sha256(canonical.encode())])
             k = _hmac(("AWS4" + self.secret).encode(), day)
             k = _hmac(k, self.region)
-            k = _hmac(k, "s3")
+            k = _hmac(k, self.service)
             k = _hmac(k, "aws4_request")
             sig = hmac.new(k, sts.encode(), hashlib.sha256).hexdigest()
             hdrs["authorization"] = f"AWS4-HMAC-SHA256 Credential={self.access}/{scope}, SignedHeaders={signed}, Signature={sig}"

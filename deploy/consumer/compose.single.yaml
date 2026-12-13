@@ -27,14 +27,44 @@ x-hardened: &hardened
       max-file: "3"
 
 services:
+  # One-shot, before the node. Gives the whole data volume to the user the node runs as. The image ships a few empty
+  # directories under /data owned by uid 10001, and Docker copies them into a new volume, so with another
+  # CONSUMER_UID they would stay 10001. Does nothing when everything already belongs to that user. The only service
+  # that runs as root, with only the capabilities chown needs; it mounts no credentials and has no network.
+  prep:
+    <<: *hardened
+    image: ${CONSUMER_PYTHON_IMAGE:-python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7}
+    user: "0:0"
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    restart: "no"
+    network_mode: none
+    # BusyBox find has no grouping with -o, so two plain passes
+    entrypoint:
+      - sh
+      - -c
+      - 'find /data ! -user "$$U" -exec chown -h "$$U:$$G" {} + && find /data ! -group "$$G" -exec chgrp -h "$$G" {} +'
+    environment:
+      U: ${CONSUMER_UID:-10001}
+      G: ${CONSUMER_GID:-10001}
+    command: []
+    volumes:
+      - data:/data
+    pids_limit: 16
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.5
+
   rustfs:
     <<: *hardened
     image: ${CONSUMER_RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
     hostname: rustfs
-    user: "10001:10001"
+    user: "${CONSUMER_UID:-10001}:${CONSUMER_GID:-10001}"
     init: true
     restart: unless-stopped
     stop_grace_period: 30s
+    depends_on:
+      prep:
+        condition: service_completed_successfully
     environment:
       RUSTFS_VOLUMES: /data
       RUSTFS_ADDRESS: 0.0.0.0:9000
@@ -42,7 +72,7 @@ services:
       RUSTFS_ACCESS_KEY_FILE: /run/secrets/root_access_key
       RUSTFS_SECRET_KEY_FILE: /run/secrets/root_secret_key
       RUSTFS_OBS_LOG_DIRECTORY: ""
-      RUSTFS_OBS_LOGGER_LEVEL: ${CONSUMER_LOG_LEVEL:-info}
+      RUSTFS_OBS_LOGGER_LEVEL: ${CONSUMER_LOG_LEVEL:-warn,rustfs::storage::access=error}
       # No proxy in front: believe no forwarding header, so a client cannot choose the source address
       # that an aws:SourceIp policy sees (the 1.0.7 default trusts any private address).
       RUSTFS_TRUSTED_PROXY_IMPLEMENTATION: legacy
@@ -79,7 +109,7 @@ services:
   init:
     <<: *hardened
     image: ${CONSUMER_PYTHON_IMAGE:-python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7}
-    user: "10001:10001"
+    user: "${CONSUMER_UID:-10001}:${CONSUMER_GID:-10001}"
     restart: "no"
     depends_on:
       rustfs:

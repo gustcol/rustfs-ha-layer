@@ -19,7 +19,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    user: "10001:10001"
+    user: "${CONSUMER_UID:-10001}:${CONSUMER_GID:-10001}"
     restart: unless-stopped
     volumes:
       - ./monitor/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
@@ -38,7 +38,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    user: "10001:10001"
+    user: "${CONSUMER_UID:-10001}:${CONSUMER_GID:-10001}"
     restart: unless-stopped
     command: ["python", "-I", "-B", "/monitor/probe.py", "--serve", "9100"]
     depends_on:

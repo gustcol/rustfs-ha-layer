@@ -1,0 +1,9 @@
+# Test-only overlay for the negative control: sets RUSTFS_DURABILITY_MODE on the node. The profile itself never sets it
+# (the default is strict). Use with compose.single.yaml:
+#
+#   PL_DURABILITY_MODE=none docker compose -f compose.single.yaml -f ../../../scripts/consumer/powerloss/compose.durability.yaml up -d
+
+services:
+  rustfs:
+    environment:
+      RUSTFS_DURABILITY_MODE: ${PL_DURABILITY_MODE:?set PL_DURABILITY_MODE (none, relaxed or strict)}

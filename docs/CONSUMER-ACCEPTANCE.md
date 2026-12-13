@@ -22,7 +22,7 @@ Short status table
 
 | Item | Status | One line |
 |------|--------|----------|
-| 1 image digest, upgrade, rollback | done, procedure not run end to end | pinned digests, acceptance criteria and the upgrade and rollback steps, section 1 |
+| 1 image digest, upgrade, rollback | done, run end to end from 1.0.6 | pinned digests, acceptance criteria, and an upgrade and in-place rollback run with 2,385 objects, section 1 |
 | 2 compose definitions | done | single and 4-node; only TCP 9000 listens; console off; audit 13 of 13 per container |
 | 3 init | done | converges, refuses a public bucket, no secrets in logs; multipart actions not needed |
 | 4 operations evidence | done, with one limit | SDK, rclone, both variants and TLS; raw non-ASCII `tipo` is refused (same on MinIO) |
@@ -33,6 +33,7 @@ Short status table
 | 10 high availability | done for one node lost; two hosts: no | IAM change visible on other nodes in under 25 ms |
 | 11 migration from MinIO | done | 3,000 objects, verify script, cutover and rollback tested |
 | 13 acceptance script | done | `scripts/consumer/acceptance.sh` |
+| 14 logs, metrics and proxy log audit | done, one setting changed | no key, secret or signature in the metrics; denial events logged key and access key, now silenced by default; HAProxy no longer logs the path, section 14 |
 
 ## 1. Image digest, acceptance criteria, upgrade and rollback
 
@@ -51,8 +52,12 @@ SDK and rclone as the restricted user, strict durability with no acknowledged wr
 6, the health, capacity and canary signals of section 9, and (for the cluster) the node-loss and propagation checks of
 section 10. The same checks are the gate for any change of image digest or layer version.
 
-The upgrade and rollback steps below follow from those checks, but they were not run end to end: only RustFS 1.0.7 was
-tested (see "Open questions" at the end).
+**Security advisories.** All 44 published upstream advisories are mapped to this release in
+[ADVISORIES-1.0.7.md](ADVISORIES-1.0.7.md); none covers 1.0.7. Rerun `scripts/consumer/advisories-check.sh 1.0.7` on
+the day of the decision and on upgrade day.
+
+The upgrade and rollback steps below follow from those checks. They were run once, single node, from 1.0.6 to 1.0.7 and
+back (see "Result of the run" after the rollback steps). `scripts/consumer/upgrade-test.sh` repeats that run.
 
 **Before the change**
 
@@ -81,7 +86,7 @@ tested (see "Open questions" at the end).
 **Verify**
 
 `acceptance.sh` passes; the application's own smoke test passes; `docker logs` of every node shows the durability
-line `mode strict`; the audit (`scripts/consumer/audit.sh`) passes; an object written before the upgrade reads back with
+line `mode strict` (it is logged at info level, so start once with `CONSUMER_LOG_LEVEL=info`, see section 14); the audit (`scripts/consumer/audit.sh`) passes; an object written before the upgrade reads back with
 its SHA-256 and `tipo` intact (the acceptance script does not keep objects across runs, so write a few marker
 objects before the change and read them afterwards).
 
@@ -93,6 +98,38 @@ objects before the change and read them afterwards).
    layer version, run the init and the acceptance script. Writes made after the upgrade are lost unless you copy them out
    first with rclone (`rclone copy` of the bucket, then copy back after the restore; metadata is kept with `-M`).
 3. Keep the old image digest and the old layer directory until the new version has run for a full backup cycle.
+
+**Result of the run (2026-12-13, `scripts/consumer/upgrade-test.sh`)**
+
+Single node, hardened profile, project on a shared Linux host. Old image `rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a`,
+new image the pin of section 1. Data: set A 2,000 objects (1,570,010,696 bytes; sizes 20 KB to 25 MiB, mostly under
+2 MB; user metadata `tipo`), set B 285 objects written after the upgrade (302,069,385 bytes), set C 100 objects
+written after the rollback (65,491,359 bytes). Every object was read back and compared by size, SHA-256 and `tipo`,
+and every key was found by listing.
+
+| Step | Result |
+|------|--------|
+| 1.0.6, init, write A, verify A, `acceptance.sh` | A written in 27.7 s, verified in 2.3 s; acceptance 44 passed, 0 failed, 3 skipped |
+| Copy of the stopped volume | 1,543 MB in 4 s |
+| Upgrade to 1.0.7 (`up -d`, then init) | healthy 12 s after the restart; durability line `mode strict`; A verified (2,000 of 2,000); acceptance 44 passed; B written, A and B verified (2,285 of 2,285) |
+| Rollback in place to 1.0.6, same volume | started and healthy in 12 s; no line with error, panic or fatal; init ran; A (2,000), B (285, written by 1.0.7) read back intact; C written; A, B, C verified (2,385 of 2,385); acceptance 44 passed |
+| Back to 1.0.7 | A, B and C verified (2,385 of 2,385) |
+| Restore of the copy into a fresh volume, 1.0.6 | healthy; A verified (2,000); acceptance 44 passed; B and C absent, as the procedure says |
+| Newest release after 1.0.7 | none exists (the `latest` tag has the 1.0.7 digest, the newest GitHub release is 1.0.7 of 2026-11-26, the `rc` tag is v1.0.0-rc.6). Not run |
+
+Conclusions. Between 1.0.6 and 1.0.7 the on-disk format is compatible in both directions for this data: rollback in
+place with the data in place is safe, and objects written by the newer version are readable by the older one. This
+holds for what was tested: one node, no versioning, no multipart objects, no writes during the change, a
+few minutes of running time between the steps (so no long scanner or heal cycle). The restore path is the fallback
+when a release note announces a format change. The 3 skipped checks of `acceptance.sh` are the IAM propagation check
+(cluster only), the kill cycles (destructive, off) and, in the first runs, the durability line: that check was
+skipped because of a defect in the script (see below), fixed afterwards. Run again at log level info with the fix,
+the check passes and 45 checks pass with 2 skipped. With the new default level (warn filter) the start-up line is not
+logged, so the check is skipped with a message that says why and 44 pass.
+
+The `acceptance.sh` durability check piped `docker logs` into `grep -q` under `pipefail`; `grep -q` closes the pipe at
+the first match and the writer's SIGPIPE made the check fail, so it always fell through to the skip. The output is
+now captured first.
 
 ## 2. Compose definitions: status done
 
@@ -143,7 +180,7 @@ Node (all services named `rustfs` or `node0` to `node3`):
 | `RUSTFS_IAM_MASTER_KEY` | read from `/run/secrets/iam_master_key` by the container entrypoint, exported only into the server process (not in the container configuration) | encrypts the IAM records (users and their secret keys) at rest | yes (the file) |
 | `RUSTFS_TRUSTED_PROXY_IMPLEMENTATION`, `RUSTFS_TRUSTED_PROXY_NETWORKS` | `legacy`, `127.0.0.1,::1` (single node) or `127.0.0.1,::1,<proxy ip>/32` (cluster) | believe `X-Forwarded-For` and similar headers only from these addresses; the 1.0.7 default trusts any private address | no |
 | `RUSTFS_OBS_LOG_DIRECTORY` | empty | log to stdout (the default `/logs` is not writable on a read-only root) | no |
-| `RUSTFS_OBS_LOGGER_LEVEL` | `info` | log level | no |
+| `RUSTFS_OBS_LOGGER_LEVEL` | `warn,rustfs::storage::access=error` | log level and filter: warnings and errors, but not the denial events of the access module, which carry the object key and the access key (section 14). Set `info` to see the start-up durability line | no |
 | `RUSTFS_TLS_PATH`, `RUSTFS_TLS_RELOAD_ENABLE`, `RUSTFS_TLS_RELOAD_INTERVAL` | `/tls`, `true`, `30` (TLS add-on only) | certificate directory; reload without restart every 30 s | the key file in that directory is |
 | `RUSTFS_OBS_ENDPOINT`, `RUSTFS_OBS_METER_INTERVAL`, `RUSTFS_OBS_TRACES_EXPORT_ENABLED`, `RUSTFS_OBS_LOGS_EXPORT_ENABLED` | `http://otlp-receiver:4318`, `5`, `false`, `false` (monitor add-on only) | push metrics to the Collector | no |
 
@@ -266,10 +303,15 @@ logs access results).
   "Version": "2012-10-17",
   "Statement": [
     {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": ["arn:aws:s3:::BUCKET/*"]},
-    {"Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ["arn:aws:s3:::BUCKET"]}
+    {"Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ["arn:aws:s3:::BUCKET"]},
+    {"Effect": "Deny", "Action": ["sts:*"], "Resource": ["*"]}
   ]
 }
 ```
+
+The Deny of `sts:*` was added after the advisory review: on a single-node stack of the pinned image, AssumeRole as the
+service key answered 200 with the Allow statements only and 403 AccessDenied with the Deny. `acceptance.sh` check
+`item3.sts-denied` (`py/sts_check.py`) guards it.
 
 The seven operations map as follows. HeadBucket and ListObjectsV2 need `s3:ListBucket`; GetObject and HeadObject need
 `s3:GetObject`; PutObject and DeleteObject need their own action; CreateBucket is done by init as root and is not in
@@ -415,6 +457,57 @@ node on it.
   `.rustfs.sys/tmp/.trash` holds already deleted data.
 - A tmpfs volume loses its content when no container has it mounted. The test keeps a holder container on the volumes;
   a first attempt without it lost the data (a test artifact, not a server finding).
+
+## 5a. Power loss of the machine: status done for a virtual machine, host power loss not modeled
+
+Harness: `scripts/consumer/powerloss/` (`stack.sh` brings the single-node stack up on the machine under test, `cycles.sh`
+runs the cycles, `powerloss.py` writes and verifies, `report.py` makes the table). The writer runs on the hypervisor host,
+outside the machine that loses power, so its log of acknowledged objects survives the cut.
+
+**Method.** Three writer threads put objects of 20 KiB to 25 MiB (55% up to 128 KiB, 35% up to 2 MiB, the rest larger) with
+single PutObject calls and user metadata, through the restricted key. A line (key, SHA-256, size, time) is logged and
+fsynced only after the 200. After a random 3 to 20 s the VM is cut with `qm stop` (immediate stop, no guest shutdown) or
+`qm reset`, started again, and the node must come back by itself (compose restart policy). Then every acknowledged object
+is read back and compared by SHA-256, size and metadata, earlier cycles must still be listed with the acknowledged size, and
+every key nobody acknowledged must be complete (its body matches the SHA-256 in its own metadata and the size in its key).
+A final sweep reads back every object of every cycle.
+
+**Machine.** Ubuntu 24.04 VM, 4 vCPU, 8 GiB, 32 GiB disk on a ZFS zvol, virtio SCSI, `cache=none`, ext4 with the default
+mount options, Docker from the distribution, the stack from `compose.single.yaml` with only the test relay added.
+
+| Run | Cut | Cycles | Acknowledged | MiB | Verified | Missing | Corrupt | Partial | Unacknowledged but complete | Ready after start (median, max) |
+|-----|-----|--------|--------------|-----|----------|---------|---------|---------|-----------------------------|-------------------|
+| default (strict) | `qm stop` | 20 | 9,511 | 11,349 | 9,511 | 0 | 0 | 0 | 17 | 17 s, 18 s |
+| default (strict) | `qm reset` | 5 | 3,072 | 3,817 | 3,072 | 0 | 0 | 0 | 3 | 14 s, 16 s |
+| negative control, `RUSTFS_DURABILITY_MODE=none` | `qm stop` | 20 | 20,502 | 25,491 | 16,541 | 979 | 2,982 | 0 | 0 | 16 s, 17 s |
+
+In the strict runs every cycle passed, the node was healthy again without any manual step, the start-up log of every `qm reset`
+cycle carries `disk_local_durability_mode` with `mode: strict` and no `non_strict_mode_configured` line, and the `qm stop`
+cycles were checked on the last start (a hard stop loses the container log of earlier starts; `cycles.sh` now saves each
+start). The negative control logged `non_strict_mode_configured` at every start and lost or corrupted acknowledged objects
+in every cycle after the first few: the test can see loss, so the strict result means something.
+
+**What this proves.** With the single-node profile as shipped (strict), no object acknowledged with HTTP 200 was lost,
+truncated or altered in 25 cuts, in a guest whose page cache and unflushed state vanish at every cut, with a virtio disk at
+`cache=none` (a guest flush reaches the host). It does not prove survival of a power cut of the physical host.
+
+**Host storage.** The disk is a zvol on a pool of two SATA SSD raidz vdevs with an NVMe log device (SLOG) and an L2ARC. The zvol
+has `sync=standard`, `logbias=latency`, `primarycache=metadata`. With `sync=standard` a guest flush becomes a ZIL commit on
+the host, so acknowledged data survives a VM stop although the host RAM is kept. A `sync=disabled` dataset would have hidden a
+loss (the host would keep the data anyway), so the setting matters for how the test is read; here it is the safe default and
+cannot have caused a loss. Host power loss would still be covered if `sync=standard` and the devices honor flushes. That is
+not tested.
+
+**Container user 10002.** `CONSUMER_UID` and `CONSUMER_GID` (default 10001) set the user of the node, init and test
+containers, and the owner `gen-secrets.sh` gives the secret files. With the volume and secrets owned by 10002 the node starts
+as 10002 (`docker top` shows `rustfs` and `docker-init` as 10002) and init converges. Finding: the image ships
+`/data/.rustfs/{events,audit}` owned by 10001, and Docker copies them into a new volume, so they stayed 10001 (mode 755,
+empty). The single-node compose now runs a one-shot `prep` service before the node that gives every file of the data
+volume to `CONSUMER_UID:CONSUMER_GID` (no network, no credentials, only the chown capabilities), and the acceptance check
+`item5.data-ownership` fails on any file owned by another user. Run under 10002 after the fix: `prep` exit 0, acceptance
+44 passed, 3 skipped; the ownership check itself first failed only because BusyBox `find` has no `-uid` (now `-user`),
+and a direct listing of the volume found 76 entries, none owned by another user or group. The cluster compose has no
+`prep` service yet.
 
 ## 6. Erasure with a bound: status done
 
@@ -742,6 +835,83 @@ test server while the gate was running, with the scratch directory under `/tmp` 
 optional inputs, 43 PASS with root credentials only), and no credential file was left behind. An earlier version of the
 script made the directory and the files world-readable (commit `7d1a7632c`); that was fixed.
 
+## 14. Leak audit of logs, metrics and the proxy log: status done, one setting changed
+
+`scripts/consumer/leak-audit.sh` starts the stack, sends traffic with unique markers and searches for them. The
+traffic (`py/leakgen.py`, restricted user): PutObject with a marker in the key, in the user-metadata name and value,
+in the content type, in the body and in the user agent; HeadObject, GetObject, ListObjectsV2 with a marker prefix,
+DeleteObject; a presigned GET and a presigned GET with a tampered signature; a request signed with a wrong secret; a
+request with an unknown access key that carries a marker; a denied bucket and key, a denied admin call; an anonymous
+GET; an unsigned GET with a marker where a signature goes. The search covers the markers, the access and secret key
+of the restricted and the root user, the IAM master key, the signature and credential of the presigned URL, and the
+literals `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token` and `AWS4-HMAC-SHA256`. All fourteen requests
+got the expected answers in every run (200, 400 or 403, 204). Sources: the RustFS log at several levels, the
+Collector's Prometheus output and the probe output (monitoring add-on), both of their container logs, and for the
+cluster the HAProxy log and the four node logs.
+
+| Source | Result |
+|--------|--------|
+| Metrics (Collector, about 3,600 RustFS series; probe, 20 series) | no hit for any marker, key, signature or literal. Labels are bounded: `bucket` has the one bucket name, `api` and `op` the operation names, no object key, access key or user label |
+| Collector and probe logs | no hit |
+| RustFS log, level `error` (19 lines) | no hit |
+| RustFS log, `warn` and `info` (61 and 136 lines) | one finding, below |
+| RustFS log, `debug` (592 lines) | many findings, below |
+| HAProxy log, as shipped before this change | the request path on every request: the object key (9 lines in the run) and the names of denied buckets and keys |
+| HAProxy log, after this change | no hit |
+| RustFS node logs behind HAProxy | the same finding as the single node at warn and info |
+
+Findings, each with its exact source:
+
+1. **Denial events log the object key and the access key.** The WARN event `request denied by authorization layer`
+   (`event` `s3_authorization_denied`, target `rustfs::storage::access`, `rustfs/src/storage/access.rs:1454`) has the
+   fields `bucket`, `object` (the key, chosen by the caller, so also for an anonymous request) and `account` (the
+   full access key of the restricted user). It appears at levels warn, info and debug. Successful requests do not log
+   keys at warn or info.
+2. **Debug level logs keys and more.** Per request: the path (`ReadinessGateService: Received request for path`,
+   `rustfs/src/server/readiness.rs:222`), the URI with the query (the signature value is printed as `redacted`, the
+   parameter names and the credential are not), the content type and the user agent in the request span, the
+   access key (masked in some events, complete in others, including the root access key, 10 lines) and the account of
+   authentication events. Metadata names and values and the body did not appear. Do not run production at debug.
+3. **HAProxy wrote the path.** `log-format` ended in `%HM %HPO %HV` (method, path without query, version); the path is
+   the object key. Both HAProxy files now end in `%HM %HV`.
+4. **With the monitoring add-on, stdout is almost empty.** RustFS writes about 3 lines when `RUSTFS_OBS_ENDPOINT`
+   is set, so the logs of a monitored node cannot be searched for leaks, and the warnings of finding 1 are not there
+   either. The audit searches logs on the plain stack and metrics on a second run with the add-on.
+
+Setting. The consumer default is now `RUSTFS_OBS_LOGGER_LEVEL=warn,rustfs::storage::access=error` (variable
+`CONSUMER_LOG_LEVEL`, both compose files). With it the single node and the four nodes have no hit, and the audit ends in
+`LEAK-AUDIT PASS` (levels tested: this default, info, debug; the hits at info and debug are listed as findings and
+do not change the verdict). Trade-offs:
+
+- **Denied requests are no longer logged.** A denial leaves no line in the log. The request still fails with 403 and
+  the proxy log (cluster) shows the status, and the metrics count failed requests by outcome (`4xx`).
+- **The start-up durability line is not in the log.** It is logged at info. To check it, start once with
+  `CONSUMER_LOG_LEVEL=info`. `acceptance.sh` reports the durability check as skipped (with the reason) when the line
+  is missing; with info it passes.
+- Plain `error` also has no hit, but it hides every warning.
+
+Denial signal without the log. Checked on the running stack with the monitoring add-on and the audit's traffic:
+`rustfs_s3_http_requests_total{method, op, outcome}` (a counter, no key, bucket or access-key label) counts requests by
+outcome class. Failed authentication (wrong secret, unknown access key, tampered or anonymous request) shows as
+`op="unknown", outcome="4xx"` (8 GETs and 3 PUTs in the run); a request denied after the operation is known, and a
+404, show as `outcome="4xx"` with the operation name (for example `s3:GetObject`). RustFS does not split 403 from 404
+or give a reason in any series (`rustfs_http_server_requests_total` has only the method, `rustfs_api_requests_total`
+only the operation). `monitor/alerts.yml` has two rules on it: `RustfsRejectedRequestsBurst` (more than 20
+`op="unknown"` 4xx answers in 5 minutes, a wrong credential or probing) and `RustfsClientErrorBurst` (more than 50 4xx
+answers in 5 minutes; split by `op` to see where). The existing `RustfsClientErrorsHigh` stays as the ratio rule.
+Thresholds are starting points. On the cluster variant HAProxy's own counters are the fallback: the statistics page
+(`docker exec <haproxy> wget -qO- 'http://127.0.0.1:8081/stats;csv'`) has `hrsp_4xx` per frontend, backend and node
+(14 of 28 answers in the run, matching the audit traffic), only as a class. The exact 403 count is in the HAProxy log:
+the status is the `%ST` field of each line, and the path is not logged. The HAProxy 3.2 image has the Prometheus
+exporter built in but the profile does not enable it; enabling it would need a listener on the monitoring network.
+
+Unexplained: the filter `info,rustfs::storage::access=error` did not behave like `warn,rustfs::storage::access=error`.
+The run printed 159 lines with keys, content types, the user agent and the access key, as if a debug filter were
+active. The cause was not found; only the `warn` form was verified.
+
+Not tested here: traces and log export over OTLP (the add-on switches both off); the TLS variants; the access log
+of a proxy other than HAProxy; log files on disk (the profile logs to stdout); the application's own logs.
+
 ## Defects and findings, with reproductions
 
 1. **`tipo` with raw non-ASCII characters is refused** (also on MinIO). Reproduction: `PutObject` with
@@ -800,14 +970,14 @@ script made the directory and the files world-readable (commit `7d1a7632c`); tha
 The full cluster acceptance run after the network split did not finish: its rclone step (copy-in through the backend network on the TLS cluster) failed and then hung, not diagnosed; the SDK battery in the same run passed 40 of 40. rclone was not re-verified on the split cluster.
 
 Versioned or suspended buckets in this profile; multipart objects on delete and overwrite for the erasure bound; a power
-loss (only SIGKILL); a real second host; network partitions; CA rotation; the upgrade procedure; a change of IAM while a
+loss of the physical host (section 5a covers a virtual machine); a real second host; network partitions; CA rotation; an upgrade of the cluster variant or with writes running; a change of IAM while a
 node is down; SDK retries during an HAProxy reload; `@aws-sdk/lib-storage`; read-only MinIO during migration;
 sizes above 10 MB; any browser path (there is none by design).
 
 ## Open questions
 
-- The upgrade and rollback procedure in section 1 has not been run between two RustFS versions or two layer versions.
-  Run it once on a test stack and record the result before relying on it.
+- The upgrade and rollback procedure in section 1 was run once for the single node, 1.0.6 to 1.0.7. It was not run
+  for the cluster variant, between two layer versions, or with an application writing during the change.
 - The maintainer decides how often the pinned digests are refreshed and who signs off a digest change.
 
 ## Evidence files

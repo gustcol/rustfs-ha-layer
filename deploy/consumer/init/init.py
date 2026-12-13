@@ -62,6 +62,9 @@ def build_policy(bucket: str, extra_multipart: bool) -> dict[str, Any]:
         "Statement": [
             {"Effect": "Allow", "Action": object_actions, "Resource": [f"arn:aws:s3:::{bucket}/*"]},
             {"Effect": "Allow", "Action": bucket_actions, "Resource": [f"arn:aws:s3:::{bucket}"]},
+            # The application never needs STS. AssumeRole is otherwise open to any authenticated key (deny-only
+            # evaluation), and the tokens it issues are signed with the root secret (GHSA-m77q-r63m-pj89).
+            {"Effect": "Deny", "Action": ["sts:*"], "Resource": ["*"]},
         ],
     }
 

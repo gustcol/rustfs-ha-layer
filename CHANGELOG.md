@@ -12,6 +12,18 @@ in [README.md](README.md) says what was tested and what was not.
 
 ### Added
 
+- Consumer profile: a power-loss durability test (`scripts/consumer/powerloss`). It hard-stops a virtual machine
+  during writes and checks every acknowledged object by SHA-256, with a negative control. Strict mode: 25 cycles,
+  12,583 acknowledged objects, none missing or corrupt. Durability mode `none`: 979 missing and 2,982 corrupt.
+- Consumer profile: an upgrade and rollback test with data in place (`scripts/consumer/upgrade-test.sh`), run from
+  1.0.6 to 1.0.7 and back with 2,385 objects intact.
+- Consumer profile: a map of the 44 upstream advisories to 1.0.7 with a recheck script (`docs/ADVISORIES-1.0.7.md`,
+  `scripts/consumer/advisories-check.sh`).
+- Consumer profile: a leak audit (`scripts/consumer/leak-audit.sh`) that searches logs and metrics for object keys,
+  credentials and signatures. Two alert rules count rejected requests without key labels.
+- Consumer profile: `CONSUMER_UID` and `CONSUMER_GID`, a one-shot `prep` service that gives the data volume to that
+  user (single node), and an acceptance check that no file in the data volume belongs to another user.
+
 - A single-node performance comparison with MinIO, with its harness changes and raw summaries
   (`bench/results/BENCHMARK-MINIO.md`).
 
@@ -126,6 +138,9 @@ Tooling
 
 ### Fixed
 
+- Consumer profile: the acceptance script always skipped its durability check (a pipe into `grep -q` under
+  `pipefail`). The audit and migration scripts had the same pattern.
+
 - Helm: `helm test` hung because the test pod carried the selector labels and could not be scheduled
   next to the required pod anti-affinity; it now also runs with the chart security context.
 - Helm: `values-production.yaml` set a zero worker thread count, which RustFS 1.0.7 refuses at start.
@@ -201,6 +216,12 @@ Tooling
 
 ### Security
 
+- Consumer profile: the service key policy denies `sts:*`. Without that Deny the key could call AssumeRole and get
+  temporary credentials signed with the root secret (upstream GHSA-m77q-r63m-pj89, not fixed upstream). A new
+  acceptance check proves AssumeRole is refused.
+- Consumer profile: the default log level is `warn,rustfs::storage::access=error`, because RustFS logs the object key
+  and the access key of denied requests at warn level. The HAProxy log format no longer records request paths.
+
 - Images are pinned by digest, with scan, SBOM and signature-check scripts. The scans of 2026-12-12
   found HIGH findings in Alpine packages (see Known issues).
 - Compose files refuse to start without credentials, and the Helm chart fails on an empty or default
@@ -234,6 +255,11 @@ replaces that with a layer over the official 1.0.7 image.
 See [docs/HISTORY.md](docs/HISTORY.md) and [docs/PORTING-1.0.7.md](docs/PORTING-1.0.7.md).
 
 ### Known issues
+
+- The power-loss test stops a virtual machine whose disk is on a host pool with `sync=standard`. A power cut of the
+  physical host was not tested, and on such a cut durability depends on the drives honoring flushes.
+- The upstream RustFS 1.0.7 image has HIGH scan findings that already have fixes (Alpine OpenSSL and BusyBox). Only an
+  image rebuild removes them.
 
 - A series of server-side fixes for RustFS is prepared separately and is not included in this release.
   The layer works around some of the defects (see [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md)) and cannot fix the rest.

@@ -40,9 +40,11 @@ for c in "$@"; do
         t "$c" "network-internal($n)" "internal=$internal" is_true "$internal"
     done
     leak=no
+    # captured first: "grep -q" ends the pipe at the first match, and under pipefail the writer's SIGPIPE would hide a match
+    inspect_out=$(docker inspect "$c")
     for s in "$sdir"/root_access_key "$sdir"/root_secret_key "$sdir"/app_access_key "$sdir"/app_secret_key "$sdir"/iam_master_key; do
         [ -r "$s" ] || continue
-        if docker inspect "$c" | grep >/dev/null -F -- "$(cat "$s")"; then leak=yes; fi
+        if grep -q -F -- "$(cat "$s")" <<< "$inspect_out"; then leak=yes; fi
     done
     t "$c" no-secret-value-in-inspect "searched the container configuration for the credential and IAM master key values" is_empty "${leak#no}"
     env_hits=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -i -E '^RUSTFS_(ACCESS|SECRET)_KEY=|^RUSTFS_IAM_MASTER_KEY|rustfsadmin' || true)
