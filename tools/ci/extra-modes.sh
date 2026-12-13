@@ -60,9 +60,7 @@ run_consumer() {
   step "init unit tests (policycheck)"
   initdir="${root}/deploy/consumer/init"
   [[ -f "${initdir}/test_policycheck.py" ]] || { echo "integration: ${initdir}/test_policycheck.py is missing" >&2; return 1; }
-  # The test file imports policycheck from its own directory; -I drops the working directory from
-  # the module path, so the path is given explicitly in the one-line runner.
-  (cd "${initdir}" && python3 -B -c 'import sys, unittest; sys.dont_write_bytecode = True; sys.path.insert(0, "."); unittest.main(module="test_policycheck", argv=["unittest", "-v"])')
+  (cd "${initdir}" && python3 -B -m unittest -v test_policycheck)
 
   copy_tree deploy/consumer scripts/consumer
   ccompose="${work}/tree/deploy/consumer"

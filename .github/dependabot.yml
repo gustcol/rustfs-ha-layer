@@ -38,6 +38,7 @@ updates:
       - /deploy/hardening
       - /deploy/hardening/encryption
       - /deploy/hardening/helm
+      - /deploy/mitigations
       - /deploy/observability/compose
       - /deploy/observability/compose-cluster
       - /deploy/observability/preflight
