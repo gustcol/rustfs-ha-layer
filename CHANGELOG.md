@@ -123,6 +123,11 @@ Tooling
 
 ### Fixed
 
+- Helm: `helm test` hung because the test pod carried the selector labels and could not be scheduled
+  next to the required pod anti-affinity; it now also runs with the chart security context.
+- Helm: `values-production.yaml` set a zero worker thread count, which RustFS 1.0.7 refuses at start.
+- Helm: the NetworkPolicy now admits the `helm test` pod.
+
 - One dead node stalled the whole cluster. With `timeout check 1s` every surviving node failed its
   health check while a peer was down (it answers in about 1 s), and clients saw a 20 to 40 s outage.
   `timeout check 3s` gives 0 to 2 errors and a gap of about 2 s.
@@ -240,7 +245,9 @@ See [docs/HISTORY.md](docs/HISTORY.md) and [docs/PORTING-1.0.7.md](docs/PORTING-
 - No cloud result for the external key services is from a real account, and the YubiHSM 2 and the
   consumer profile were each run on one host.
 - Encrypted path performance is only partly measured (see the README), and the performance harness has no published results.
-- Helm values were checked with lint and render only, not installed on a cluster.
+- The Helm chart was installed and tested on a kind cluster only. The cert-manager Certificate and
+  Ingress path and the PrometheusRule were not installed, and the chart default of four drives per pod
+  fails when the drives share one disk (use `drivesPerNode: 1` there).
 - Node heap grew by about 30% over 85 minutes of steady load and had not leveled off. Part of it is
   released when the load stops, and kernel slab for object files grows as well. Leave memory headroom
   and watch node RSS in production; a longer soak is planned.

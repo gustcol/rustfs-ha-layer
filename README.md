@@ -76,8 +76,9 @@ servers on one LAN (see [What was tested](#what-was-tested) for the conditions),
 - **Kubernetes through a Helm chart.** `rustfs-ha` is derived from upstream's 1.0.7 chart: a
   four-pod StatefulSet, the IAM master key from a Secret, a PodDisruptionBudget, an optional
   NetworkPolicy, an HPA for standalone mode, a PrometheusRule with the same alerts, hardened pod
-  defaults and a refusal to render with default credentials. So far it is checked with lint and a render matrix; an install test
-  on a real cluster and a CI job for it are in progress. [helm/README.md](helm/README.md)
+  defaults and a refusal to render with default credentials. Installed and tested on a four-node kind
+  cluster (failover, upgrade under load, NetworkPolicy, pod security), and a CI job repeats the install on
+  every push. [helm/README.md](helm/README.md)
 - **CI that starts real stacks.** Ten integration jobs each bring up a real stack (distributed, hardened,
   encrypted, backup, preflight, consumer, two-site, external KMS, HSM, KMS failover) and end in PASS or
   FAIL. [CHANGELOG.md](CHANGELOG.md)
@@ -169,7 +170,7 @@ and client guidance for the KMS failover gap. Described in [docs/HA-MITIGATIONS.
 </picture>
 
 **Kubernetes.** A Helm chart, `rustfs-ha`, derived from upstream's 1.0.7 chart. Its status is in the table
-below: lint and render checks so far, with a kind install test and a CI job in progress.
+below: installed and tested on a kind cluster, with a CI job that repeats the install on every push.
 [helm/README.md](helm/README.md).
 
 <picture>
