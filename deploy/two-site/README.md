@@ -14,11 +14,14 @@ first; this file only describes the files and how to run them.
 
 | Path | Purpose |
 | --- | --- |
-| `compose.site-a.yml`, `compose.site-b.yml` | One RustFS container per site: TLS on, console off, non-root, `no-new-privileges`, all capabilities dropped, CPU and memory limits, S3 port published on one LAN address only. |
+| `compose.site-a.yml`, `compose.site-b.yml` | One RustFS container per site: TLS on, console off, non-root, `no-new-privileges`, a confined AppArmor profile, all capabilities dropped, CPU and memory limits, S3 port published on one LAN address only. |
+| `compose.kms-a.yml`, `compose.kms-b.yml` | Optional overlays that add one throwaway OpenBao (Transit) per site as that site's KMS, for the SSE tests. Test only. |
+| `apparmor/rustfs-hardening-default` | Stock Docker profile plus a `unix,` rule, for hosts whose AppArmor 4 denies the unix sockets the runtime creates. Copied from the container-hardening work. |
+| `monitoring/canary.py`, `monitoring/replication-alerts.yml` | Replication lag probe (canary object timed on the standby, plus the primary's own view of the target) and Prometheus alert rules for its output. |
 | `policies/replication-target.json` | IAM policy for the replication user on the destination site. |
 | `policies/app-readwrite.json` | Example application policy, used to show that IAM is not replicated. |
 | `scripts/gen-tls.sh` | Private CA and one ECDSA P-256 leaf certificate per site. |
-| `scripts/deploy.sh` | Copies files to both servers, creates credentials and volumes, starts both sites and both relays (`up`), or removes everything (`down`). |
+| `scripts/deploy.sh` | Copies files to both servers, creates credentials (including a per-site IAM master key) and volumes, starts both sites and both relays (`up`), or removes everything (`down`). |
 | `scripts/server/*.sh` | Run on the servers: prepare a site, control the container, control the relay, sample CPU and network, clean up. |
 | `scripts/relay.py` | Plain TCP relay that forms the inter-site link, so the link can be cut and restored in a test. |
 | `scripts/s3tool.py` | Standard-library SigV4 client for S3 and the admin API, plus the measurement helpers (lag, verify, compare, split-brain). |
@@ -59,7 +62,7 @@ first; this file only describes the files and how to run them.
 
 Everything is driven from a workstation with `bash`, `ssh`, `tar`, `openssl`
 and `python3`. The servers need Docker with Compose v2, `python3`, `openssl`
-and the images `rustfs/rustfs:1.0.7` and `alpine:3.23` already present (the
+and the image `rustfs/rustfs:1.0.7` (pinned by digest) and `alpine:3.23` already present (the
 scripts never pull).
 
 ```bash
@@ -69,9 +72,10 @@ export LAN_IP_A=<LAN address of server A> LAN_IP_B=<LAN address of server B>
 export REMOTE_DIR=rustfsha-twosite            # directory under $HOME on both servers
 export RESULTS_LOCAL=./results TLS_LOCAL=./tls-out
 
-# Optional: a host whose AppArmor profile blocks the runtime (container exits with
-# "failed to create UnixStream") can run this container unconfined.
-# export EXTRA_SECURITY_OPT_B=apparmor=unconfined
+# AppArmor: containers run under rustfs-hardening-default (apparmor/), which deploy.sh
+# loads on each host. To use another confined profile, set APPARMOR_PROFILE_A/_B to
+# its name (it must already be loaded). Never use unconfined.
+# Image: pinned by digest; override with RUSTFS_IMAGE.
 
 scripts/deploy.sh up
 scripts/t1_setup.sh a2b          # versioned buckets, destination user, target, rule, target check
@@ -91,6 +95,10 @@ if that range is taken.
 
 | Script | What it does |
 | --- | --- |
+| `iam-sync.py`, `t10_iam_sync.sh` | Copies IAM (users, groups, service accounts, policies, mappings) and bucket settings from A to B idempotently, compares them, and tests promotion after a sync. |
+| `t11_sse.sh`, `t11b_object_lock.sh` | SSE-S3, SSE-KMS (one KMS per site) and SSE-C replication; Object Lock retention and legal hold. |
+| `t12_contention.sh` | Lag versus CPU contention on the standby. |
+| `t3r_lag_repeat.sh`, `t56r_outage_repeat.sh`, `t7r_kill_repeat.sh` | The lag, link-cut, standby-stop and kill tests repeated, with host load recorded per run. |
 | `t0_tooling_probe.sh` | Records which `mc` commands work against the RustFS API. |
 | `t1_setup.sh a2b\|both` | Buckets, destination user, remote target, rule, `replication-check`, smoke test. `both` wires B to A as well. |
 | `t1b_least_privilege.sh` | Removes one IAM action at a time and replicates a small workload. |

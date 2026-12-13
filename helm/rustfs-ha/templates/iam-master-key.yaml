@@ -1,0 +1,26 @@
+{{- include "rustfs.iamMasterKey.validate" . -}}
+{{- if .Values.iamMasterKey.enabled }}
+{{- if not .Values.iamMasterKey.existingSecret }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "rustfs.iamMasterKey.secretName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- toYaml .Values.commonLabels | nindent 4 }}
+type: Opaque
+data:
+  iam-master-key: {{ .Values.iamMasterKey.key | b64enc | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "rustfs.iamMasterKey.entrypointName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- toYaml .Values.commonLabels | nindent 4 }}
+data:
+  iam-key-entrypoint.sh: |
+    {{- .Files.Get "files/iam-key-entrypoint.sh" | nindent 4 }}
+{{- end }}

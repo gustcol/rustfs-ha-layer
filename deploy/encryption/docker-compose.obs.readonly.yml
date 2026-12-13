@@ -1,7 +1,13 @@
 # Monitoring switch (nodes join the "otlp" network to reach the collector; Prometheus is not on it), read-only topology: nodes push OTLP metrics, HAProxy joins the mon network.
 services:
   haproxy:
-    networks: [edge, mon]
+    # Fixed address on mon: the exporter listens on it only (see the haproxy config).
+    networks:
+      mon:
+        ipv4_address: "${ENC_MON_IP:?run ./stack.sh up}"
+    environment:
+      ENC_OBS: "1"
+      ENC_MON_IP: "${ENC_MON_IP:?run ./stack.sh up}"
   writer:
     environment:
       RUSTFS_OBS_ENDPOINT: "http://otel-collector:4318"

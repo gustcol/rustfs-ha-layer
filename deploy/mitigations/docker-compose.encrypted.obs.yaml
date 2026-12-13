@@ -1,0 +1,16 @@
+# Add next to docker-compose.encrypted.yaml when the encrypted stack runs with ENC_OBS=1: Prometheus gets the
+# bearer token that HAProxy's metrics port now requires, and scrapes the canary through it too.
+#
+#   ENC_OBS=1 MITIG_SECRETS_DIR=/path/to/secrets \
+#   ENC_EXTRA_COMPOSE_FILES="../mitigations/docker-compose.encrypted.yaml ../mitigations/docker-compose.encrypted.obs.yaml" \
+#   ./stack.sh up distributed
+#
+# The alert rules of this layer (alerts/rustfs-ha-mitigations.rules.yml) can be loaded by pointing ENC_OBS_RULES_DIR
+# at a directory that holds a copy of them.
+services:
+  prometheus:
+    group_add:
+      - "${ENC_SECRET_GID:-10443}"
+    volumes:
+      - ${MITIG_DIR:-../mitigations}/observability/prometheus-mitigated.yml:/etc/prometheus/prometheus.yml:ro
+      - ${MITIG_SECRETS_DIR:?set MITIG_SECRETS_DIR}/metrics_token:/etc/prometheus/metrics_token:ro

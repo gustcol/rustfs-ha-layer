@@ -46,3 +46,14 @@ Values added by this project: `mode.standalone.readOnly`, `storageclass.dataAcce
 `prometheusRule` (read with defaults, see `deploy/observability/README.md`). The read-only mode
 renders, but RustFS 1.0.7 does not start on a read-only data directory; see
 `docs/REPLICA-CONSISTENCY.md`.
+
+## IAM master key
+
+RustFS encrypts IAM records (users and their secret keys, service accounts, policies) on the data drives only
+when `RUSTFS_IAM_MASTER_KEY` is set. Set `iamMasterKey.enabled=true` and give it a Secret you manage
+(`iamMasterKey.existingSecret`, key `iam-master-key`, at least 32 characters). The chart mounts the key as a file
+and starts the server through a wrapper, so the key is not in the Pod spec. It is off in `values.yaml` and on in
+`values-production.yaml`, where rendering fails until a key is supplied. For a release that already has IAM users,
+and for what a missing or wrong key does, read `docs/operations/iam-master-key.md`.
+
+The service exposes the console port only when `config.rustfs.console_enable` is `"true"`.

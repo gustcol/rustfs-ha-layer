@@ -34,6 +34,14 @@ mode:
 secret:
   existingSecret: ""
 
+# IAM master key: required in production. Rendering fails until iamMasterKey.existingSecret is set
+# (a Secret with the key "iam-master-key", at least 32 characters). See helm/README.md for the
+# upgrade note before turning this on for a release that already has IAM users.
+iamMasterKey:
+  enabled: true
+  existingSecret: ""
+  existingSecretKey: "iam-master-key"
+
 config:
   rustfs:
     volumes: ""

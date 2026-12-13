@@ -26,9 +26,16 @@ tested, the text says so.
 * After a link outage of three minutes the standby caught up by itself in 35
   seconds. After the standby was stopped for three minutes it needed about two
   minutes to start catching up and 140 seconds to finish. Nothing was lost or
-  stuck in either case.
-* Failover is a client change plus creating the application user on the standby.
-  IAM users and policies are not part of bucket replication. The scripted
+  stuck in either case. Repeats were slower with defaults on a busy standby: up
+to about 6 minutes after a one-minute standby stop, and 10 seconds or less with
+`RUSTFS_SCANNER_CYCLE=10`.
+* Do not stretch one cluster over two hosts: a host loss then stops writes (see
+  [Why not one cluster across two hosts](#why-not-one-cluster-across-two-hosts)).
+  This document tests two independent sites instead.
+* Failover is a client change plus the application user on the standby. IAM
+  users and policies are not part of bucket replication; `iam-sync.py` copies
+  them (see [IAM and bucket settings](#iam-and-bucket-settings)), and after a
+  sync the application credentials work on the standby at once. The scripted
   promotion took about 4 seconds, most of it creating the user.
 * Failback works with the same mechanism in the other direction: the old
   primary drained its unreplicated tail by itself 34 seconds after it was
@@ -40,6 +47,57 @@ tested, the text says so.
   version replicates and is not.
 * In 1.0.7 the replication user on the destination needs `s3:DeleteObjectVersion`
   even to replicate delete markers (upstream issue 10297).
+
+## Why not one cluster across two hosts
+
+A single erasure-coded cluster stretched over two hosts (for example two nodes
+on each host) does not keep accepting writes when one host is lost. The fix is
+the topology, not a setting.
+
+The math, for one erasure set of N drives split evenly over two hosts, with D
+data shards and P parity shards (D + P = N). Reads need D shards. Writes need D
+shards, and D + 1 when D equals P. This is the rule in the 1.0.7 source:
+`write_quorum` is `data_drives + 1` when `data_drives == parity_drives`, else
+`data_drives` (`crates/ecstore/src/set_disk/mod.rs:4336`,
+`crates/ecstore/src/set_disk/metadata.rs:561`, and `default_write_quorum` in
+`crates/ecstore/src/set_disk/core/metadata_quorum.rs:359`), and the read quorum
+is `n - parity` (`metadata.rs:325`). Bucket-level operations such as listing
+buckets use a majority, `disks.len() / 2 + 1`
+(`crates/ecstore/src/set_disk/ops/bucket.rs:157`), which half of the drives
+does not reach either. Losing a host leaves N / 2 drives:
+
+| Layout | Drives left after a host loss | Needed to read | Needed to write |
+| --- | ---: | ---: | ---: |
+| 16 drives, 8 + 8 | 8 | 8 | 9 |
+| 4 drives, 2 + 2 | 2 | 2 | 3 |
+
+Reads can survive; writes cannot, because with an even split the drives left
+are exactly D, one short of the write quorum. The 2 + 2 case was measured in the
+acceptance runs of this project: with two of four nodes down, writes failed. You
+cannot raise parity to get around it: the write layout check rejects a parity
+count above the data count (`parity_drives <= data_drives`,
+`crates/ecstore/src/set_disk/mod.rs:4334`), so 8 + 8 is the most parity an
+even-split set can have.
+
+Recommended two-host design: the one this document tests. Each host runs an
+independent cluster (or single node), and bucket replication copies objects
+from the primary to the standby. A host loss then costs no write availability on
+the surviving site, at the price of an asynchronous copy:
+
+* Recovery point: the replication lag at the moment of failure. Measured: about
+  2 seconds of writes on a moderately loaded standby, and up to 15 seconds when
+  the standby's server was overloaded (see [Recovery point](#recovery-point)).
+* Recovery time: the scripted switch of the application user and the client
+  endpoint took about 4 seconds (see [Promotion](#promotion)); detection and DNS
+  or load balancer changes come on top and were not measured.
+
+Alternative, not tested: a third small host holding an extra drive set, so the
+cluster spans three failure domains. With the drives spread evenly over three
+hosts and parity at least one third of them, losing any one host leaves two
+thirds of the drives, which is enough for both read and write quorum. This keeps
+writes available with no data loss at the point of failure (the writes are
+synchronous), but it needs a low-latency link between all three hosts, and a
+second host loss is not survived. It has not been built or measured here.
 
 ## Architecture
 
@@ -76,11 +134,80 @@ server, so no clock synchronization is involved. A different connection method
 (for example an SSH forward between loopback endpoints) does not change any
 replication setting; it only replaces the relay and the TLS settings.
 
-On one of the two hosts the default AppArmor profile denied the unix sockets
-the RustFS runtime creates at startup (the container exited with
-`failed to create UnixStream ... Permission denied`). That container was run
-with `apparmor=unconfined`; the compose file has a variable for this. Check
-`docker logs` if a container exits right after start.
+On a host whose AppArmor 4 and kernel mediate unix sockets, the stock Docker
+profile denied the sockets the RustFS runtime creates at startup (the container
+exited with `failed to create UnixStream ... Permission denied`). The compose
+files therefore run every container under `rustfs-hardening-default`, which is
+the stock Docker profile plus a `unix,` rule (in `apparmor/`, loaded by
+`deploy.sh`). Override the name with `APPARMOR_PROFILE_A` and `_B` if you use
+another confined profile. Do not run it unconfined. The image is pinned by
+digest (`RUSTFS_IMAGE` overrides it). Check `docker logs` if a container exits
+right after start.
+
+### IAM master key
+
+Without `RUSTFS_IAM_MASTER_KEY`, RustFS stores the IAM records (user secret keys,
+policies, mappings) on the data drives in clear text; the key is the only thing
+that makes it encrypt them (`crates/iam/src/keyring.rs`, `crates/iam/src/store/object.rs`
+in the 1.0.7 source). `prepare-site.sh` therefore generates one random key per
+site (`creds/<site>-iam.key`, mode 600) and copies it into the site's TLS volume
+(mode 400, owned by the container user). The compose files start RustFS through
+a small `sh` wrapper that reads the key from that volume and exports it for the
+RustFS process only, then runs the image's own entrypoint. The key is not in the
+container environment, so it does not show in `docker inspect`; the wrapper
+refuses to start if the key file is missing. The image is not modified.
+
+Each site has its own key, and the IAM sync does not depend on it: the export
+the sync reads is decrypted by the primary, and the import is encrypted again
+with the standby's key. Back up both key files with the other credentials. A
+site that loses its key cannot read its IAM records. Records written before the
+key was set are encrypted when they are next read (upstream rewrites them
+lazily).
+
+Checked on a fresh pair of sites, by searching the data volumes of each site
+for the known secret key of the application user (and of the replication user on
+the standby) with `grep -rlF`:
+
+| Secret searched | Without the key | With the key |
+| --- | ---: | ---: |
+| Application user, on the primary | 1 file | 0 files |
+| Application user, on the standby after the sync | 1 file | 0 files |
+| Replication user, on the standby | 1 file | 0 files |
+
+With the key in place the IAM sync ran as before (differences found, applied,
+none left; the application user got 403 on the standby before the sync and wrote
+to it right after; two further `apply` runs changed nothing), and after a
+restart of the primary the application user still worked.
+
+### Secrets in the container configuration
+
+Nothing secret is part of the container configuration. The same helper that
+copies the IAM master key into the site's TLS volume also writes the root access
+key and secret key there (`root-access-key`, `root-secret-key`, mode 400), and
+the compose files point `RUSTFS_ACCESS_KEY_FILE` and `RUSTFS_SECRET_KEY_FILE`
+at them; the image's entrypoint reads those files. The Vault token for the
+test KMS goes the same way (`RUSTFS_KMS_VAULT_TOKEN_FILE`). `docker inspect` on
+both sites showed no match for the root secret, the IAM key or the token. The
+throwaway OpenBao containers still carry their dev root token in their own
+environment; they exist only for the SSE tests.
+
+The IAM key wrapper follows the same approach as the base compose stacks
+(a small entrypoint that reads the key from a file, exports it for the server
+process only and then runs the image entrypoint); the file and variable names
+differ.
+
+Forwarding headers: the nodes run with `RUSTFS_TRUSTED_PROXY_IMPLEMENTATION=legacy`
+and `RUSTFS_TRUSTED_PROXY_NETWORKS=127.0.0.1,::1`, so `X-Forwarded-For` from a
+private address is not trusted. The inter-site relay is a plain TCP relay that
+adds no headers and logs no requests, and the stack has no HTTP proxy, so no
+proxy address is trusted and no query strings (presigned signatures) are logged
+by the stack. Add the address of your own proxy if you put one in front, and
+keep its access log free of query strings.
+
+TLS: probing both listeners with TLS 1.2 and the CBC suites
+`ECDHE-RSA-AES128-SHA`, `ECDHE-ECDSA-AES128-SHA`, `AES128-SHA` and
+`ECDHE-ECDSA-AES256-SHA384` ended in a handshake failure each time. A default
+TLS 1.2 handshake chose `ECDHE-ECDSA-AES256-GCM-SHA384`.
 
 ## Prerequisites
 
@@ -100,7 +227,7 @@ with `apparmor=unconfined`; the compose file has a variable for this. Check
 ## Setup steps
 
 All requests below were run against `/rustfs/admin/v3` (plain JSON) and the S3
-API, signed with SigV4. The scripts wrap them (`scripts/t1_setup.sh`).
+API, signed with SigV4. The scripts wrap them (`deploy/two-site/scripts/t1_setup.sh`).
 
 1. Create the bucket on both sites and enable versioning
    (`PUT /bucket`, `PUT /bucket?versioning`).
@@ -166,13 +293,56 @@ sites, including SHA-256 of the content:
 | Removal of a delete marker | replicated |
 | Keys with spaces, non-ASCII characters, `+`, `&`, `=` and a literal `%20` | replicated |
 | Replication status | source: `x-amz-replication-status: COMPLETED`; standby: `REPLICA`; delete markers return 405 on HEAD, so their status is not visible there |
-| IAM users and policies | not replicated |
+| IAM users and policies | not replicated; see [IAM and bucket settings](#iam-and-bucket-settings) |
+| SSE-S3, SSE-KMS (named key, no key id, bucket default) | replicated, readable on the standby with identical content. Each site had its own KMS (one OpenBao Transit per site); the standby re-encrypted SSE-KMS objects with its own key (`site-key-b`), so the two sites share no key material |
+| SSE-C | replicated; the standby needs the customer key to read it (HTTP 400 without it). The source shows no replication status header for SSE-C objects |
+| Object Lock retention (governance, compliance), legal hold, bucket default retention | replicated, including later changes (retention extended, hold set and cleared) within 45 s. Compliance and governance deletes without bypass were refused on the primary; a governance delete with bypass replicated |
+| Object Lock source, destination bucket without Object Lock | refused by the target check (`target bucket is not object lock enabled`); locked objects then stay `FAILED`. Create both buckets with Object Lock |
 | Existing objects | only with a resync or the scanner, see [Backfill](#backfill) |
 
-Not tested: Object Lock settings, SSE-S3 and SSE-KMS objects, objects larger
-than 100 MB, lifecycle rules. Bucket configuration other than the replication
-rule (lifecycle, notifications, policies) is not replicated by bucket
-replication.
+With the standby's KMS paused (`docker pause`), new objects of every SSE type
+except SSE-C stayed `PENDING` or `FAILED` on the primary; writes to the primary
+were not affected. After the KMS returned, all 18 objects reached the standby
+(14 `COMPLETED`, 4 SSE-C without a status header). That took 150 s in the first
+run; in the repeat, 11 of 18 were there after 150 s and all 18 about 7 minutes
+after the KMS returned, so budget minutes.
+
+Not tested: objects larger than 100 MB, lifecycle rules acting on replicated
+objects. Bucket configuration other than the replication rule (lifecycle, CORS,
+tags, policies, notifications) is not replicated by bucket replication.
+
+## IAM and bucket settings
+
+Bucket replication copies objects only. Users, groups, service accounts, policies
+and policy mappings stay on the site where they were created, and so do the
+bucket settings other than the replication rule (lifecycle, CORS, tags, policy,
+default encryption, Object Lock configuration). Without a sync, the application
+credentials got HTTP 403 on the standby right after promotion.
+
+`iam-sync.py` closes the gap from the primary to the standby (`iam plan`,
+`iam apply`, `buckets plan`, `buckets apply`, or `all`). Run it on a schedule, and
+as a step before a planned switchover. What it relies on, as tested on 1.0.7:
+
+* The IAM export (`export-iam`) is the only way to read user secret keys back,
+  because the admin API cannot create a user without one. Everything else
+  (`list-users`, `user-info`, `list-service-accounts`, `info-service-account`)
+  never returns a secret. The export is as sensitive as the root credential. The
+  tool keeps it in memory, never prints it and never writes it to disk; it
+  compares secrets as SHA-256 digests.
+* The standby gets the import (`import-iam-v2`). Items that exist only on the
+  standby, such as the replication user, are reported and left alone. Service
+  accounts with caller-chosen keys were carried over and worked on the standby;
+  OIDC and LDAP identities were not tested.
+* Bucket settings are compared per bucket and applied with the normal S3 calls.
+  Object Lock cannot be switched on for an existing bucket, so a difference there
+  is a warning that asks for the bucket to be recreated. A missing bucket is
+  created with versioning and Object Lock as on the primary.
+
+Measured (`t10_iam_sync.sh`): `plan` listed the differences and changed nothing;
+`apply` finished in 0.5 s for a small setup and the second `plan` showed none.
+After the sync the unchanged application user and a service account both wrote
+to the standby at once. A policy changed on the primary showed up as one
+difference, one `apply` fixed it, and a second `apply` changed nothing.
 
 ## Lag
 
@@ -203,6 +373,49 @@ acknowledgement. The standby logged 128 `HTTP request remains in flight` and
 the load around 45 to 60, had a median of 0.10 s and a maximum of 0.35 s. Lag
 depends on the standby's disk and CPU contention; the distribution above is the
 one for the quieter conditions and is not a guarantee.
+
+### Repeated lag runs
+
+The five workloads were repeated five times (`t3r_lag_repeat.sh`, smaller runs:
+50 x 1 KB, 10 x 10 MB, and the same bursts), with the standby server's load
+average between 38 and 92. Seconds; median over the runs of each run's p50, p95
+and max, the range of the per-run p50, and the worst single lag seen:
+
+| Workload | p50 (range) | p95 | max | worst |
+| --- | ---: | ---: | ---: | ---: |
+| 1 KB, paced | 0.024 (0.015 to 0.041) | 0.47 | 1.42 | 1.53 |
+| 10 MB, paced | 0.108 (0.107 to 0.150) | 0.86 | 1.23 | 1.87 |
+| 100 MB multipart, paced | 1.32 (1.27 to 2.79) | 1.66 | 1.67 | 4.20 |
+| burst 2,000 x 1 KB | 0.129 (0.084 to 1.72) | 0.96 | 1.69 | 3.71 |
+| burst 300 x 1 MB | 0.176 (0.167 to 0.182) | 0.66 | 1.11 | 2.61 |
+
+The medians match the single run above. The tails do not: one run in five of
+the small-object burst had a median lag of 1.7 s, and single objects took up to
+4 s. None of these runs reached the 38 s drain seen once in the first round.
+
+### Lag under CPU contention on the standby
+
+`t12_contention.sh` wrote the 2,000 x 1 KB burst twice per setting while the
+standby container's CPU was limited with `docker update --cpus`, or while busy
+loops ran inside it next to RustFS (its normal limit is 2 CPUs). Seconds:
+
+| Standby setting | p50 | p95 | drain after last ack |
+| --- | ---: | ---: | ---: |
+| 2 CPUs (baseline) | 2.3 to 3.7 | 4.7 to 6.6 | 5.2 to 7.0 |
+| 1 CPU | 2.1 to 7.0 | 5.9 to 16.3 | 6.1 to 17.3 |
+| 0.5 CPU | 2.2 to 4.6 | 6.4 to 14.9 | 9.6 to 15.8 |
+| 0.25 CPU | 11.4 to 14.1 | 21.4 to 21.5 | 22.8 to 23.3 |
+| 0.1 CPU | 31.5 to 32.2 | 50.8 to 57.1 | 53.5 to 58.4 |
+| 2 CPUs, 2 busy loops | 1.1 to 3.1 | 4.6 to 5.6 | 4.9 to 5.8 |
+| 2 CPUs, 4 busy loops | 0.8 to 1.8 | 3.8 to 6.1 | 5.2 to 7.0 |
+| 2 CPUs, 8 busy loops | 2.5 to 4.1 | 6.2 to 10.6 | 7.3 to 13.2 |
+
+Lag stays within seconds until the standby has less than half a CPU, then
+grows roughly in inverse proportion. The baseline here is slower than in the
+lag runs because the server was busier (load 40 to 75). The standby logged one
+slow-path warning in all these runs. In short: a starved standby delays
+replication, and every object still arrived; size its CPU for the burst
+rate you need to drain.
 
 How to observe lag:
 
@@ -260,6 +473,16 @@ overwrite).
 * Comparison of the manifest with the standby: 404 of 404 present with the
   right SHA-256. Versions on both sites: 405 and 405. Nothing lost or stuck.
 
+Repeated with a 60 second cut (about 130 writes in the window each run,
+`t56r_outage_repeat.sh`), with the standby server at load 95 to 110:
+
+| Setting | Runs | First object on the standby after restore | Complete after |
+| --- | ---: | --- | --- |
+| defaults | 2 | 30 s, 35 s | 40 s, 70 s |
+| `RUSTFS_SCANNER_CYCLE=10` | 2 | 5 s, 20 s | 25 s, 50 s |
+
+Every run ended with all manifest entries on the standby and identical.
+
 ## Failure of the standby
 
 The standby container was stopped (`docker stop`) for 180 seconds with the same
@@ -274,11 +497,27 @@ write mix.
   below.
 * 429 of 429 manifest entries present and identical; 430 versions on each site.
 
+Repeated with a 60 second stop (about 130 writes in the window each run,
+`t56r_outage_repeat.sh`), with the standby server at load 95 to 110:
+
+| Setting | Runs | First object on the standby after restart | Complete after |
+| --- | --- | --- | --- |
+| defaults | 2 | 340 s, 155 s | 345 s, 160 s |
+| `RUSTFS_SCANNER_CYCLE=10` | 3 | 0 s, 5 s, 5 s | 0 s, 10 s, 10 s |
+
+Every run ended with all manifest entries on the standby, identical. With the
+defaults, catch-up after a standby outage took between 2.5 and almost 6
+minutes; with a 10 second scanner cycle it took 10 seconds or less. In one
+`RUSTFS_SCANNER_CYCLE=10` run, 4 baseline objects written a minute or two before
+the stop were still missing on the standby when the final comparison ran; they
+were there when checked about 90 minutes later, so they were late, not lost, but
+the arrival time was not recorded.
+
 Tuning: the documented knobs are `RUSTFS_SCANNER_SPEED`, `RUSTFS_SCANNER_CYCLE`,
 `RUSTFS_DATA_USAGE_UPDATE_DIR_CYCLES`, `RUSTFS_REPL_HEALTH_CHECK_INTERVAL_MS` and
-`RUSTFS_REPL_MRF_FLUSH_INTERVAL_MS`. They were not changed in any test here;
-all numbers are for defaults. A resync (with `ExistingObjectReplication`) is the
-immediate way to force catch-up.
+`RUSTFS_REPL_MRF_FLUSH_INTERVAL_MS`. Only `RUSTFS_SCANNER_CYCLE` was changed, in the repeated runs above and the
+link-failure repeats; all other numbers are for defaults. A resync (with
+`ExistingObjectReplication`) is the immediate way to force catch-up.
 
 ## Failure of the primary (disaster case)
 
@@ -296,6 +535,30 @@ A sequential write loop (1 KB objects, application credentials, no pause, about
   Lag it can be tens of seconds of writes. Measure it for your own load.
 * The 3 missing writes are not lost data: they were on the primary's disk. See
   failback.
+
+Repeated eight times (`t7r_kill_repeat.sh`: an unpaced 1 KB write loop, kill
+after a fixed time, count what the standby has 15 s later, then restart the
+primary and wait for the rest):
+
+| Runs | Acknowledged writes per run | Missing on the standby 15 s after the kill | Standby load |
+| ---: | --- | --- | --- |
+| 5 | 478 to 2,081 | 0, 56, 9, 0, 0 (missing writes were acknowledged 0 to 1.9 s before the kill, median 1.0 s) | 15 to 90 |
+| 3 | 875 to 1,587 | 0, 0, 1,009 of 1,010 (acknowledged up to 14.8 s before the kill) | 131 to 182 |
+
+In every run all missing writes reached the standby after the primary was
+restarted, within 17 s of it being healthy. Nothing was lost. The recovery
+point follows the replication lag at the moment of failure: about 2 s of
+writes on a moderately loaded standby, and the whole last 15 s when the
+standby's server was overloaded (load 182 on 128 cores). If the primary is not
+coming back, that window is what you lose.
+
+After one of those restarts the primary showed its target as offline for about
+2.5 minutes (the standby was slow to answer the health check). An object
+written in that window was marked `FAILED` at once, was still missing on the
+standby 2 minutes later, and was `COMPLETED` within 5 minutes, through the
+periodic retry described under [Failure of the standby](#failure-of-the-standby).
+Do not count on writes made right after a primary restart being on the standby
+within seconds.
 
 ### Promotion
 
@@ -451,6 +714,15 @@ Failback:
 
 ## Monitoring
 
+`monitoring/canary.py` does the first three checks below in one run: it writes a
+canary object on the primary, times how long it takes to be readable on the
+standby, and reads the primary's target state (`isOnline`, replication metrics,
+`PENDING` and `FAILED` versions). With `--prom` it prints Prometheus text for
+the node_exporter textfile collector; `monitoring/replication-alerts.yml` has
+alert rules for that output (lag above 10 s for 3 minutes, canary missing,
+target offline, more than 100 pending versions for 10 minutes, stale probe).
+Run it every minute or so; each run writes one small object.
+
 * Alert on `x-amz-replication-status` `FAILED` or `PENDING` for objects older
   than a few minutes, using `POST .../replication/diff`.
 * Alert on `isOnline: false` from `list-remote-targets`, and on a growing
@@ -501,6 +773,35 @@ mentioned is in 1.0.7.
 * [#9560](https://github.com/rustfs/rustfs/issues/9560): delete recovery that
   never settles a fixed set of keys. Not seen in our runs (short, fresh buckets).
 
+## Re-test with the pinned image and the confined profile
+
+Before publishing, a short round was run again on a fresh two-site setup built
+from the files as shipped: the image pinned by digest, every container under
+`rustfs-hardening-default` (the profile was loaded by `deploy.sh`), one KMS per
+site, and the second server busy with other work (load about 64). Results:
+
+| Check | Result |
+| --- | --- |
+| Both sites up, setup and target check | passed |
+| Correctness suite (`t2_correctness.sh`) | passed, 18 of 18 manifest entries identical on the standby |
+| Plain and SSE objects (`t11_sse.sh`) | 9 of 9 cases replicated and readable on the standby in 0.5 to 1.6 s; SSE-C needs the customer key (HTTP 400 without it) |
+| Standby KMS paused, then resumed | new SSE-S3 and SSE-KMS objects stayed `PENDING` or `FAILED`; all 18 objects were on the standby 150 s after the KMS returned |
+| Standby stopped for 60 s, then started | first object 0 s and all 130 outage-window objects 35 s after the restart, none lost |
+| IAM before sync, application user on the standby | HTTP 403 |
+| IAM sync (`t10_iam_sync.sh`) | 3.4 s; afterwards no differences, and the unchanged application user and a service account wrote to the standby at once |
+
+Setup note: on one server the default relay network overlapped with an existing
+Docker network. Set `RELAY_GW` to a free address (for example `198.51.100.1`);
+`prepare-site.sh` now derives the network's subnet from it.
+
+Repeat with the root credential, IAM key and KMS token passed as files:
+all 9 SSE cases replicated and read back identically in 0.5 to 1.0 s, and with
+the standby's KMS paused the SSE-S3 and SSE-KMS objects stayed `PENDING` or
+`FAILED` and all 18 objects were on the standby after it returned; the IAM sync
+(403 on the standby before, 200 after, no differences left) worked; a 60 second
+standby stop was followed by the first object at 0 s and all 132 outage-window
+objects at 60 s, with 157 of 157 manifest entries verified and none lost.
+
 ## What was not tested
 
 * WAN latency. Both servers were on one LAN. Expect lag to grow with round trip
@@ -508,11 +809,12 @@ mentioned is in 1.0.7.
 * More than two sites, or chained replication.
 * Site replication (`replicate add`), which also copies IAM and bucket
   configuration. This profile uses bucket replication only.
-* Object Lock, SSE-KMS and SSE-S3 objects, lifecycle rules, objects above 100 MB,
-  buckets with millions of versions, and long-running soak.
+* Lifecycle rules acting on replicated objects, objects above 100 MB, buckets
+  with millions of versions, and long-running soak.
 * Clients other than the one in the scripts, DNS or load balancer switching, and
   failure detection.
-* Replication tuning variables; all numbers use defaults.
+* Replication tuning variables other than `RUSTFS_SCANNER_CYCLE`; all other
+  numbers use defaults.
 * Metrics export (OTLP) and any dashboards.
 * Repeating each timing many times. Most failure timings are single runs on
   shared, loaded servers; the 140 second catch-up and the 3-write recovery

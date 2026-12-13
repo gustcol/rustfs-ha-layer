@@ -43,6 +43,12 @@ shift
 : "${RUSTFS_SECRETS_DIR:?set RUSTFS_SECRETS_DIR to a directory made by gen-secrets.sh}"
 [ -r "$RUSTFS_SECRETS_DIR/rustfs_access_key" ] || die "no secret files in $RUSTFS_SECRETS_DIR"
 export RUSTFS_SECRETS_DIR
+# IAM master key of the base stacks: the file and its group id (the wrapper entrypoint reads it through group_add).
+if [ -f "$RUSTFS_SECRETS_DIR/iam_master_key" ]; then
+    RUSTFS_IAM_MASTER_KEY_FILE="$RUSTFS_SECRETS_DIR/iam_master_key"
+    RUSTFS_IAM_KEY_GID=$(stat -c %g "$RUSTFS_IAM_MASTER_KEY_FILE" 2> /dev/null || stat -f %g "$RUSTFS_IAM_MASTER_KEY_FILE")
+    export RUSTFS_IAM_MASTER_KEY_FILE RUSTFS_IAM_KEY_GID
+fi
 export RUSTFS_PROJECT_NAME="${RUSTFS_PROJECT_NAME:-rustfs-hardened-$layout}"
 
 case "$layout" in

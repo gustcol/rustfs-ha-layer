@@ -35,6 +35,12 @@ helm/rustfs-ha/
     1Gi), and the busybox init image pinned by version and digest instead of "stable".
   - templates/service.yaml: the console port is published only when
     config.rustfs.console_enable is "true".
+  - templates/iam-master-key.yaml, files/iam-key-entrypoint.sh, templates/_helpers.tpl,
+    templates/deployment.yaml, templates/statefulset.yaml, values.yaml: optional IAM master key
+    (iamMasterKey.*). The key is mounted as a file and the server starts through a wrapper, so it
+    is not in the Pod spec. On in values-production.yaml.
+  - templates/configmap.yaml, values.yaml: trustedProxy.implementation and trustedProxy.networks set the
+    server's trusted proxy settings.
   - templates/ingress.yaml: a path without servicePort goes to the S3 port; upstream sends it
     to the console.
   - templates/ingress-certificate.yaml: added. Renders a cert-manager Certificate for the

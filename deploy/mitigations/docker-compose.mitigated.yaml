@@ -36,12 +36,24 @@ x-node: &node
     RUSTFS_SECRET_KEY_FILE: /run/secrets/secret_key
     RUSTFS_OBS_LOG_DIRECTORY: ""
     RUSTFS_OBS_LOGGER_LEVEL: ${MITIG_LOG_LEVEL:-info}
+    # Forwarding headers (X-Forwarded-For, Forwarded) are believed only from HAProxy and loopback. The 1.0.7
+    # default ("simple") trusts them from any private address and ignores the list below; "legacy" honors it.
+    # Without this a client that reaches a node directly can claim any source address and pass an
+    # aws:SourceIp policy. The nodes also sit on their own network that applications do not join.
+    RUSTFS_TRUSTED_PROXY_IMPLEMENTATION: legacy
+    RUSTFS_TRUSTED_PROXY_NETWORKS: "127.0.0.1,::1,${MITIG_HAPROXY_IP:-198.18.254.2}/32"
+  # IAM master key: the wrapper reads it from the secret file and exports it to the server only, so it is
+  # not in "docker inspect". Without it RustFS stores IAM users, secret keys included, as plain JSON on
+  # the drives. The wrapper is the same file as in the base stacks (--image-entrypoint runs the image's own).
+  entrypoint: ["/bin/sh", "/iam-key-entrypoint.sh", "--image-entrypoint"]
+  command: ["rustfs"]
   secrets:
     - access_key
     - secret_key
+    - iam_master_key
   tmpfs:
     - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
-  networks: [storage]
+  networks: [backend]
   healthcheck:
     test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
     interval: 10s
@@ -60,19 +72,19 @@ services:
   node0:
     <<: *node
     hostname: node0
-    volumes: [node0-data:/data]
+    volumes: [node0-data:/data, "./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro"]
   node1:
     <<: *node
     hostname: node1
-    volumes: [node1-data:/data]
+    volumes: [node1-data:/data, "./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro"]
   node2:
     <<: *node
     hostname: node2
-    volumes: [node2-data:/data]
+    volumes: [node2-data:/data, "./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro"]
   node3:
     <<: *node
     hostname: node3
-    volumes: [node3-data:/data]
+    volumes: [node3-data:/data, "./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro"]
 
   haproxy:
     <<: *hardened
@@ -94,9 +106,13 @@ services:
       node1: {condition: service_healthy}
       node2: {condition: service_healthy}
       node3: {condition: service_healthy}
+    # "storage" is the network applications join: they reach HAProxy, and nothing else. "backend" holds the
+    # nodes and HAProxy at a fixed address (the only address the nodes believe forwarding headers from).
     networks:
       storage:
         aliases: [rustfs]
+      backend:
+        ipv4_address: ${MITIG_HAPROXY_IP:-198.18.254.2}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8405/healthz"]
       interval: 10s
@@ -135,7 +151,7 @@ services:
       - canary_secret_key
     volumes:
       - ./canary:/canary:ro
-    networks: [storage]
+    networks: [backend]
     depends_on:
       node0: {condition: service_healthy}
       node1: {condition: service_healthy}
@@ -208,6 +224,15 @@ networks:
   storage:
     name: ${MITIG_NETWORK:-rustfs-ha-mitigated-net}
     internal: true
+  backend:
+    name: ${MITIG_NETWORK:-rustfs-ha-mitigated-net}-backend
+    internal: true
+    ipam:
+      config:
+        # HAProxy has a fixed address in the lower half; Docker hands out the others from the upper half only, so
+        # it can never give the fixed address to a node that starts first.
+        - subnet: ${MITIG_BACKEND_SUBNET:-198.18.254.0/28}
+          ip_range: ${MITIG_BACKEND_RANGE:-198.18.254.8/29}
 
 volumes:
   node0-data:
@@ -235,3 +260,5 @@ secrets:
     file: ${MITIG_SECRETS_DIR}/canary_secret_key
   metrics_auth:
     file: ${MITIG_SECRETS_DIR}/metrics_auth
+  iam_master_key:
+    file: ${MITIG_SECRETS_DIR}/iam_master_key

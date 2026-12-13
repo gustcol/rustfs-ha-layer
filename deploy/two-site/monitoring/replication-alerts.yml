@@ -1,0 +1,35 @@
+# Prometheus rules for the metrics written by canary.py --prom (node_exporter
+# textfile collector, run from cron every minute). Thresholds are examples:
+# set warn above the p99 you measured and crit above your recovery objective.
+groups:
+  - name: twosite-replication
+    rules:
+      - alert: ReplicationCanaryLagHigh
+        expr: twosite_replication_canary_lag_seconds > 10
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: "Canary object took {{ $value }}s to reach the standby"
+      - alert: ReplicationCanaryMissing
+        expr: twosite_replication_canary_ok == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Canary object did not reach the standby within the probe timeout"
+      - alert: ReplicationTargetOffline
+        expr: twosite_replication_targets_offline > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "The primary reports its replication target as offline"
+      - alert: ReplicationBacklog
+        expr: twosite_replication_pending_versions > 100
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 100 versions PENDING or FAILED for 10 minutes"
+      - alert: ReplicationProbeStale
+        expr: time() - twosite_replication_canary_timestamp_seconds > 300
+        labels: {severity: warning}
+        annotations:
+          summary: "The replication probe has not run for 5 minutes"

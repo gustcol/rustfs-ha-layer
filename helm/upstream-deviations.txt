@@ -7,8 +7,11 @@ removed README.md
 changed templates/NOTES.txt
 changed templates/_helpers.tpl
 changed templates/cert-manager-mtls/servers-transport.yaml
+changed templates/configmap.yaml
 changed templates/deployment.yaml
 added templates/hpa.yaml
+added files/iam-key-entrypoint.sh
+added templates/iam-master-key.yaml
 added templates/ingress-certificate.yaml
 changed templates/ingress.yaml
 added templates/networkpolicy.yaml

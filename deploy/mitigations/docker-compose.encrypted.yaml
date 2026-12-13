@@ -1,0 +1,173 @@
+# Mitigations on top of the encrypted distributed stack (TLS on every hop, the "encryption" directory).
+# Adds the write canary, write-aware HAProxy routing, seamless reload, token-protected metrics and the IAM
+# master key, and keeps what that stack has: TLS frontend, verified TLS to every node, per-server curves.
+# The canary talks to the nodes over verified TLS (CA file, no way to skip the check).
+#
+#   scripts/prepare-secrets.sh /path/to/secrets --group 10443   # once; the group is ENC_SECRET_GID of that stack
+#   cd ../encryption
+#   MITIG_SECRETS_DIR=/path/to/secrets \
+#   ENC_EXTRA_COMPOSE_FILES="../mitigations/docker-compose.encrypted.yaml" ./stack.sh up distributed
+#
+# MITIG_DIR (default ../mitigations) is where this directory is, relative to the encryption directory.
+# Paths in an overlay are relative to the first compose file, not to this one.
+# Reload without 503:
+#   COMPOSE_CMD="./stack.sh compose distributed" \
+#   HAPROXY_CONFIG_FILES="-f /usr/local/etc/haproxy/haproxy.cfg -f /run/stats/userlist.cfg" \
+#   ../mitigations/scripts/haproxy-reload.sh
+# The HAProxy metrics port 8405 now needs the bearer token (the observability overlay of that stack does
+# not send one: add docker-compose.encrypted.obs.yaml, which gives its Prometheus the token).
+
+x-canary-image: &python-image
+  image: ${MITIG_PYTHON_IMAGE:-python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7}
+
+x-node-iam: &node-iam
+  # IAM master key, same wrapper as the other stacks: without it IAM records are plain JSON on the drives.
+  entrypoint: ["/bin/sh", "/iam-key-entrypoint.sh", "--image-entrypoint"]
+  command: ["rustfs"]
+  environment:
+    RUSTFS_IAM_MASTER_KEY_FILE: /run/iam/iam_master_key
+
+services:
+  haproxy:
+    command:
+      - "-S"
+      - "/run/haproxy/master.sock,mode,600"
+      - "-f"
+      - "/usr/local/etc/haproxy/haproxy.cfg"
+      - "-f"
+      - "/run/stats/userlist.cfg"
+    volumes:
+      - ${MITIG_DIR:-../mitigations}/haproxy/haproxy-mitigated-tls.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - haproxy-run:/run/haproxy
+      - ${MITIG_SECRETS_DIR:?set MITIG_SECRETS_DIR (see scripts/prepare-secrets.sh)}/metrics_auth:/run/secrets/metrics_auth:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8405/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+
+  node0: &node
+    <<: *node-iam
+    volumes:
+      - ${MITIG_DIR:-../mitigations}/iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro
+      - ${MITIG_SECRETS_DIR}/iam_master_key:/run/iam/iam_master_key:ro
+  node1: *node
+  node2: *node
+  node3: *node
+
+  # One-time setup with the root key (read through the secrets group): bucket, canary user, policy. It talks to the
+  # nodes directly over verified TLS, because the write backend stays closed until the canary works.
+  canary-init:
+    <<: *python-image
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    user: "10001:10001"
+    group_add:
+      - "${ENC_SECRET_GID:-10443}"
+    restart: "no"
+    command: ["python", "-I", "-B", "/canary/canary.py", "init"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      CANARY_SCHEME: https
+      CANARY_CA_FILE: /certs/ca.crt
+      CANARY_ROOT_ACCESS_KEY_FILE: /run/root/root-access-key
+      CANARY_ROOT_SECRET_KEY_FILE: /run/root/root-secret-key
+      CANARY_ACCESS_KEY_FILE: /run/secrets/canary_access_key
+      CANARY_SECRET_KEY_FILE: /run/secrets/canary_secret_key
+      CANARY_BUCKET: ${MITIG_CANARY_BUCKET:-ha-canary}
+      CANARY_NODES: node0:9000,node1:9000,node2:9000,node3:9000
+    secrets:
+      - canary_access_key
+      - canary_secret_key
+    volumes:
+      - ${MITIG_DIR:-../mitigations}/canary:/canary:ro
+      - ./certs/haproxy:/certs:ro
+      - ./secrets/root:/run/root:ro
+    networks: [edge]
+    depends_on:
+      node0: {condition: service_healthy}
+      node1: {condition: service_healthy}
+      node2: {condition: service_healthy}
+      node3: {condition: service_healthy}
+    pids_limit: 16
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.5
+
+  canary:
+    <<: *python-image
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    user: "10001:10001"
+    group_add:
+      - "${ENC_SECRET_GID:-10443}"
+    restart: unless-stopped
+    network_mode: "service:haproxy"
+    command: ["python", "-I", "-B", "/canary/canary.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      CANARY_SCHEME: https
+      CANARY_CA_FILE: /certs/ca.crt
+      CANARY_ACCESS_KEY_FILE: /run/secrets/canary_access_key
+      CANARY_SECRET_KEY_FILE: /run/secrets/canary_secret_key
+      CANARY_BUCKET: ${MITIG_CANARY_BUCKET:-ha-canary}
+      CANARY_INTERVAL: ${MITIG_CANARY_INTERVAL:-1}
+      CANARY_FALL: ${MITIG_CANARY_FALL:-2}
+      CANARY_RISE: ${MITIG_CANARY_RISE:-2}
+      CANARY_NODES: node0:9000,node1:9000,node2:9000,node3:9000
+    secrets:
+      - canary_access_key
+      - canary_secret_key
+    volumes:
+      - ${MITIG_DIR:-../mitigations}/canary:/canary:ro
+      - ./certs/haproxy:/certs:ro
+    depends_on:
+      haproxy: {condition: service_healthy}
+      canary-init: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-I", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9101/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 4s
+      retries: 3
+      start_period: 10s
+    pids_limit: 64
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+
+  reloader:
+    <<: *python-image
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    user: "99:99"
+    profiles: [tools]
+    restart: "no"
+    network_mode: none
+    command: ["python", "-I", "-B", "/tools/haproxy_reload.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ${MITIG_DIR:-../mitigations}/scripts:/tools:ro
+      - haproxy-run:/run/haproxy
+    pids_limit: 32
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.5
+
+volumes:
+  haproxy-run:
+    driver: local
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=4m,uid=99,gid=99,mode=0700"}
+
+secrets:
+  canary_access_key:
+    file: ${MITIG_SECRETS_DIR}/canary_access_key
+  canary_secret_key:
+    file: ${MITIG_SECRETS_DIR}/canary_secret_key

@@ -16,7 +16,8 @@ HAProxy configs are in `../haproxy/`. `../../scripts/bench/benchmark.sh` runs on
 
 ## Running a stack
 
-All stacks need `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` and `HAPROXY_STATS_PASSWORD`. Put them in a `.env`
+All stacks need `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY`, `HAPROXY_STATS_PASSWORD`, `RUSTFS_IAM_KEY_GID` and an
+IAM master key file (see "IAM master key" below). Put the variables in a `.env`
 file next to the compose file (mode 600) or export them; `.env.example` lists every variable. Do not use the
 default `rustfsadmin` pair: neither RustFS nor these files refuse it, they only warn (see "Credentials").
 
@@ -25,7 +26,9 @@ cd deploy/compose
 umask 077
 { echo RUSTFS_ACCESS_KEY="$(openssl rand -hex 12)"
   echo RUSTFS_SECRET_KEY="$(openssl rand -hex 24)"
-  echo HAPROXY_STATS_PASSWORD="$(openssl rand -hex 16)"; } > .env
+  echo HAPROXY_STATS_PASSWORD="$(openssl rand -hex 16)"
+  echo RUSTFS_IAM_KEY_GID="$(id -g)"; } > .env
+(umask 027; openssl rand -hex 32 > .iam-master-key)
 docker compose -f distributed.yaml up -d
 curl -sf http://127.0.0.1:8090/health/ready
 docker compose -f distributed.yaml down -v   # removes only this project
@@ -91,6 +94,39 @@ The compose files refuse to start when a credential is empty or unset. They do n
 RustFS entrypoint prints a warning when the access or secret key is the default `rustfsadmin` and starts anyway,
 and started without any credential variables the server also starts, with a warning from the entrypoint.
 The HAProxy stats page uses `HAPROXY_STATS_PASSWORD` and is published on loopback only.
+
+## Edge security
+
+HAProxy is the only client-facing hop in these stacks, and three things are set on purpose. Run
+`./edge-security-test.sh <distributed|readonly|cached|moka-cache>` against a running stack to check them.
+
+- **No query string in the access log.** The log format prints the path without the query (`%HPO`), so a presigned
+  URL's `X-Amz-Signature` and `X-Amz-Credential` never reach the log.
+- **Client address.** RustFS 1.0.7 trusts `X-Forwarded-For` from any private address by default. The stacks set
+  `RUSTFS_TRUSTED_PROXY_IMPLEMENTATION=legacy` and `RUSTFS_TRUSTED_PROXY_NETWORKS` to loopback plus HAProxy's fixed
+  address (`RUSTFS_PROXY_IP`, in the subnet `RUSTFS_NET_SUBNET`; defaults 198.18.250.0/24 to 198.18.253.0/24, one per
+  stack, change both if the range is taken). HAProxy deletes client-supplied `X-Forwarded-For` and `Forwarded`
+  before `option forwardfor` adds the real address. Without this, any container on the network could send a
+  forged address past an `aws:SourceIp` policy. Writer ports published on the host are not behind HAProxy, so a
+  client there is seen with its own address.
+- **TLS.** There is no TLS edge in these stacks. A RustFS node that terminates TLS itself offers AEAD suites only
+  (checked with a scan of all 71 TLS 1.2 suites that OpenSSL knows: only ECDHE with AES-GCM and ChaCha20-Poly1305
+  were accepted, and TLS 1.1 was refused). If you add a TLS-terminating HAProxy, set `ssl-default-bind-ciphers` to
+  AEAD suites and `ssl-min-ver TLSv1.2`.
+
+## IAM master key
+
+RustFS stores IAM users, with their secret keys, on the data drives. It encrypts them only when it has
+`RUSTFS_IAM_MASTER_KEY`; otherwise they are plain JSON on disk, in snapshots and in backups. Every stack here
+starts the server through `iam-key-entrypoint.sh`, which reads the key from `.iam-master-key` (or the file named
+by `RUSTFS_IAM_MASTER_KEY_FILE`) and exports it to the server only, so it does not show in `docker inspect`.
+The container reads the file through its group, so keep it mode 640 and set `RUSTFS_IAM_KEY_GID` to that group.
+Your primary group (`id -g`) also covers every other file it owns, so for anything beyond a throwaway test make a group that holds only this file (`chgrp keygrp .iam-master-key`) and use its id.
+The container refuses to start when the file is missing or shorter than 32 characters.
+
+Keep the key and back it up apart from the data. A node that starts with a missing or wrong (but well-formed) key
+still starts, and the encrypted users look gone until the right key is back. Existing deployments: see
+`docs/operations/iam-master-key.md` for what happens to records written before the key.
 
 ## Other files
 

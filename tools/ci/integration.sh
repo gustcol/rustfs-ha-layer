@@ -139,6 +139,10 @@ run_distributed() {
   RUSTFS_SECRET_KEY="$(openssl rand -hex 24)"
   HAPROXY_STATS_PASSWORD="$(openssl rand -hex 16)"
   export RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY HAPROXY_STATS_PASSWORD
+  # The stack reads the IAM master key from a file and refuses to start without it.
+  (umask 027; openssl rand -hex 32 >"${work}/iam-master-key")
+  RUSTFS_IAM_MASTER_KEY_FILE="${work}/iam-master-key" RUSTFS_IAM_KEY_GID="$(id -g)"
+  export RUSTFS_IAM_MASTER_KEY_FILE RUSTFS_IAM_KEY_GID
   dcfiles=(-f distributed.yaml -f "${here}/compose-haproxy-nofile.yaml")
   [[ -z "${APPARMOR}" ]] || dcfiles+=(-f "$(apparmor_override)")
   dc() { docker compose "${dcfiles[@]}" "$@"; }

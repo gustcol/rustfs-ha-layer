@@ -7,12 +7,29 @@
 #   config-check.sh
 #
 # Needs docker compose (v2.24 or later) and jq. No daemon access is needed. Exit status 1 on any FAIL.
+#
+# This check only works on a merged tree. The override files of this layer are not complete compose
+# files: they are applied on top of distributed.yaml and docker-compose-simple.yml,
+# which belong to the base layer. When either of those is missing (for example in a checkout that holds
+# only the hardening layer) the script prints which files are missing and exits 0 without checking
+# anything. Exit status 0 with "SKIPPED" is therefore not a pass.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=common.sh
 . "$here/common.sh"
 need docker jq
+
+base_files=(deploy/compose/distributed.yaml docker-compose-simple.yml)
+missing=()
+for f in "${base_files[@]}"; do [ -f "$REPO_ROOT/$f" ] || missing+=("$f"); done
+if [ "${#missing[@]}" -gt 0 ]; then
+    echo "CONFIG CHECK: SKIPPED. This check needs a merged tree: the hardening override files are applied on top"
+    echo "of base-layer compose files, and these are missing from $REPO_ROOT:"
+    printf '  %s\n' "${missing[@]}"
+    echo "Run it from a checkout that has both the base layer and this layer."
+    exit 0
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

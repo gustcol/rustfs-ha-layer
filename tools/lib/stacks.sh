@@ -55,20 +55,25 @@ STACKS=(
   "mitigated|deploy/mitigations|docker-compose.mitigated.yaml|env_mitigations"
   "mitigated-apparmor-subnet|deploy/mitigations|docker-compose.mitigated.yaml compose.apparmor.yaml compose.subnet.yaml compose.small-disk.yaml|env_mitigations"
   "mitigated-baseline|deploy/mitigations|docker-compose.mitigated.yaml tests/compose.baseline.yaml|env_mitigations"
+  "hardening-encryption-obs|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml docker-compose.obs.yml docker-compose.obs.distributed.yml ../hardening/encryption/docker-compose.hardening.distributed.yml ../hardening/encryption/docker-compose.hardening.monitoring.yml|env_encryption"
+  "mitigated-encrypted|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml ../mitigations/docker-compose.encrypted.yaml|env_encryption_mitigated"
+  "mitigated-encrypted-obs|deploy/encryption|docker-compose.distributed.yml docker-compose.openbao.yml docker-compose.obs.yml docker-compose.obs.distributed.yml ../mitigations/docker-compose.encrypted.yaml ../mitigations/docker-compose.encrypted.obs.yaml|env_encryption_mitigated"
   "two-site-a|deploy/two-site|compose.site-a.yml|env_twosite"
   "two-site-b|deploy/two-site|compose.site-b.yml|env_twosite"
+  "two-site-a-kms|deploy/two-site|compose.site-a.yml compose.kms-a.yml|env_twosite"
+  "two-site-b-kms|deploy/two-site|compose.site-b.yml compose.kms-b.yml|env_twosite"
 )
 
 # Compose files that cannot be checked here, with the reason. They still have to be listed.
 UNCHECKED=(
   "deploy/hardening/docker-compose.hardening.single.yaml|overrides upstream's root docker-compose-simple.yml, not carried here"
   "deploy/hardening/docker-compose.hardening.apparmor.single.yaml|overrides upstream's root docker-compose-simple.yml, not carried here"
-  "deploy/hardening/encryption/docker-compose.hardening.monitoring.yml|goes with the monitoring glue file that encryption-test.sh --monitoring-glue adds, not with the stack's own docker-compose.obs.yml"
+  "deploy/hardening/encryption/docker-compose.hardening.monitoring-grafana.yml|goes with the monitoring glue file that encryption-test.sh --monitoring-glue adds, not with the stack's own docker-compose.obs.yml"
 )
 
 # Dummy values. They only have to satisfy interpolation; nothing is started with them.
 env_base() {
-  export RUSTFS_ACCESS_KEY=ci-access-key RUSTFS_SECRET_KEY=ci-secret-value HAPROXY_STATS_PASSWORD=ci-stats-value
+  export RUSTFS_ACCESS_KEY=ci-access-key RUSTFS_SECRET_KEY=ci-secret-value HAPROXY_STATS_PASSWORD=ci-stats-value RUSTFS_IAM_KEY_GID=1000
 }
 
 env_observability() {
@@ -102,12 +107,19 @@ env_encryption() {
   # benchmark range; the checks only render the files, they create no network.
   export ENC_SUBNET=198.18.0.0/24 ENC_LB_IP=198.18.0.250 ENC_SUFFIX=ci
   export ENC_SECRET_GID="${ENC_SECRET_GID:-10443}" ENC_KMS_WRITER_ROLE_ID=ci-writer ENC_KMS_READER_ROLE_ID=ci-reader
+  export ENC_MON_SUBNET=198.18.1.0/24 ENC_MON_IP=198.18.1.250 ENC_OTLP_SUBNET=198.18.2.0/24 ENC_OTLP_IP=198.18.2.250
   export ENC_SERVER_CURVES="X25519MLKEM768:X25519:P-256" ENC_SERVER_MIN_TLS=TLSv1.2
   if [[ "${ENC_SCHEME:-https}" == https ]]; then
     export ENC_TLS_PATH=/tls ENC_EDGE_CPORT=8443
   else
     export ENC_TLS_PATH="" ENC_EDGE_CPORT=8080
   fi
+}
+
+# The mitigations overlay on the encrypted stack: its secret files come from prepare-secrets.sh.
+env_encryption_mitigated() {
+  env_encryption "$1"
+  env_mitigations
 }
 
 # Three-node OpenBao behind its own HAProxy (ENC_KMS_HA=1 in stack.sh).
@@ -186,6 +198,8 @@ env_twosite() {
   mkdir -p "${TWOSITE_HOME}/creds" "${TWOSITE_HOME}/etc"
   : >"${TWOSITE_HOME}/creds/a-root.compose.env"
   : >"${TWOSITE_HOME}/creds/b-root.compose.env"
+  : >"${TWOSITE_HOME}/creds/a-kms.bao.env"
+  : >"${TWOSITE_HOME}/creds/b-kms.bao.env"
   export TWOSITE_HOME SITE_BIND_IP=192.0.2.10
 }
 
@@ -196,7 +210,7 @@ env_mitigations() {
   dir="$(mktemp -d)"
   "${root:?}/deploy/mitigations/scripts/prepare-secrets.sh" "${dir}" --owner "$(id -u):$(id -g)" >/dev/null
   chmod a+rx "${dir}" && chmod a+r "${dir}"/*
-  export MITIG_SECRETS_DIR="${dir}" MITIG_SUBNET=198.51.100.0/28
+  export MITIG_SECRETS_DIR="${dir}" MITIG_SUBNET=198.51.100.0/28 MITIG_BACKEND_SUBNET=198.51.100.16/28 MITIG_BACKEND_RANGE=198.51.100.24/29 MITIG_HAPROXY_IP=198.51.100.18
 }
 
 # normalize PATH: drop "dir/.." pairs.

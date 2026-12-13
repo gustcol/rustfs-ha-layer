@@ -124,6 +124,8 @@ configuration docs and the 2.7.0 release notes). Compose: `profiles`, `group_add
   together, once, after the KMS is unsealed, when any of them is not healthy.
 - The single-node profile uses a Shamir seal. After any OpenBao restart or recreate (including
   `docker compose up --force-recreate`) it is sealed and stays sealed, and an `up --wait` waits for it.
+  Use `./stack.sh up`, not a raw `docker compose up --force-recreate`: the raw command waits about 7
+  minutes on the sealed OpenBao healthcheck and then exits 1, while `stack.sh up` unseals first.
   `./stack.sh up <topology>` unseals it before starting the nodes, and `./stack.sh unseal <topology>`
   does only that, from the key in `secrets/openbao-init-*.json`. That stored key is a demo shortcut. If
   the init file is not there, the command prints the manual command
@@ -157,6 +159,7 @@ exits non-zero on failure. Set `ENC_TOPOLOGY=readonly` or `distributed` (default
 | `edge-groups.sh` | key exchange group at the edge per TLS mode, TLS 1.2 behavior, refusals in strict mode |
 | `hop-groups.sh` | group on HAProxy to backend and node to node, from a packet capture |
 | `kms-hop-group.sh` | group on RustFS to OpenBao, listener behavior |
+| `iam-at-rest.sh` | IAM user records are encrypted on the drives (no access key or secret key piece found), the key is not in `docker inspect`, the user authenticates after restarting every node |
 | `at-rest.sh` | marker found in a plain control, absent for SSE-S3 and SSE-C, inline small object included |
 | `replica-read.sh` | replicas read what the writer encrypted; reader identity cannot encrypt |
 | `s3-roundtrip.sh` | multipart, range GET and CopyObject on encrypted objects |
@@ -164,7 +167,7 @@ exits non-zero on failure. Set `ENC_TOPOLOGY=readonly` or `distributed` (default
 | `kms-ha.sh` | three-node KMS: failover, quorum loss, restart of all, rolling restart, rotation, seal instance down |
 | `node-kill.sh` | one RustFS node killed under load, TLS to the backends |
 | `perms-check.sh` | no secret or key readable by other users, on the host and in containers |
-| `net-check.sh` | published ports and which container reaches which |
+| `net-check.sh` | published ports, which container reaches which, internal monitoring networks, and AEAD-only TLS 1.2 on the edge |
 | `proxy-ip.sh` | client address through the proxy, spoofed headers ignored |
 | `writer-policy.sh` | the writer OpenBao policy is the documented minimum and works |
 | `obs-check.sh` | metrics from nodes and HAProxy reach Prometheus, the server-down alert fires |
@@ -177,8 +180,9 @@ exits non-zero on failure. Set `ENC_TOPOLOGY=readonly` or `distributed` (default
 
 | Variable | Meaning |
 | --- | --- |
+| Remembered switches | `ENC_OBS`, `ENC_EXTRA_COMPOSE_FILES`, `ENC_APPARMOR_PROFILE` and `ENC_OBS_RULES_DIR` are saved by `up` in `.stack-switches.<topology>` (mode 600, gitignored) and printed on every `up`. Any later `stack.sh` command (`up`, `unseal`, `mode`, `compose`, and `scripts/pq/kms-restart.sh`, which calls it) uses them, also from a fresh shell, so a stack started with the hardening or monitoring files is not recreated without them. A variable set on the command line wins over the saved value, but `up` refuses to drop or change a saved one (an unset value, a different file list, `ENC_OBS=0` after `1`) unless you also set `ENC_CHANGE_SWITCHES=1`. A value that only repeats what `.env` says does not count as a change. `destroy` forgets them. Containers of a service that a change removes (for example the collector after `ENC_OBS=0`) are left running as orphans; stop them with `./stack.sh compose <topology> down --remove-orphans` before the change or remove them by name. |
 | `ENC_EXTRA_COMPOSE_FILES` | Space-separated compose files appended last, each as `-f`. This is the supported hook for site overrides (hardening, resource changes, extra services). It is applied by every `stack.sh` command (`up`, `stop`, `down`, `ps`, `mode`), so an override never needs a patched `stack.sh`. The variable and its behavior are kept stable. |
-| `ENC_OBS=1` | Adds an OpenTelemetry Collector and a Prometheus (`docker-compose.obs.yml` and `docker-compose.obs.<topology>.yml`). The nodes get `RUSTFS_OBS_ENDPOINT`, `RUSTFS_OBS_METER_INTERVAL`, `RUSTFS_OBS_TRACES_EXPORT_ENABLED=false`, `RUSTFS_OBS_LOGS_EXPORT_ENABLED=false` and `OTEL_RESOURCE_ATTRIBUTES=rustfs.cluster.id=<project>`. HAProxy's built-in exporter listens on 8405, internal only, not published. `ENC_OBS_RULES_DIR` points at the HA alert rules (`rustfs-ha-alerts.yml` of the observability layer); the backends are named `rustfs_distributed` and `rustfs_readonly` and the frontend `rustfs_frontend`, which is what those rules match. Prometheus and the collector are not published; query them from the `mon` network. |
+| `ENC_OBS=1` | Adds an OpenTelemetry Collector and a Prometheus (`docker-compose.obs.yml` and `docker-compose.obs.<topology>.yml`). The nodes get `RUSTFS_OBS_ENDPOINT`, `RUSTFS_OBS_METER_INTERVAL`, `RUSTFS_OBS_TRACES_EXPORT_ENABLED=false`, `RUSTFS_OBS_LOGS_EXPORT_ENABLED=false` and `OTEL_RESOURCE_ATTRIBUTES=rustfs.cluster.id=<project>`. HAProxy's built-in exporter listens on 8405, internal only, not published. `ENC_OBS_RULES_DIR` points at the HA alert rules (`rustfs-ha-alerts.yml` of the observability layer); the backends are named `rustfs_distributed` and `rustfs_readonly` and the frontend `rustfs_frontend`, which is what those rules match. HAProxy's exporter binds its fixed `mon` address (`ENC_MON_IP`) and the collector's OTLP receiver its fixed `otlp` address (`ENC_OTLP_IP`); both addresses are derived from the stack's subnet (second octet of `ENC_SUBNET_*`, `.1.250` and `.2.250`), so nothing else on those networks, and nothing on `edge`, reaches them. Prometheus and the collector are not published and their networks (`otlp`, `mon`) are internal; query Prometheus from a container on the `mon` network. |
 | `ENC_DEBUG_PUBLISH=1` | Publishes the OpenBao API (`ENC_BAO_PORT`) and the HAProxy stats page (`ENC_STATS_PORT`) on `ENC_BIND_ADDR`. Off by default: only the HAProxy edge (and the writer in the read-only topology, for uploads) is published. With `ENC_SCHEME=http` the switch is refused unless `ENC_BIND_ADDR` is loopback, because the stats page uses HTTP Basic authentication. |
 | `ENC_PROJECT_BASE` | Compose project prefix (default `rustfsha-enc`, suffix `-ro` or `-dist`). Two copies of this directory on one host must use different values: with the same names they share containers, networks and volumes, and one copy's `down` or `destroy` removes the other's data (seen on the test host). `stack.sh` refuses `up`, `stop`, `down` and `destroy` when the project's containers were started from another directory (Compose's `working_dir` label). |
 | `ENC_SUBNET_BASE` | Second octet where the search for the two stack subnets starts (`10.N.0.0/24`, default 230); set it in the environment of `init` or `up`. `init` skips every subnet an existing Docker network uses and the one reserved for the other topology, and writes `ENC_SUBNET_RO` and `ENC_SUBNET_DIST` to `.env`. `up` checks again: if the project's network does not exist yet and another network has taken the reserved subnet since `init` (another stack on the same host, for example), it reserves the next free one and says so. Two encrypted stacks on one host therefore get different subnets; give each its own `ENC_PORT_BASE` as well. |
@@ -195,8 +199,8 @@ Three separate networks per project (names `<project>_edge`, `_kms`, `_otlp`, `_
 | --- | --- | --- |
 | `edge` | HAProxy, the RustFS nodes | client traffic and node-to-node traffic. HAProxy has a fixed address (`ENC_SUBNET_RO` or `ENC_SUBNET_DIST` in `.env`, host `.250`). |
 | `kms` | the RustFS nodes, OpenBao (and the seal instance and load balancer in the HA profile) | the KMS hop. HAProxy is not on it, so a compromised proxy cannot reach OpenBao. |
-| `otlp` | the RustFS nodes, the collector | metrics push (ENC_OBS only) |
-| `mon` | the collector, Prometheus, HAProxy | scrape (ENC_OBS only). Prometheus is not on any network with the S3 ports or OpenBao. |
+| `otlp` | the RustFS nodes, the collector | metrics push (ENC_OBS only). Internal: no route out, so the nodes have none through it. |
+| `mon` | the collector, Prometheus, HAProxy | scrape (ENC_OBS only). Internal. Prometheus is not on any network with the S3 ports or OpenBao. To query it, run a container on `<project>_mon` (`docker run --rm --network <project>_mon <image with curl> curl -s http://prometheus:9090/-/healthy`); nothing is published. |
 
 `scripts/pq/net-check.sh` probes this from inside the containers.
 
@@ -241,6 +245,7 @@ cannot connect in strict mode shows `SSLV3_ALERT_HANDSHAKE_FAILURE` or a similar
   builtin `printf`. One exception, in `hsm-seal.sh`: `softhsm2-util` and `pkcs11-tool` only take the
   PIN as an argument, so the throwaway SoftHSM2 PIN of that test appears in the argument list of those
   two short-lived processes inside a throwaway container.
+- IAM master key: `secrets/iam/iam_master_key` is generated once by `init` and never replaced (the IAM records on the drives need the key they were written with). It is mounted read-only at `/run/iam` in every RustFS container and read by `iam-key-entrypoint.sh`, which wraps the image's own entrypoint; it is not in the compose environment or in `docker inspect`. Back it up apart from the data.
 - Files: certificates, keys and secrets are group `ENC_SECRET_GID` (default 10443), mode 0640 for
   files and 0750 for directories, nothing for "other"; the CA key, the OpenBao init files, the stats
   password and `.env` are 0600, and the top-level `secrets/` directory is always 0700 (every container

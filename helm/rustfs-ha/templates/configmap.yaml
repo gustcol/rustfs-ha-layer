@@ -39,6 +39,14 @@ data:
     {{- end }}
   {{- end }}
   {{- end }}
+  {{- with .Values.trustedProxy }}
+  {{- if .implementation }}
+  RUSTFS_TRUSTED_PROXY_IMPLEMENTATION: {{ .implementation | quote }}
+  {{- end }}
+  {{- if .networks }}
+  RUSTFS_TRUSTED_PROXY_NETWORKS: {{ .networks | quote }}
+  {{- end }}
+  {{- end }}
   {{- if .Values.mode.distributed.enabled }}
   RUSTFS_VOLUMES: {{ .Values.config.rustfs.volumes | default (include "rustfs.volumes" .) | quote }}
   {{- else }}

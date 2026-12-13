@@ -5,7 +5,7 @@
 #   not published.
 #   Reachability (from inside each container's network namespace):
 #     HAProxy cannot reach OpenBao; RustFS nodes can; with ENC_OBS=1 Prometheus cannot reach a
-#     node's S3 port or OpenBao, but can reach the collector and the HAProxy exporter.
+#     node's S3 port or OpenBao, but can reach the collector and the HAProxy exporter; the otlp and mon networks are internal.
 # Usage: ENC_TOPOLOGY=readonly|distributed net-check.sh
 set -uo pipefail
 # shellcheck source=lib.sh
@@ -33,5 +33,16 @@ if [ "$(docker inspect -f '{{.State.Running}}' "${P}-prometheus" 2>/dev/null)" =
   check_eq "Prometheus cannot reach a node's S3 port" no "$(reach prometheus "${NODE}" 9000)"
   check_eq "Prometheus cannot reach OpenBao" no "$(reach prometheus openbao 8200)"
   check_eq "a node reaches the collector (otel-collector:4318)" yes "$(reach "${NODE}" otel-collector 4318)"
+  check_eq "Prometheus cannot push to the collector's OTLP receiver (otel-collector:4318)" no "$(reach prometheus otel-collector 4318)"
+  check_eq "a node cannot reach the HAProxy exporter (haproxy:8405)" no "$(reach "${NODE}" haproxy 8405)"
+  check_eq "network otlp is internal (no route out for the nodes)" true "$(docker network inspect -f '{{.Internal}}' "${P}_otlp" 2>/dev/null)"
+  check_eq "network mon is internal" true "$(docker network inspect -f '{{.Internal}}' "${P}_mon" 2>/dev/null)"
+fi
+# TLS 1.2 on the edge offers AEAD suites only (skipped when the mode refuses TLS 1.2 anyway).
+if [ "${ENC_SCHEME:-https}" = https ] && [ "${ENC_TLS_MODE:-hybrid}" != strict ] && [ "${ENC_MIN_TLS:-TLSv1.2}" = TLSv1.2 ]; then
+  cbc="$(tools sh -c "echo | openssl s_client -connect haproxy:8443 -servername haproxy -CAfile /certs/ca/ca.crt -tls1_2 -cipher 'ECDHE-RSA-AES128-SHA:ECDHE-RSA-AES256-SHA:ECDHE-ECDSA-AES128-SHA:ECDHE-ECDSA-AES256-SHA:AES128-SHA:AES256-SHA' 2>&1 | grep -c 'Cipher is [A-Z]'" || true)"
+  aead="$(tools sh -c "echo | openssl s_client -connect haproxy:8443 -servername haproxy -CAfile /certs/ca/ca.crt -tls1_2 -cipher 'ECDHE+AESGCM:ECDHE+CHACHA20' 2>&1 | grep -c 'Cipher is [A-Z]'" || true)"
+  check_eq "edge TLS 1.2: a CBC-only client is refused" 0 "${cbc:-0}"
+  check_eq "edge TLS 1.2: an AEAD client is served" 1 "${aead:-0}"
 fi
 summary

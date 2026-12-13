@@ -13,7 +13,7 @@ for t in d["targets"]:
 
 # run_outage NAME DOWN_SECONDS
 run_outage() {
-  local name=$1 down=$2 M="manifests/$1.csv" acked t_cut t_restore wl expect
+  local name=$1 down=$2 M="manifests/$1.csv" acked t_cut t_restore wl expect i
   ra rm -f "$M"
 
   log "[$name] baseline: 20 objects while everything is up"

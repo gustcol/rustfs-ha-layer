@@ -1,7 +1,17 @@
-# Pins the network address range, for hosts where Docker's default pools are small or crowded.
-#   MITIG_SUBNET=198.51.100.0/28 docker compose -f docker-compose.mitigated.yaml -f compose.subnet.yaml ...
+# Pins the network address ranges, for hosts where Docker's default pools are small or crowded.
+#   MITIG_SUBNET=198.51.100.0/28 MITIG_BACKEND_SUBNET=198.51.100.16/28 MITIG_BACKEND_RANGE=198.51.100.24/29 \
+#     MITIG_HAPROXY_IP=198.51.100.18 \
+#     docker compose -f docker-compose.mitigated.yaml -f compose.subnet.yaml ...
+# MITIG_SUBNET is the network applications join. MITIG_BACKEND_SUBNET holds the nodes and HAProxy; HAProxy
+# gets MITIG_HAPROXY_IP (outside MITIG_BACKEND_RANGE, the part Docker hands out to the other containers),
+# and the nodes trust forwarding headers only from that address.
 networks:
   storage:
     ipam:
       config:
         - subnet: ${MITIG_SUBNET:?set MITIG_SUBNET}
+  backend:
+    ipam:
+      config:
+        - subnet: ${MITIG_BACKEND_SUBNET:?set MITIG_BACKEND_SUBNET}
+          ip_range: ${MITIG_BACKEND_RANGE:?set MITIG_BACKEND_RANGE}

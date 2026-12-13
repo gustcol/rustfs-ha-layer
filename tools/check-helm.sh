@@ -103,6 +103,8 @@ expect "production ingress backends are the S3 port" \
   "$(q "${f}" 'select(.kind=="Ingress") | .spec.rules[].http.paths[].backend.service.port.name' | LC_ALL=C sort -u)" endpoint
 expect "production turns the console off" \
   "$(q "${f}" 'select(.kind=="ConfigMap") | .data.RUSTFS_CONSOLE_ENABLE | select(. != null)')" false
+expect "production keeps the IAM master key out of the pod env" \
+  "$(q "${f}" 'select(.kind=="StatefulSet") | .spec.template.spec.containers[].env[]? | select(.name=="RUSTFS_IAM_MASTER_KEY") | .name')" ""
 expect "production renders one cert-manager Certificate" "$(kind_count "${f}" Certificate)" 1
 expect "the Certificate writes the secret the Ingress uses" \
   "$(q "${f}" 'select(.kind=="Certificate") | .spec.secretName')" \

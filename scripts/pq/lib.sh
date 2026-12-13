@@ -100,9 +100,14 @@ tls_version() {
   sed -n 's/^ *Protocol *: *//p' <<<"${out}" | head -1
 }
 
-# ip_map: "ip=name" pairs for the containers on the stack network, for awk.
+# ip_map: "ip=name" pairs for the containers on every network of this project (edge, kms, and with
+# ENC_OBS=1 otlp and mon, where the nodes talk to each other too), for awk. The network list comes
+# from the compose project label, not from a fixed list.
 ip_map() {
-  docker network inspect "${ENC_NET}" "${ENC_NET_KMS:-${ENC_NET}}" --format '{{range .Containers}}{{.IPv4Address}} {{.Name}}{{"\n"}}{{end}}' \
+  local nets=()
+  mapfile -t nets < <(docker network ls --filter "label=com.docker.compose.project=${ENC_PROJECT}" --format '{{.Name}}')
+  [ "${#nets[@]}" -gt 0 ] || nets=("${ENC_NET}" "${ENC_NET_KMS:-${ENC_NET}}")
+  docker network inspect "${nets[@]}" --format '{{range .Containers}}{{.IPv4Address}} {{.Name}}{{"\n"}}{{end}}' \
     | awk 'NF==2 {split($1,a,"/"); printf "%s=%s ", a[1], $2}'
 }
 

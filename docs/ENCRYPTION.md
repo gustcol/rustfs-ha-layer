@@ -38,7 +38,25 @@ In scope:
    data keys RustFS sends to OpenBao, and OpenBao tokens. Hybrid key exchange on every hop is the
    answer to this threat.
 2. **Storage theft.** Someone gets the disks, a volume snapshot or a backup of the data
-   directory. Server-side encryption with keys held outside the data directory is the answer.
+   directory. Server-side encryption with keys held outside the data directory is the answer for
+   objects. RustFS also keeps IAM records (users with their secret keys, service accounts, policies)
+   on the data drives, and in 1.0.7 it encrypts them only when it has `RUSTFS_IAM_MASTER_KEY`; without
+   it they are plain JSON, so a stolen drive would give every IAM user's secret key. `stack.sh init`
+   generates that key into `secrets/iam/iam_master_key` (group `ENC_SECRET_GID`, mode 0640, in the
+   0700 `secrets/` directory) and a small wrapper, `iam-key-entrypoint.sh`, reads the file and sets the
+   variable for the server process only, so it is not in `docker inspect`. The image is not modified.
+   The wrapper refuses to start a node when the file is missing or a key in it is shorter than 32
+   characters. Tested by `iam-at-rest.sh`: the reader user's access key and every 8-character piece of
+   its secret key are found on no drive, and the user still authenticates after a restart of every
+   node. Before the change, on the same stack, the access key and six of the seven pieces were found
+   in the user's record on a drive (a small record is split by erasure coding, so one piece straddled
+   two shards).
+   The key is the one thing that is not recoverable: keep a copy apart from the data. A node started
+   with a missing or wrong (but well-formed) key still starts, and the encrypted users look gone until
+   the right key is back; the root credential still works. A deployment that already has IAM users
+   keeps plain records until RustFS reads and rewrites them; old snapshots and backups stay plain.
+   Rotation: put the new key on the first line of the file and keep the old ones below it (one key
+   per line), restart, then drop the old lines once every record has been read.
 3. **Compromised replica.** What was tested (`replica-read.sh`, and the isolation checks in it):
    - The replica has no credential that works anywhere else. It has its own random root
      credential, different from the writer's; the writer's root credential is not on it and
@@ -473,15 +491,16 @@ section 5.3.
 - **Monitoring switch (`ENC_OBS=1`).** Adds an OpenTelemetry Collector and a Prometheus. The nodes get the
   OTLP settings (`RUSTFS_OBS_ENDPOINT`, `RUSTFS_OBS_METER_INTERVAL`, trace and log export off, and
   `OTEL_RESOURCE_ATTRIBUTES=rustfs.cluster.id=<project>`). HAProxy has a Prometheus exporter frontend on
-  an internal port (8405, not published, private source addresses only). The HAProxy backends are named
+  an internal port (8405, not published). The exporter exists only with `ENC_OBS=1` and binds the proxy's fixed address on the `mon` network (`ENC_MON_IP`, `.1.250` of the stack's second octet), so it is not reachable from `edge` or from the published-port network, where the stats page is (the stats page needs the stats login). The collector's OTLP receiver binds its fixed address on `otlp` (`ENC_OTLP_IP`, `.2.250`), so Prometheus, which is only on `mon`, cannot push to it (`net-check.sh`). The HAProxy backends are named
   `rustfs_distributed` and `rustfs_readonly` and the frontend `rustfs_frontend`, as the HA alert rules match
-  them. OTLP between the nodes and the collector is plain HTTP on its own network; it carries metrics only.
+  them. OTLP between the nodes and the collector is plain HTTP on its own internal network; it carries metrics only.
   `obs-check.sh` showed that rustfs_* series and `haproxy_backend_status` arrive in Prometheus and
   that `HAProxyServerDown` reaches state `firing` when a node is stopped (42 rules loaded from the observability layer).
 - **Networks.** `edge` (HAProxy, nodes), `kms` (nodes and OpenBao), `otlp` (nodes and the collector), `mon`
   (collector, Prometheus, HAProxy). HAProxy cannot reach OpenBao; Prometheus cannot reach a node's S3 port or
   OpenBao. Members of the same network can reach each other (the nodes and OpenBao on `kms`).
-  Checked by `net-check.sh`.
+  `otlp` and `mon` are internal, so the nodes' attachment to `otlp` gives them no route out; Prometheus is
+  reached from a container on the `mon` network, nothing is published. Checked by `net-check.sh`.
 - **Published ports.** Only the HAProxy edge, and in the read-only topology the writer (for uploads). OpenBao
   and the stats page are published only with `ENC_DEBUG_PUBLISH=1`.
 - **Logs.** The HAProxy request log carries `"%HM %HPO %HV"` (method, path without query string, version),
@@ -528,6 +547,14 @@ after OpenBao reports unsealed (`depends_on` on its healthcheck, or on the KMS l
 the HA profile), and (c) adds `./stack.sh unseal <topology>`. With the single-node Shamir seal a stopped or
 recreated OpenBao comes back sealed and needs that manual step; the stored unseal key makes this a
 one-command demo, not a production procedure. Use the HA profile with Transit auto-unseal beyond a demo.
+Start and recreate the stack with `stack.sh up`, not with a raw `docker compose up --force-recreate`: the raw
+command waits about 7 minutes on the sealed OpenBao healthcheck and exits 1. `stack.sh` remembers the switches
+that choose the compose files (`ENC_OBS`, `ENC_EXTRA_COMPOSE_FILES`, `ENC_APPARMOR_PROFILE`,
+`ENC_OBS_RULES_DIR`) per topology, prints them on every `up`, and refuses to drop one silently
+(`ENC_CHANGE_SWITCHES=1` to change on purpose), so a later `up`, `unseal` or `kms-restart.sh` from a fresh shell
+does not recreate a hardened or monitored stack without its overrides. Checked with the hardening and monitoring
+overrides: `up` from an empty environment left the containers untouched, a dropped override was refused,
+`kms-restart.sh` passed 12 of 12 and `audit.sh` still passed afterwards.
 `kms-restart.sh` (Linux test host, distributed, 12/12): OpenBao recreated with `--force-recreate --no-deps` came back
 sealed and `stack.sh unseal` had encrypted reads working 3 s later. With OpenBao stopped, a restart of the four
 nodes made all four exit with a fatal KMS error and crash-loop; after OpenBao came back sealed, `stack.sh
@@ -634,6 +661,7 @@ TLS mode, SSE) come from a separate load-test run and are reported with that run
 | Node to node is hybrid | `hop-groups.sh` (distributed) |
 | RustFS to OpenBao is hybrid | `kms-hop-group.sh` |
 | Only HAProxy 3.0 and later on an OpenSSL 3.5 build can do both sides | `haproxy-image-matrix.sh` |
+| IAM records (users, secret keys) are encrypted on the drives with the IAM master key; users still authenticate after a restart | `iam-at-rest.sh` |
 | Encrypted objects, including small inline ones, contain no plaintext marker on disk; the control does | `at-rest.sh` |
 | SSE-C objects need the key | `at-rest.sh`, `s3-roundtrip.sh` |
 | Replicas read objects the writer encrypted; the reader identity cannot encrypt | `replica-read.sh` |
@@ -645,6 +673,7 @@ TLS mode, SSE) come from a separate load-test run and are reported with that run
 | Three-node KMS: leader kill, two of three down (fail closed), all restarted, rolling restart, rotation with a node down, rejoin without an operator | `kms-ha.sh` |
 | The writer OpenBao policy is the documented minimum (create and read on the key's KV record, no update or delete) and works | `writer-policy.sh` |
 | Source-IP policies see the client through HAProxy; spoofed `X-Forwarded-For` is ignored | `proxy-ip.sh` |
+| The edge offers AEAD suites only on TLS 1.2 (no CBC); the exporter and the OTLP receiver are not reachable from the networks that should not use them | `net-check.sh` |
 | Only the edge is published; HAProxy cannot reach OpenBao; Prometheus cannot reach the nodes or OpenBao | `net-check.sh` |
 | No secret file is readable by other users | `perms-check.sh` |
 | Metrics from nodes and HAProxy reach Prometheus; the server-down alert fires | `obs-check.sh` |

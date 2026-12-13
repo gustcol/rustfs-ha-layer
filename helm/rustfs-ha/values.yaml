@@ -148,6 +148,33 @@ secret:
     access_key: ""
     secret_key: ""
 
+# Which peers may set the client address through X-Forwarded-For, Forwarded and X-Real-IP. The 1.0.7 default
+# ("simple") trusts those headers from ANY private address and ignores the network list, so any pod in the
+# cluster can spoof the address that an aws:SourceIp policy checks. "legacy" honors the list. The default
+# here trusts loopback only: the client address RustFS sees is then the address of the ingress or load
+# balancer pod. To get the real client address, add the CIDR of the ingress controller or load balancer
+# (comma separated), and make sure that proxy replaces X-Forwarded-For instead of appending to a
+# client-supplied value (see helm/README.md).
+trustedProxy:
+  implementation: "legacy"
+  networks: "127.0.0.1,::1"
+
+# IAM master key. RustFS encrypts IAM records (users, service accounts, policies) on the data
+# drives only when RUSTFS_IAM_MASTER_KEY is set. Without it every IAM user's secret key sits in plain
+# text on the drives, in snapshots and in backups. The chart mounts the key as a file and starts the
+# server through a wrapper, so the key never appears in the Pod spec. It is off here so that existing
+# releases do not change on upgrade; values-production.yaml turns it on. Read the upgrade note in
+# helm/README.md before enabling it on a release that already has IAM users, and keep the key: without
+# it the IAM records cannot be read.
+iamMasterKey:
+  enabled: false
+  # A Secret you manage, holding the key (at least 32 characters, for example `openssl rand -hex 32`).
+  # Recommended: a key in the values file ends up in the Helm release secret.
+  existingSecret: ""
+  existingSecretKey: "iam-master-key"
+  # Only used when existingSecret is empty. The chart then creates the Secret from this value.
+  key: ""
+
 config:
   rustfs:
     # Examples

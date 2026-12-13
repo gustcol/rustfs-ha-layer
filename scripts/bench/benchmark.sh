@@ -14,7 +14,9 @@
 # server marks cacheable (see the warning at the top of that file).
 #
 # Credentials: if RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY or HAPROXY_STATS_PASSWORD are not
-# set, random values are generated for this run. They are never printed or written to disk.
+# set, random values are generated for this run. They are never printed. The IAM master key
+# (RUSTFS_IAM_MASTER_KEY_FILE, see README) is generated into a private temporary directory that is
+# removed at the end of the run, unless you point the variable at your own file.
 #
 # Tunables (environment): TEST_SIZES, CONCURRENCY_LEVELS, DURATION, OBJECT_COUNT,
 # BURST_CONCURRENCY, BIND_HOST, REGION, VISIBILITY_TIMEOUT, KEEP_STACK=1 (do not tear down).
@@ -94,10 +96,23 @@ setup_credentials() {
     : "${HAPROXY_STATS_PASSWORD:=$(openssl rand -hex 16)}"
     : "${RUSTFS_BIND_ADDR:=$BIND_HOST}"
     export RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY HAPROXY_STATS_PASSWORD RUSTFS_BIND_ADDR
+    if [ -z "${RUSTFS_IAM_MASTER_KEY_FILE:-}" ] && [ ! -s "$COMPOSE_DIR/.iam-master-key" ]; then
+        # mktemp -d is mode 700, so the key file is private to this user
+        KEY_DIR="$(mktemp -d)"
+        (umask 027 && openssl rand -hex 32 > "$KEY_DIR/iam-master-key")
+        RUSTFS_IAM_MASTER_KEY_FILE="$KEY_DIR/iam-master-key"
+    fi
+    # The container reads the key file through its group (mode 640), see the compose files
+    : "${RUSTFS_IAM_KEY_GID:=$(id -g)}"
+    export RUSTFS_IAM_KEY_GID
+    if [ -n "${RUSTFS_IAM_MASTER_KEY_FILE:-}" ]; then
+        export RUSTFS_IAM_MASTER_KEY_FILE
+    fi
 }
 
 ACTIVE_COMPOSE_FILE=""
 WORK_DIR=""
+KEY_DIR=""
 
 cleanup() {
     local rc=$?
@@ -107,6 +122,10 @@ cleanup() {
     if [ -n "$ACTIVE_COMPOSE_FILE" ] && [ "$KEEP_STACK" != "1" ]; then
         log "Cleaning up $(basename "$ACTIVE_COMPOSE_FILE")..."
         docker compose -f "$ACTIVE_COMPOSE_FILE" down -v --remove-orphans > /dev/null 2>&1 || true
+    fi
+    # After the teardown: compose needs the key file to parse the stack
+    if [ -n "$KEY_DIR" ] && [ -d "$KEY_DIR" ] && [ "$KEEP_STACK" != "1" ]; then
+        rm -rf "$KEY_DIR"
     fi
     exit "$rc"
 }
@@ -356,6 +375,10 @@ stop_stack() {
         log "KEEP_STACK=1, leaving $(basename "$ACTIVE_COMPOSE_FILE") running"
     else
         docker compose -f "$ACTIVE_COMPOSE_FILE" down -v --remove-orphans > /dev/null 2>&1 || true
+    fi
+    # After the teardown: compose needs the key file to parse the stack
+    if [ -n "$KEY_DIR" ] && [ -d "$KEY_DIR" ] && [ "$KEEP_STACK" != "1" ]; then
+        rm -rf "$KEY_DIR"
     fi
     ACTIVE_COMPOSE_FILE=""
 }

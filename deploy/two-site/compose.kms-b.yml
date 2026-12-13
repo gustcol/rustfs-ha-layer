@@ -1,0 +1,50 @@
+# Overlay for compose.site-b.yml: one OpenBao (Transit) per site as that site's KMS.
+# TEST ONLY: OpenBao runs in dev mode (in memory, plain HTTP on the private
+# container network, keys lost on restart). Production setups use a server-mode
+# OpenBao or Vault with TLS and AppRole; see the encryption compose files and
+# docs/operations/kms-openbao-compatibility.md.
+#
+#   docker compose -p rustfsha-twosite -f compose.site-b.yml -f compose.kms-b.yml --env-file etc/site.env up -d
+services:
+  bao-b:
+    image: ${OPENBAO_IMAGE:-openbao/openbao:2.6.6}
+    container_name: rustfsha-twosite-bao-b
+    user: "${BAO_UID:-100}:${BAO_GID:-1000}"
+    command: ["server", "-dev", "-dev-listen-address=0.0.0.0:8200"]
+    restart: "no"
+    security_opt:
+      - "no-new-privileges:true"
+      - "apparmor=${APPARMOR_PROFILE:-rustfs-hardening-default}"
+    cap_drop:
+      - ALL
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 256
+    env_file:
+      - ${TWOSITE_HOME:?}/creds/b-kms.bao.env
+    environment:
+      BAO_ADDR: http://127.0.0.1:8200
+    networks:
+      - twosite
+    healthcheck:
+      test: ["CMD", "bao", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+
+  rustfs-b:
+    depends_on:
+      bao-b:
+        condition: service_healthy
+    environment:
+      RUSTFS_KMS_ENABLE: "true"
+      RUSTFS_KMS_BACKEND: vault-transit
+      RUSTFS_KMS_VAULT_TOKEN_FILE: /opt/tls/kms-vault-token
+      RUSTFS_KMS_VAULT_ADDRESS: http://bao-b:8200
+      RUSTFS_KMS_ALLOW_INSECURE_DEV_DEFAULTS: "true"
+      RUSTFS_KMS_DEFAULT_KEY_ID: ${KMS_DEFAULT_KEY:-site-key-b}

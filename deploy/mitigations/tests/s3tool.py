@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import importlib.util
+import json
 import os
 import sys
 import threading
@@ -30,6 +31,8 @@ canary = importlib.util.module_from_spec(_spec)
 sys.modules["canary"] = canary
 _spec.loader.exec_module(canary)
 
+# https to the endpoint when CANARY_SCHEME=https and CANARY_CA_FILE are set (verified, as the canary does it)
+TLS = canary.tls_context()
 ENDPOINT = os.environ.get("S3_ENDPOINT", "rustfs:8080")
 BUCKET = os.environ.get("S3_BUCKET", "mitig-test")
 ACCESS = canary.read_secret(os.environ.get("S3_ACCESS_KEY_FILE", "/run/secrets/access_key"))
@@ -41,7 +44,7 @@ def call(method: str, path: str, body: bytes = b"", conn: http.client.HTTPConnec
     """Return (status or error name, seconds, error code from the body)."""
     headers = canary.sign(method, ENDPOINT, path, "", body, ACCESS, SECRET, "us-east-1")
     own = conn is None
-    c = conn or http.client.HTTPConnection(ENDPOINT, timeout=timeout)
+    c = conn or canary.connect(ENDPOINT, timeout, TLS)
     began = time.monotonic()
     try:
         c.request(method, urllib.parse.quote(path, safe="/-_.~"), body=body or None, headers=headers)
@@ -94,7 +97,7 @@ def cmd_anon(args: argparse.Namespace) -> int:
     """Unsigned PUT and DELETE (what a plain HAProxy http-check could send): answered before quorum matters."""
     out = []
     for method, body in (("PUT", b"x" * 16), ("DELETE", b"")):
-        conn = http.client.HTTPConnection(ENDPOINT, timeout=15)
+        conn = canary.connect(ENDPOINT, 15, TLS)
         began = time.monotonic()
         try:
             conn.request(method, f"/{BUCKET}/anon-probe", body=body or None)
@@ -142,7 +145,7 @@ def cmd_load(args: argparse.Namespace) -> int:
     slowest = [0.0]
 
     def worker(idx: int) -> None:
-        conn = http.client.HTTPConnection(ENDPOINT, timeout=15) if args.keepalive else None
+        conn = canary.connect(ENDPOINT, 15, TLS) if args.keepalive else None
         n = 0
         while time.monotonic() < stop:
             n += 1
@@ -156,7 +159,7 @@ def cmd_load(args: argparse.Namespace) -> int:
                     status = "200"  # a read of an object nobody wrote yet is a healthy answer
             if conn is not None and status not in ("200", "204", "404"):
                 conn.close()
-                conn = http.client.HTTPConnection(ENDPOINT, timeout=15)
+                conn = canary.connect(ENDPOINT, 15, TLS)
             with lock:
                 label = f"{'W' if write else 'R'}{status}"
                 total[label] += 1
@@ -230,6 +233,57 @@ def cmd_watch(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ipcheck(args: argparse.Namespace) -> int:
+    """Does a client-supplied X-Forwarded-For pass an aws:SourceIp policy? A user may read one object only from
+    --allowed. The request is sent through the endpoint and straight to each --direct node, with and without a
+    spoofed header (an address inside the allowed range). 200 means the policy was bypassed."""
+    ensure_bucket()
+    key = f"/{BUCKET}/ip-probe"
+    call("PUT", key, b"ip-check")
+    user, secret = "ipuser" + os.urandom(4).hex(), os.urandom(16).hex()
+    policy = json.dumps(
+        {
+            "Version": "2012-10-17",
+            "Statement": [
+                {
+                    "Effect": "Allow",
+                    "Action": ["s3:GetObject"],
+                    "Resource": [f"arn:aws:s3:::{BUCKET}/*"],
+                    "Condition": {"IpAddress": {"aws:SourceIp": [args.allowed]}},
+                }
+            ],
+        }
+    ).encode()
+    name = "ipcheck-" + user
+    steps = [
+        ("add-user", "/rustfs/admin/v3/add-user", f"accessKey={user}", json.dumps({"secretKey": secret, "status": "enabled"}).encode()),
+        ("add-policy", "/rustfs/admin/v3/add-canned-policy", f"name={name}", policy),
+        ("attach", "/rustfs/admin/v3/set-user-or-group-policy", f"isGroup=false&policyName={name}&userOrGroup={user}", b""),
+    ]
+    for label, path, query, body in steps:
+        status, _ = canary.admin_call(ENDPOINT, "PUT", path, query, body, ACCESS, SECRET, "us-east-1", TLS)
+        if status != 200:
+            print(f"setup failed at {label}: HTTP {status}")
+            return 1
+    time.sleep(1.0)
+    spoof = args.spoof
+    for label, endpoint in [("through the proxy", ENDPOINT)] + [(f"straight to {d}", d) for d in args.direct]:
+        for header in (None, spoof):
+            headers = canary.sign("GET", endpoint, key, "", b"", user, secret, "us-east-1")
+            if header:
+                headers["X-Forwarded-For"] = header  # not part of the signature, like a real proxy header
+            try:
+                conn = canary.connect(endpoint, 5, TLS)
+                conn.request("GET", key, headers=headers)
+                resp = conn.getresponse()
+                data = resp.read(2048).decode("utf-8", "replace")
+                result = f"HTTP {resp.status} {canary._code(data)}".strip()
+            except OSError as exc:
+                result = f"no connection ({type(exc).__name__})"
+            print(f"{label:28} X-Forwarded-For {header or 'none':12} -> {result}", flush=True)
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -257,6 +311,11 @@ def main() -> int:
     p.add_argument("--interval", type=float, default=0.25)
     p.add_argument("--timeout", type=float, default=15)
     p.set_defaults(fn=cmd_watch)
+    p = sub.add_parser("ipcheck")
+    p.add_argument("--allowed", default="203.0.113.0/24")
+    p.add_argument("--spoof", default="203.0.113.5")
+    p.add_argument("--direct", action="append", default=[], help="node endpoint, for example node0:9000")
+    p.set_defaults(fn=cmd_ipcheck)
     p = sub.add_parser("load")
     p.add_argument("--seconds", type=float, default=30)
     p.add_argument("--threads", type=int, default=8)

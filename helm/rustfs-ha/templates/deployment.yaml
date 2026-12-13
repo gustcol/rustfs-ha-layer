@@ -128,7 +128,11 @@ spec:
       containers:
         - name: {{ .Chart.Name }}
           image: "{{ .Values.image.rustfs.repository }}:{{ .Values.image.rustfs.tag | default .Chart.AppVersion }}"
+          {{- if .Values.iamMasterKey.enabled }}
+          command: ["/bin/sh", "/opt/rustfs-iam/iam-key-entrypoint.sh", "/usr/bin/rustfs"]
+          {{- else }}
           command: ["/usr/bin/rustfs"]
+          {{- end }}
           imagePullPolicy: {{ .Values.image.rustfs.pullPolicy }}
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
@@ -163,6 +167,9 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           {{- include "rustfs.probes" . | nindent 10 }}
           volumeMounts:
+            {{- with include "rustfs.iamMasterKey.volumeMounts" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- if or .Values.mtls.enabled $tlsEnabled }}
             - name: tls-material
               mountPath: /opt/tls
@@ -184,6 +191,9 @@ spec:
               {{- end }}
             {{- end }}
       volumes:
+      {{- with include "rustfs.iamMasterKey.volumes" . }}
+      {{- . | nindent 8 }}
+      {{- end }}
       {{- with .Values.extraVolumes }}
       {{- toYaml . | nindent 8 }}
       {{- end }}

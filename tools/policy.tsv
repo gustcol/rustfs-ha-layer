@@ -62,3 +62,4 @@ allow	deploy/encryption/hsm/yubihsm/run.sh	RELAY_BIND="${HSM_GATEWAY:-172.31.77.
 allow	scripts/pq/external-kms/lib.sh	# xk_pick_subnet <name>: a /24 in 10.247.0.0/16 that no existing Docker network uses.
 # A placeholder in a comment, not a real home directory.
 allow	scripts/preflight/preflight.sh	/home/NAME or /Users/NAME
+allow	scripts/pq/iam-at-rest.sh	/config/iam/users/

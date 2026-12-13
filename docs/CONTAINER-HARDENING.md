@@ -417,9 +417,9 @@ and none was invented. The only integrity protection is the pin by digest, which
 
 ## Encrypted stacks (`deploy/encryption`)
 
-Two override files in `deploy/hardening/encryption/` apply the same pattern to the encrypted distributed stack (HAProxy with
+Three override files in `deploy/hardening/encryption/` apply the same pattern to the encrypted distributed stack (HAProxy with
 TLS, four nodes with TLS on every hop, OpenBao Transit for server-side encryption) and to the monitoring services that can be joined to
-it (OpenTelemetry Collector, Prometheus, Grafana). They are passed to the stack through `ENC_EXTRA_COMPOSE_FILES`; `stack.sh` is not
+it (the stack's own `ENC_OBS=1` Collector and Prometheus in `docker-compose.hardening.monitoring.yml`; the Collector, Prometheus and Grafana of a separate monitoring stack in `docker-compose.hardening.monitoring-grafana.yml`). They are passed to the stack through `ENC_EXTRA_COMPOSE_FILES`; `stack.sh` is not
 patched. Sequence: `./stack.sh init`, then `ENC_EXTRA_COMPOSE_FILES="docker-compose.hardening.distributed.yml" ./stack.sh up distributed`, with the
 file copied into the encryption directory first. No preparation step. `scripts/hardening/encryption-test.sh` stops with an error when a
 `stack.sh` lacks the variable. Files in `deploy/encryption` are only read.
@@ -434,7 +434,13 @@ file copied into the encryption directory first. No preparation step. `scripts/h
   addresses), `kms` (nodes and OpenBao, internal) and `pub` (HAProxy only, the one network with outside access, for the published TLS port).
   With monitoring: `ingest` (nodes and Collector), `obs` (Collector, Prometheus, Grafana) and `ui` (Grafana's published loopback port). All but
   `pub` and `ui` are internal.
-- **Monitoring services** (override on top of the monitoring compose file): restart policy, log rotation, pids and nofile limits, swap limit,
+- **Monitoring switch** (`ENC_OBS=1`, `docker-compose.hardening.monitoring.yml`, no other file needed): `ENC_OBS=1 ENC_EXTRA_COMPOSE_FILES="docker-compose.hardening.distributed.yml docker-compose.hardening.monitoring.yml" ./stack.sh up distributed`.
+  The stack's `otlp` and `mon` networks are internal, so the nodes' attachment to `otlp` is not a route out; nothing is published and Prometheus is
+  queried from a container on the `mon` network. The Collector and Prometheus get a read-only root, pids and swap limits, `init`, log rotation, a nofile limit,
+  `noexec` tmpfs and (Prometheus) a healthcheck; the Collector's health check is exempted by label.
+  `scripts/hardening/encryption-test.sh --obs` runs this combination. Result (Linux test host): `audit.sh` 161 checks on 9 containers, 0 failed,
+  1 exempted (Collector health); `negative.sh` 36 of 36; smoke passed; `net-check.sh` 11 of 11 and `obs-check.sh` 4 of 4 against the same stack. Without `--obs`: 126 checks, 36 of 36.
+- **Monitoring services of a separate stack** (`docker-compose.hardening.monitoring-grafana.yml`, override on top of that stack's compose file): restart policy, log rotation, pids and nofile limits, swap limit,
   `init: true`, tmpfs with `noexec,nosuid,nodev`, healthchecks for Prometheus and Grafana, Collector and Prometheus not published. Grafana's admin
   password is left to the monitoring stack, which already reads it from its own 0700 `secrets/` directory through Grafana's `$__file{}` expansion
   (the `__FILE` variant exports the password into the process environment and fails the environment scan).

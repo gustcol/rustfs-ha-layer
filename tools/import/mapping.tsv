@@ -45,6 +45,10 @@ ha-layer	changed	CONTRIBUTING.md	-	upstream file
 ha-layer	changed	.github/	-	upstream file
 ha-layer	changed	docs/architecture/	-	upstream file
 ha-layer	changed	docs/operations/	-	upstream file
+ha-layer	changed	docs/operations/iam-master-key.md	docs/operations/iam-master-key.md	IAM master key for the base stacks and the chart
+ha-layer	changed	.docker/compose/iam-key-entrypoint.sh	deploy/compose/iam-key-entrypoint.sh	mounted by the four base stacks
+ha-layer	changed	helm/README.md	-	maintained in this repository (helm/README.md); the IAM section is copied by hand
+ha-layer	changed	.gitignore	-	upstream file
 ha-layer	changed	docs/testing/	-	upstream file
 ha-layer	changed	crates/	-	upstream source
 ha-layer	changed	helm/rustfs/	-	exported as a tree, see above

@@ -73,3 +73,6 @@ print("identical:", d["identical"])'
 
 log "manifest check against B (every put row: version present, sha256 equal)"
 s3 a verify --bucket "$BUCKET" --site b --manifest "$M" --report manifests/t2-verify.json | tee "$RESULTS_LOCAL/t2-verify.json"
+
+log "IAM and bucket settings: does B have what A has? (informational; see iam-sync.py)"
+ra python3 scripts/iam-sync.py all plan | tee "$RESULTS_LOCAL/t2-iam-settings-plan.txt" || true

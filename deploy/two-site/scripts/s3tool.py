@@ -260,8 +260,8 @@ def make_body(size, seed):
     return bytes(out[:size])
 
 
-def put_object(cl, bucket, key, body, meta=None, ctype=None, tags=None):
-    h = {}
+def put_object(cl, bucket, key, body, meta=None, ctype=None, tags=None, extra=None):
+    h = dict(extra or {})
     if ctype:
         h["content-type"] = ctype
     for k, v in (meta or {}).items():
@@ -272,8 +272,9 @@ def put_object(cl, bucket, key, body, meta=None, ctype=None, tags=None):
     return r
 
 
-def multipart_put(cl, bucket, key, total, part_size, seed, meta=None, ctype=None):
-    h = {}
+def multipart_put(cl, bucket, key, total, part_size, seed, meta=None, ctype=None, extra=None):
+    h = dict(extra or {})
+    part_h = {k: v for k, v in h.items() if "customer" in k}
     if ctype:
         h["content-type"] = ctype
     for k, v in (meta or {}).items():
@@ -291,7 +292,7 @@ def multipart_put(cl, bucket, key, total, part_size, seed, meta=None, ctype=None
         chunk = min(part_size, total - done)
         data = make_body(chunk, "%s:%d" % (seed, n))
         sha.update(data)
-        pr = cl.request("PUT", path, {"partNumber": str(n), "uploadId": uid}, body=data)
+        pr = cl.request("PUT", path, {"partNumber": str(n), "uploadId": uid}, part_h, body=data)
         if pr.status != 200:
             raise RuntimeError("upload part %d failed: %d %s" % (n, pr.status, pr.text()[:300]))
         etags.append(pr.headers["etag"])
@@ -304,16 +305,16 @@ def multipart_put(cl, bucket, key, total, part_size, seed, meta=None, ctype=None
     return cr, sha.hexdigest()
 
 
-def get_sha(cl, bucket, key, version_id=None):
-    """GET and return (status, sha256 hex, size, headers). Streams, no big buffer."""
+def get_sha(cl, bucket, key, version_id=None, extra=None):
+    """GET and return (status, sha256 hex, size, headers)."""
     q = {"versionId": version_id} if version_id else {}
-    r = cl.request("GET", "/%s/%s" % (bucket, key), q)
+    r = cl.request("GET", "/%s/%s" % (bucket, key), q, extra or {})
     return r.status, hashlib.sha256(r.body).hexdigest(), len(r.body), r.headers
 
 
-def head(cl, bucket, key, version_id=None):
+def head(cl, bucket, key, version_id=None, extra=None):
     q = {"versionId": version_id} if version_id else {}
-    return cl.request("HEAD", "/%s/%s" % (bucket, key), q)
+    return cl.request("HEAD", "/%s/%s" % (bucket, key), q, extra or {})
 
 
 def append_manifest(path, row, lock=threading.Lock()):
@@ -377,6 +378,12 @@ def cmd_raw(args):
             body = fh.read()
     hdrs = dict(h.split(":", 1) for h in (args.header or []))
     r = cl.request(args.method, path, query, hdrs, body)
+    if args.out:
+        fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(r.body)
+        print("HTTP %d, %d bytes written to %s" % (r.status, len(r.body), args.out))
+        return 0 if r.status < 400 else 1
     if args.status_only:
         print(r.status)
     else:
@@ -766,15 +773,16 @@ def cmd_splitreport(args):
 def cmd_put(args):
     cl = client_for(args)
     meta = dict(m.split("=", 1) for m in (args.meta or []))
+    extra = dict(h.split(":", 1) for h in (args.hdr or []))
     if args.multipart:
         seed = args.seed or args.key
-        r, sha = multipart_put(cl, args.bucket, args.key, args.size, args.part_size, seed, meta, args.ctype)
+        r, sha = multipart_put(cl, args.bucket, args.key, args.size, args.part_size, seed, meta, args.ctype, extra)
         size = args.size
     else:
         body = args.data.encode() if args.data is not None else make_body(args.size, args.seed or args.key)
         sha = hashlib.sha256(body).hexdigest()
         size = len(body)
-        r = put_object(cl, args.bucket, args.key, body, meta, args.ctype, args.tags)
+        r = put_object(cl, args.bucket, args.key, body, meta, args.ctype, args.tags, extra)
     vid = r.headers.get("x-amz-version-id", "")
     out = {"status": r.status, "key": args.key, "version_id": vid, "sha256": sha, "size": size,
            "t_ack": r.t_done, "etag": r.headers.get("etag", "")}
@@ -788,8 +796,13 @@ def cmd_put(args):
 
 def cmd_get(args):
     cl = client_for(args)
-    st, sha, size, h = get_sha(cl, args.bucket, args.key, args.version_id)
-    print(json.dumps({"status": st, "sha256": sha, "size": size,
+    extra = dict(h.split(":", 1) for h in (args.hdr or []))
+    st, sha, size, h = get_sha(cl, args.bucket, args.key, args.version_id, extra)
+    print(json.dumps({"status": st, "sse": h.get("x-amz-server-side-encryption"),
+                      "kms_key": h.get("x-amz-server-side-encryption-aws-kms-key-id"),
+                      "ssec": h.get("x-amz-server-side-encryption-customer-algorithm"),
+                      "lock_mode": h.get("x-amz-object-lock-mode"), "retain_until": h.get("x-amz-object-lock-retain-until-date"),
+                      "legal_hold": h.get("x-amz-object-lock-legal-hold"), "sha256": sha, "size": size,
                       "version_id": h.get("x-amz-version-id"), "content_type": h.get("content-type"),
                       "delete_marker": h.get("x-amz-delete-marker"),
                       "meta": {k: v for k, v in h.items() if k.startswith("x-amz-meta-")},
@@ -800,7 +813,8 @@ def cmd_get(args):
 
 def cmd_head(args):
     cl = client_for(args)
-    r = head(cl, args.bucket, args.key, args.version_id)
+    extra = dict(h.split(":", 1) for h in (args.hdr or []))
+    r = head(cl, args.bucket, args.key, args.version_id, extra)
     print(json.dumps({"status": r.status, "headers": {k: v for k, v in r.headers.items()
                                                      if k.startswith(("x-amz", "content-", "etag", "last-mod"))}}))
     return 0 if r.status < 300 else 1
@@ -1124,6 +1138,7 @@ def main():
     s.add_argument("path", help="/bucket/key?query or /rustfs/admin/v3/...?query")
     s.add_argument("--json")
     s.add_argument("--body-file")
+    s.add_argument("--out", help="write the response body to this file (mode 600)")
     s.add_argument("--header", action="append")
     s.add_argument("--headers", action="store_true")
     s.add_argument("--status-only", action="store_true")
@@ -1222,6 +1237,7 @@ def main():
     s.set_defaults(fn=cmd_splitreport)
 
     s = common(sub.add_parser("put"), key=True)
+    s.add_argument("--hdr", action="append", help="extra request header NAME:VALUE")
     s.add_argument("--size", type=int, default=1024)
     s.add_argument("--data")
     s.add_argument("--seed")
@@ -1234,10 +1250,12 @@ def main():
     s.set_defaults(fn=cmd_put)
 
     s = common(sub.add_parser("get"), key=True)
+    s.add_argument("--hdr", action="append", help="extra request header NAME:VALUE")
     s.add_argument("--version-id")
     s.set_defaults(fn=cmd_get)
 
     s = common(sub.add_parser("head"), key=True)
+    s.add_argument("--hdr", action="append", help="extra request header NAME:VALUE")
     s.add_argument("--version-id")
     s.set_defaults(fn=cmd_head)
 

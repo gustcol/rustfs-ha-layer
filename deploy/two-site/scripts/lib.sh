@@ -35,7 +35,7 @@ remote() {
   local host=$1 cmd
   shift
   cmd=$(printf '%q ' "$@")
-  ssh "${SSH_OPTS[@]}" "$host" "cd \"\$HOME/$REMOTE_DIR\" && export TWOSITE_HOME=\"\$HOME/$REMOTE_DIR\" && $cmd"
+  ssh "${SSH_OPTS[@]}" "$host" "cd \"\$HOME/$REMOTE_DIR\" && export TWOSITE_HOME=\"\$HOME/$REMOTE_DIR\" PYTHONPATH=\"\$HOME/$REMOTE_DIR/scripts\" && $cmd"
 }
 ra() { remote "$HOST_A" "$@"; }
 rb() { remote "$HOST_B" "$@"; }

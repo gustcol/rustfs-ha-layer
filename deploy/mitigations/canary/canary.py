@@ -32,6 +32,7 @@ import json
 import os
 import selectors
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -50,6 +51,28 @@ def read_secret(path: str) -> str:
     if not value:
         raise SystemExit(f"canary: credential file {os.path.basename(path)} is empty")
     return value
+
+
+def tls_context() -> ssl.SSLContext | None:
+    """TLS to the nodes: CANARY_SCHEME=https needs CANARY_CA_FILE. The server certificate is always verified
+    (chain and host name, the host name is the node name); there is no switch to turn that off."""
+    scheme = env("CANARY_SCHEME", "http")
+    if scheme == "http":
+        return None
+    if scheme != "https":
+        raise SystemExit("canary: CANARY_SCHEME must be http or https")
+    ca_file = env("CANARY_CA_FILE", "")
+    if not ca_file:
+        raise SystemExit("canary: CANARY_SCHEME=https needs CANARY_CA_FILE")
+    context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=ca_file)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
+def connect(target: str, timeout: float, context: ssl.SSLContext | None) -> http.client.HTTPConnection:
+    if context is None:
+        return http.client.HTTPConnection(target, timeout=timeout)
+    return http.client.HTTPSConnection(target, timeout=timeout, context=context)
 
 
 def log(message: str) -> None:
@@ -149,6 +172,7 @@ class Canary:
             if target:
                 self.targets[target.split(":")[0]] = target
         self.state = {name: NodeState(name) for name in self.targets}
+        self.tls = tls_context()
         self.stop = threading.Event()
         self.bucket_ready = False
         self.bucket_lock = threading.Lock()
@@ -158,7 +182,7 @@ class Canary:
     def request(self, target: str, method: str, path: str, query: str = "", body: bytes = b"",
                 extra: dict[str, str] | None = None) -> tuple[int, str]:
         headers = sign(method, target, path, query, body, self.access_key, self.secret_key, self.region, extra)
-        conn = http.client.HTTPConnection(target, timeout=self.timeout)
+        conn = connect(target, self.timeout, self.tls)
         try:
             url = path + (("?" + query) if query else "")
             conn.request(method, urllib.parse.quote(url, safe="/-_.~?=&"), body=body or None, headers=headers)
@@ -510,11 +534,13 @@ class WebServer(http.server.ThreadingHTTPServer):
 POLICY_NAME = "ha-canary-probe"
 
 
-def admin_call(target: str, method: str, path: str, query: str, body: bytes, ak: str, sk: str, region: str) -> tuple[int, str]:
+def admin_call(
+    target: str, method: str, path: str, query: str, body: bytes, ak: str, sk: str, region: str, context: ssl.SSLContext | None
+) -> tuple[int, str]:
     headers = sign(method, target, path, query, body, ak, sk, region)
     if body:
         headers["Content-Type"] = "application/json"
-    conn = http.client.HTTPConnection(target, timeout=10)
+    conn = connect(target, 10, context)
     try:
         conn.request(method, path + (("?" + query) if query else ""), body=body or None, headers=headers)
         resp = conn.getresponse()
@@ -531,6 +557,7 @@ def init_user() -> int:
     user_secret = read_secret(env("CANARY_SECRET_KEY_FILE", "/run/secrets/canary_secret_key"))
     bucket = env("CANARY_BUCKET", "ha-canary")
     region = env("CANARY_REGION", "us-east-1")
+    context = tls_context()
     targets = [n.strip() for n in env("CANARY_NODES", "node0:9000,node1:9000,node2:9000,node3:9000").split(",") if n.strip()]
     policy = json.dumps(
         {
@@ -565,7 +592,7 @@ def init_user() -> int:
             done = []
             try:
                 for name, method, path, query, body in steps:
-                    status, text = admin_call(target, method, path, query, body, root_ak, root_sk, region)
+                    status, text = admin_call(target, method, path, query, body, root_ak, root_sk, region, context)
                     # 409 on the bucket means it exists already.
                     if status in (200, 201, 204) or (name == "bucket" and status == 409):
                         done.append(name)

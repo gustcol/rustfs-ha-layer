@@ -16,12 +16,53 @@ MITIG_SECRETS_DIR=/path/to/secrets docker compose -f docker-compose.mitigated.ya
 ```
 
 No port is published. Applications join the Docker network and use the service name `rustfs`. Credentials are
-read from files and are never in the configuration or in logs. `prepare-secrets.sh` creates five files: the root
-key pair for the nodes, a separate key pair for the canary, and a metrics token (see "Canary hardening" below).
+read from files and are never in the configuration or in logs. `prepare-secrets.sh` creates seven files: the root
+key pair for the nodes, a separate key pair for the canary, a metrics token (see "Canary hardening" below), and the
+IAM master key (see "IAM records at rest").
 A one-shot `canary-init` service creates the canary user with the root key before the canary starts. Add
 `compose.apparmor.yaml` on hosts that need the hardening profile, `compose.subnet.yaml` to pin the network range.
 `lint.sh` runs shellcheck, `ty`, `haproxy -c` on the pinned image, `promtool` on the rules and their unit tests,
 and `docker compose config`.
+
+### IAM records at rest
+
+RustFS 1.0.7 stores IAM users, with their secret keys, on the data drives as plain JSON unless the server has
+`RUSTFS_IAM_MASTER_KEY`. That includes the canary user. The nodes now start through `iam-key-entrypoint.sh` (the same
+wrapper as the base stacks), which reads the key from the secret file `iam_master_key` and exports it to the server
+process only, so it is not in `docker inspect`. The image is not modified. The file is 48 random hex characters;
+keep a copy apart from the data, because drives without the key cannot be read back as users.
+
+Check, on the test stack, with the canary user's secret key as the known value. The IAM record is erasure coded, so
+no drive holds the whole key; the check looks for each of six 8 character pieces of the key in plain text on any of
+the four drives. Before (no key): 6 of 6 pieces found, and the record in the file starts with the readable JSON
+`{"version":1,"credentials":{"accessKey":"...","secretKey":"..."`. After (key set): 0 of 6. The environment of the
+node container shows no `RUSTFS_IAM_MASTER_KEY` value either way.
+
+### Forwarded addresses (aws:SourceIp)
+
+RustFS 1.0.7 believes `X-Forwarded-For` and `Forwarded` from any private address by default, so a client that
+reaches a node directly can claim any source address and pass a policy with an `aws:SourceIp` condition. Through
+HAProxy that was already refused (the proxy sees the client's own address). Now:
+
+- Nodes run with `RUSTFS_TRUSTED_PROXY_IMPLEMENTATION=legacy` and `RUSTFS_TRUSTED_PROXY_NETWORKS` set to loopback and
+  HAProxy's fixed address only (the 1.0.7 default ignores that list).
+- HAProxy deletes `X-Forwarded-For` and `Forwarded` from the client request before `option forwardfor` adds its own.
+- The nodes sit on a separate `backend` network with HAProxy at a fixed address. Applications join `storage`, which
+  has HAProxy only, so they cannot reach a node at all. The canary shares HAProxy's namespace and keeps its access.
+  Docker gives the other containers addresses from the upper half of the backend range, so the fixed address cannot be
+  taken by a node that starts first. Set `MITIG_BACKEND_SUBNET`, `MITIG_BACKEND_RANGE` and `MITIG_HAPROXY_IP` with
+  `compose.subnet.yaml`.
+
+Test (`tests/s3tool.py ipcheck`): a user may read one object only from 203.0.113.0/24; the request carries a spoofed
+`X-Forwarded-For: 203.0.113.5`. Before: through the proxy 403, straight to a node 200 (bypassed). After: through the proxy
+403; straight to a node from the application network, no connection at all (the name does not resolve); straight to a
+node from a container on the backend network (not HAProxy), 403. On the encrypted stack (its own nodes already ran in
+legacy mode with the proxy address): 403 both ways. That stack still puts applications and nodes on one network
+(`edge`), so a direct connection is possible there but harmless for this attack; separating them is a change in that
+stack's compose files.
+
+Regression after the network change (plain stack): 2 nodes stopped, 14 failed PUTs, all fast (longest 0.8 s); 20 reloads
+under load, 0 failed of 27,191 requests.
 
 ## 1. Writes fail while `/health/ready` says 200
 
@@ -94,7 +135,7 @@ Measured, `tests/test-write-quorum.sh`, a load of one PUT, GET and DELETE per po
 | 3 | 146 | 149 | 3.5 s | 4.4 s |
 
 The table is from the first version of the canary. After the hardening below, the runs were repeated (the
-the test host was busier, so timings vary by a few seconds): 1 node stopped, 0 and 1 failed PUTs; 2 nodes, 7, 11 and
+test host was busier, so timings vary by a few seconds): 1 node stopped, 0 and 1 failed PUTs; 2 nodes, 7, 11 and
 19 (longest wait 5.1 s, 7.5 s, 2.0 s); 3 nodes, 110. The same picture: no loss with one node, and with two or
 three the failures are fast proxy answers except for the first request or two.
 
@@ -232,6 +273,58 @@ another KMS endpoint before the circuit opens). The alerts are `RustFSKmsCircuit
 `RustFSFrontend5xxBurst` (client view). The test stack has no KMS backend, so the 31 s figure comes from the
 acceptance run, not from this layer. The optional SSE canary (`CANARY_SSE`) exports `rustfs_canary_sse_ok` for an
 encrypted PUT and GET per node.
+
+## Combined with the encrypted stack (TLS on every hop)
+
+`docker-compose.encrypted.yaml` and `haproxy/haproxy-mitigated-tls.cfg` put the mitigations on top of the
+encryption branch's distributed stack, which keeps its TLS frontend, verified TLS to every node and per-server
+curves. Use it through that stack's extra-file hook:
+
+```
+scripts/prepare-secrets.sh /path/to/secrets --group 10443        # the stack's ENC_SECRET_GID
+cd deploy/encryption
+MITIG_SECRETS_DIR=/path/to/secrets \
+ENC_EXTRA_COMPOSE_FILES="../mitigations/docker-compose.encrypted.yaml" ./stack.sh up distributed
+```
+
+What it changes: HAProxy runs the TLS variant of the configuration (same `ENC_*` variables as the stack's own
+file, plus write routing, seamless reload and the token-protected metrics), the nodes get the IAM master key, and
+the canary and its init service join. The canary connects to the nodes over HTTPS with `CANARY_SCHEME=https` and
+`CANARY_CA_FILE`. The certificate chain and the node name are always verified, there is no option to skip that, and
+a missing CA file stops the canary at start. Its answer to HAProxy stays plain HTTP on loopback, so the write
+backend's check uses `no-check-ssl` while the traffic to the node stays verified TLS. Reload with
+`COMPOSE_CMD="./stack.sh compose distributed"` and `HAPROXY_CONFIG_FILES` set as described in the overlay header.
+HAProxy's own metrics port now needs the token. With the stack's observability switch (`ENC_OBS=1`), also add
+`docker-compose.encrypted.obs.yaml`: it mounts `observability/prometheus-mitigated.yml` and the token file into
+Prometheus, with a job for HAProxy and one for `/canary/metrics`. No change is needed in the encryption stack. The
+configuration is checked with `promtool check config`; I did not run the full observability stack for this.
+
+Tested on that stack (tip b9dbcd5db of the encryption branch, hybrid TLS mode, SSE-S3 through OpenBao, four nodes
+with four drive directories each):
+
+- All hops verified: the canary reached the nodes over HTTPS and created its user through the admin API over TLS.
+  With a CA file that does not match, the canary stays down with `SSLCertVerificationError` and never reports a
+  node as writable. With `CANARY_SCHEME=https` and no CA file it refuses to start.
+- Two nodes stopped (three runs): writes got the immediate 503 from HAProxy 4 to 9 s after the stop and until the
+  nodes were back (all 175 polls in the degraded reload test, 3 ms each, never reached RustFS).
+- One node stopped (a RustFS behavior, not caused by this layer): 9 failed PUTs of 61 polls. One was a 1.1 s
+  disconnect 6.2 s after the stop. The other eight came about 19 s after the stopped node was started again
+  (it restarted at 37.6 s, the failures were at 56 to 60 s): a DELETE got 503 from RustFS itself, and for about
+  2 s the canary saw every node refuse writes, so HAProxy answered PUT with the immediate 503 and then went
+  back to 200. A node that rejoins briefly made the whole cluster refuse writes. Clients need the retry
+  behavior in the KMS guidance for this too.
+- Reads with two nodes down: a GET fails on this layout (106 to 131 failed GETs per run), unlike the four-drive
+  plain stack where reads survive. The stack has 4 nodes with 4 drive directories each, 16 drives in one erasure
+  set. Reads survived 4 lost drives (one node) and failed at 8 (two nodes), so the parity is at least 4 and below 8.
+  With the usual default of 4 for a 16-drive set (the stack does not set it, and I did not read it back), read
+  and write quorum are both 12 of 16 drives: one node down leaves exactly 12, no slack for any other hiccup, and
+  two nodes down leaves 8, below both quorums. The plain stack's set is 2 data and 2 parity drives (one per node),
+  so reads need 2 of 4 and writes need 3 of 4 (data equals parity, so write quorum is one higher): two nodes down
+  keeps reads and loses writes, which is the case the canary is built for.
+- 20 reloads under load through the stack's own compose wrapper: 0 failed of 10,158 requests (new connection per
+  request) and 0 failed of 15,336 (keep-alive). Each reload takes about 13 s through `stack.sh`, so the run is slow;
+  the requests were not.
+- The 80 connection flood and canary kill tests were run on the plain stack only; the canary code is the same.
 
 ## Summary of what needs a RustFS change
 

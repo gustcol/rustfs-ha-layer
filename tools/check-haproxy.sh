@@ -50,7 +50,7 @@ for entry in "${STACKS[@]}"; do
   if [[ "${envfn}" == env_encryption* ]]; then
     # Keep the deploy/ layout: overrides refer to sibling directories (../hardening).
     mkdir -p "${work}/${id}"
-    cp -R "${root}/deploy/encryption" "${root}/deploy/hardening" "${work}/${id}/"
+    cp -R "${root}/deploy/encryption" "${root}/deploy/hardening" "${root}/deploy/mitigations" "${work}/${id}/"
     copy="${work}/${id}/${dir#deploy/}"
     rm -rf "${copy}/certs" "${copy}/secrets"
     "${copy}/gen-certs.sh" >/dev/null

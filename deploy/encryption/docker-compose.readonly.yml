@@ -37,6 +37,10 @@ x-rustfs-env: &rustfs-env
   RUSTFS_KMS_DEFAULT_KEY_ID: "${ENC_KMS_KEY:-rustfs-sse}"
   # Seconds between the synthetic KMS probes (minimum 5, default 60). See docs/ENCRYPTION.md.
   RUSTFS_KMS_PROBE_INTERVAL_SECS: "${ENC_KMS_PROBE_SECS:-60}"
+  # IAM master key: iam-key-entrypoint.sh reads it from this file and sets RUSTFS_IAM_MASTER_KEY for
+  # the server process only, so it is not in `docker inspect`. With it RustFS stores IAM users (secret
+  # keys included), service accounts and policies encrypted on the data drives; without it as plain JSON.
+  RUSTFS_IAM_MASTER_KEY_FILE: /run/iam/iam_master_key
 
   RUSTFS_VOLUMES: "/data"
 
@@ -53,6 +57,10 @@ x-rustfs-base: &rustfs-base
   # brings it back (Docker backs off between attempts) and Compose starts it only once OpenBao is
   # unsealed (its healthcheck). required: false because the KMS services exist only with SSE-S3.
   restart: unless-stopped
+  # Wrapper around the image's own entrypoint (the image stays unmodified). It refuses to start when
+  # the IAM key file is missing or short.
+  entrypoint: ["/bin/sh", "/iam-key-entrypoint.sh", "--image-entrypoint"]
+  command: ["rustfs"]
   depends_on:
     openbao:
       condition: service_healthy
@@ -125,6 +133,8 @@ services:
       - shared-data:/data
       - ./certs/writer:/tls:ro
       - ./secrets/root:/run/secrets:ro
+      - ./secrets/iam:/run/iam:ro
+      - ./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro
       - ./secrets/${ENC_SUFFIX}/kms-writer:/run/kms:ro
     deploy:
       resources:
@@ -143,6 +153,8 @@ services:
       - shared-data:/data
       - ./certs/replica0:/tls:ro
       - ./secrets/root-replica:/run/secrets:ro
+      - ./secrets/iam:/run/iam:ro
+      - ./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro
       - ./secrets/${ENC_SUFFIX}/kms-reader:/run/kms:ro
     depends_on:
       writer:
@@ -164,6 +176,8 @@ services:
       - shared-data:/data
       - ./certs/replica1:/tls:ro
       - ./secrets/root-replica:/run/secrets:ro
+      - ./secrets/iam:/run/iam:ro
+      - ./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro
       - ./secrets/${ENC_SUFFIX}/kms-reader:/run/kms:ro
     depends_on:
       writer:
@@ -185,6 +199,8 @@ services:
       - shared-data:/data
       - ./certs/replica2:/tls:ro
       - ./secrets/root-replica:/run/secrets:ro
+      - ./secrets/iam:/run/iam:ro
+      - ./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro
       - ./secrets/${ENC_SUFFIX}/kms-reader:/run/kms:ro
     depends_on:
       writer:
@@ -206,6 +222,8 @@ services:
       - shared-data:/data
       - ./certs/replica3:/tls:ro
       - ./secrets/root-replica:/run/secrets:ro
+      - ./secrets/iam:/run/iam:ro
+      - ./iam-key-entrypoint.sh:/iam-key-entrypoint.sh:ro
       - ./secrets/${ENC_SUFFIX}/kms-reader:/run/kms:ro
     depends_on:
       writer:

@@ -139,7 +139,15 @@ if [ "$leak" = 0 ]; then pass "no credential value appears in docker inspect out
 env_keys=$(docker exec "$node" sh -c 'env | grep -cE "^RUSTFS_(ACCESS|SECRET)_KEY=" || true')
 if [ "$env_keys" = 0 ]; then pass "RustFS: no RUSTFS_ACCESS_KEY or RUSTFS_SECRET_KEY variable at all" "0 variables"; else fail "credential variables present" "$env_keys"; fi
 sfile=$(docker exec "$node" sh -c 'ls -l /run/secrets | tail -n +2 | wc -l')
-if [ "$sfile" = 2 ]; then pass "RustFS: credentials delivered as 2 files under /run/secrets" "2 files"; else fail "secret files" "$sfile"; fi
+# Two credential files, plus the IAM master key file when the base layer has the IAM key feature.
+expected_files=2
+if docker exec "$node" test -e /run/secrets/iam_master_key; then expected_files=3; fi
+if [ "$sfile" = "$expected_files" ]; then pass "RustFS: secrets delivered as $expected_files files under /run/secrets" "$sfile files"; else fail "secret files" "$sfile, expected $expected_files"; fi
+if [ "$expected_files" = 3 ]; then
+    kmode=$(docker exec "$node" stat -c %a /run/secrets/iam_master_key)
+    if [ "$kmode" = 640 ]; then pass "RustFS: the IAM master key file is mode 640 (group read only)" "$kmode"; else fail "IAM master key file mode" "$kmode"; fi
+    if docker exec "$node" sh -c 'env | grep -q "^RUSTFS_IAM_MASTER_KEY"'; then fail "IAM master key in the exec environment" "present"; else pass "RustFS: the IAM master key is not in the container environment" "absent"; fi
+fi
 expect_denied "RustFS: the secret files are read-only" "$node" 10001 'echo x >> /run/secrets/rustfs_secret_key' 'read-only|permission denied'
 
 echo "--- 6. network exposure"

@@ -1,8 +1,10 @@
 # Used together with helm/rustfs-ha/values-production.yaml, which carries the digest-pinned
-# image. Adds what an operator must supply (credentials and the certificate issuer) and enables
+# image. Adds what an operator must supply (credentials, the IAM master key and the certificate issuer) and enables
 # the HA alert rules.
 secret:
   existingSecret: rustfs-credentials
+iamMasterKey:
+  existingSecret: rustfs-iam-master-key
 ingress:
   tls:
     certManager:

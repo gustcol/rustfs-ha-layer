@@ -32,11 +32,30 @@ x-rustfs-env: &rustfs-env
   RUSTFS_ACCESS_KEY: "${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY}"
   RUSTFS_SECRET_KEY: "${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY}"
   RUSTFS_OBS_LOGGER_LEVEL: "error"
+  # Only loopback and the HAProxy container (fixed address) may set the client address through forwarding
+  # headers. The 1.0.7 default ("simple") trusts them from ANY private address and ignores the list, so
+  # any container on the network could spoof an address that an aws:SourceIp policy trusts. "legacy"
+  # honors the list. Older images ignore both variables and trust loopback only.
+  RUSTFS_TRUSTED_PROXY_IMPLEMENTATION: "legacy"
+  RUSTFS_TRUSTED_PROXY_NETWORKS: "127.0.0.1,::1,${RUSTFS_PROXY_IP:-198.18.251.250}/32"
 
 x-rustfs-base: &rustfs-base
   image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2}
   environment: *rustfs-env
   restart: unless-stopped
+  # IAM master key: the wrapper reads it from the secret file, so it never appears in "docker inspect".
+  # A file secret is a bind mount, so uid/gid/mode options would be ignored. The key file is mode 640 on
+  # the host and the container reads it through the file's group (RUSTFS_IAM_KEY_GID, see the README).
+  entrypoint: ["/bin/sh", "/iam-key-entrypoint.sh", "--image-entrypoint"]
+  command: ["rustfs"]
+  group_add:
+    - "${RUSTFS_IAM_KEY_GID:?set RUSTFS_IAM_KEY_GID to the group id of the key file, for example: id -g}"
+  secrets:
+    - iam_master_key
+  configs:
+    - source: iam_key_entrypoint
+      target: /iam-key-entrypoint.sh
+      mode: 0555
   security_opt:
     - no-new-privileges:true
   # The container default soft limit is 1024. With it, RustFS logs "std fd cache disabled: RLIMIT_NOFILE soft
@@ -95,7 +114,8 @@ services:
       replica3:
         condition: service_healthy
     networks:
-      - test-readonly
+      test-readonly:
+        ipv4_address: "${RUSTFS_PROXY_IP:-198.18.251.250}"
     deploy:
       resources:
         limits:
@@ -149,9 +169,23 @@ services:
       writer:
         condition: service_healthy
 
+# The IAM master key file (see README, "IAM master key"). A file next to this one by default.
+secrets:
+  iam_master_key:
+    file: ${RUSTFS_IAM_MASTER_KEY_FILE:-./.iam-master-key}
+
+configs:
+  iam_key_entrypoint:
+    file: ./iam-key-entrypoint.sh
+
 volumes:
   shared-data:
 
 networks:
   test-readonly:
     driver: bridge
+    # Fixed subnet so that the HAProxy address is known: the nodes trust forwarding headers from it only.
+    # Change RUSTFS_NET_SUBNET and RUSTFS_PROXY_IP together if the range is taken on your host.
+    ipam:
+      config:
+        - subnet: "${RUSTFS_NET_SUBNET:-198.18.251.0/24}"

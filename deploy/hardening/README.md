@@ -14,7 +14,8 @@ The full description, the threat model and the test evidence are in
 | `apparmor/rustfs-hardening-default` | The stock Docker AppArmor profile plus one unix socket rule. Needed only on hosts where the stock profile blocks the server (see the document, section on host differences). |
 | `docker-compose.hardening.apparmor.*.yaml` | Select that profile. `compose.sh` adds them when `RUSTFS_APPARMOR_PROFILE` is set. |
 | `docker-compose.baseline.root.yaml` | Test aid: forces the base nodes to root so the migration to the override can be tested. |
-| `encryption/docker-compose.hardening.monitoring.yml` | Override for the Collector, Prometheus and Grafana joined to the encrypted stack (used together with the file below, after the monitoring services' own file). |
+| `encryption/docker-compose.hardening.monitoring.yml` | Override for the stack's own monitoring switch (`ENC_OBS=1`: `otel-collector` and `prometheus`). Needs only the stack's shipped files. |
+| `encryption/docker-compose.hardening.monitoring-grafana.yml` | Override for the Collector, Prometheus and Grafana of a separate monitoring stack joined to the encrypted stack (used after the monitoring services' own file). |
 | `encryption/docker-compose.hardening.distributed.yml` | Override for the encrypted distributed stack in `deploy/encryption` (run it with `scripts/hardening/encryption-test.sh` or as described under "Encrypted stack and monitoring"). |
 | `docker-compose.baseline.apparmor.yaml` | Test aid for comparing against the unhardened base file on such hosts. |
 | `helm/values-hardening.yaml`, `helm/networkpolicy-example.yaml` | The same controls for the Helm chart. |
@@ -74,7 +75,8 @@ a copy of important data before you try it on a real deployment.
 | `gen-secrets.sh` | Creates the secret files and a 0600 `client.env` for test clients. |
 | `compose.sh` | Runs `docker compose` for a layout with the override, project name and secrets directory set. `--baseline` runs the unhardened base file. |
 | `audit.sh` | Read-only audit of a running project against the profile. PASS or FAIL per container and check. |
-| `config-check.sh` | The same rules applied to the rendered compose model, without starting anything. |
+| `config-check.sh` | The same rules applied to the rendered compose model, without starting anything. Needs a merged tree (base layer plus this layer); it reports SKIPPED and exits 0 when the base compose files are missing. |
+| `grafana-secret.sh` | Sets mode 0640 on the Grafana password file and prints its group id for `GRAFANA_SECRET_GID`; fails closed. |
 | `smoke.sh`, `resilience.sh`, `negative.sh`, `bench.sh` | S3 smoke test, restart and node-kill test, negative tests of each control, short performance workload. |
 | `run-host-test.sh` | Runs all of the above on one Docker host and cleans up. |
 | `encryption-test.sh` | Starts the encrypted stack from a copy of the `deploy/encryption` directory through its `ENC_EXTRA_COMPOSE_FILES` hook, audits it, runs the negative tests, the smoke test over TLS and an environment scan. |
@@ -97,9 +99,31 @@ ENC_EXTRA_COMPOSE_FILES="docker-compose.hardening.distributed.yml" ./stack.sh up
 
 The override uses what the stack already provides. HAProxy's stats login is the stack's own hashed userlist
 (`secrets/stats/userlist.cfg`), so no plaintext password reaches the container, and the Grafana admin password is the
-monitoring stack's own secret file read with `$__file{}`. With monitoring, copy `docker-compose.hardening.monitoring.yml`
-too and list it last, after the file that defines the monitoring services:
-`ENC_EXTRA_COMPOSE_FILES="docker-compose.hardening.distributed.yml <monitoring file> docker-compose.hardening.monitoring.yml"`.
+monitoring stack's own secret file read with `$__file{}` (that case uses the `-grafana` file, see below).
+
+With the stack's own monitoring switch, copy `docker-compose.hardening.monitoring.yml` next to the other one and list it after it.
+It matches the services and networks the switch ships (`otel-collector`, `prometheus`, `otlp`, `mon`), so no other file is needed:
+
+```bash
+cd deploy/encryption
+cp ../hardening/encryption/docker-compose.hardening.*.yml .
+./stack.sh init
+ENC_OBS=1 ENC_EXTRA_COMPOSE_FILES="docker-compose.hardening.distributed.yml docker-compose.hardening.monitoring.yml" ./stack.sh up distributed
+```
+
+The stack makes `otlp` and `mon` internal, so the nodes, which join `otlp`, have no route out. Nothing is published; to query Prometheus
+run a container on the `<project>_mon` network (`scripts/pq/obs-check.sh` does). Use the file only together with `ENC_OBS=1`: without
+it there is no `prometheus` service and compose refuses the file. To join a separate monitoring stack that defines Grafana too, use
+`docker-compose.hardening.monitoring-grafana.yml` instead, listed last, after the file that defines those services:
+`ENC_EXTRA_COMPOSE_FILES="docker-compose.hardening.distributed.yml <monitoring file> docker-compose.hardening.monitoring-grafana.yml"`.
+That file needs `GRAFANA_SECRET_GID`: Compose file secrets are bind mounts, so the mode of `secrets/grafana_admin_password` is whatever
+`prepare.sh` left (0644 when run as a regular user). Run `export GRAFANA_SECRET_GID=$(scripts/hardening/grafana-secret.sh <that file>)`
+first; it sets 0640 and prints the group id that the override adds to Grafana, and it fails (so compose refuses to start) if the mode
+cannot be set. It also adds an internal `hap` network joined only by HAProxy and Prometheus, so the `haproxy` scrape job works. Prometheus
+listens on its address in `obs` only (`--web.listen-address`), so HAProxy cannot reach its API on 9090. That needs fixed addresses: set
+`MON_OBS_SUBNET` (a free /24) and `MON_PROM_IP` (an address in it); compose refuses to start without them. The admin API, lifecycle API,
+remote-write receiver and OTLP receiver stay off. HAProxy's exporter listener itself (`bind *:8405` in the stack's configuration) is also
+reachable from the RustFS nodes on `edge`; it serves only metrics and only to private addresses.
 Networks: `edge` and `kms` become internal and a new `pub` network, joined only by HAProxy, carries the published TLS port.
 
 `scripts/hardening/encryption-test.sh` does exactly this on a scratch copy and then audits, runs the negative tests,

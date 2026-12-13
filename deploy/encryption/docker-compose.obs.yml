@@ -10,7 +10,13 @@ services:
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
-    networks: [otlp, mon]
+    networks:
+      otlp:
+        ipv4_address: "${ENC_OTLP_IP:?run ./stack.sh up}"
+      mon: {}
+    environment:
+      # The OTLP receiver binds this address only (see observability/otel-collector.yaml).
+      ENC_OTLP_IP: "${ENC_OTLP_IP:?run ./stack.sh up}"
     volumes:
       - ./observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
     restart: unless-stopped
@@ -45,8 +51,19 @@ services:
 
 # otlp: RustFS nodes and the collector only (metrics push). mon: collector, Prometheus and the
 # HAProxy exporter (scrape). Prometheus is therefore not on any network with the S3 ports or OpenBao.
+# Both networks are internal: no container on them has a route out, so a node attached to otlp keeps
+# the outside closed. Nothing is published. To query Prometheus, run a container on the mon network
+# (docker run --network <project>_mon ... curl http://prometheus:9090), as scripts/pq/obs-check.sh does.
 networks:
   otlp:
     name: "${COMPOSE_PROJECT_NAME}_otlp"
+    internal: true
+    ipam:
+      config:
+        - subnet: "${ENC_OTLP_SUBNET:?run ./stack.sh up}"
   mon:
     name: "${COMPOSE_PROJECT_NAME}_mon"
+    internal: true
+    ipam:
+      config:
+        - subnet: "${ENC_MON_SUBNET:?run ./stack.sh up}"

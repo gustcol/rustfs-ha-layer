@@ -13,9 +13,11 @@ project=${MITIG_PROJECT:?}
 net=${MITIG_NETWORK:?}
 secrets=${MITIG_SECRETS_DIR:?}
 n=${1:-5}
+# shellcheck disable=SC2059  # the format comes from the environment on purpose
+node_name() { printf "${MITIG_NODE_FMT:-%s-node%s-1}" "$project" "$1"; }
 tool() { "$here/run-tool.sh" "$net" "$secrets" "$@"; }
 
-docker kill "${project}-node2-1" "${project}-node3-1" >/dev/null
+docker kill "$(node_name 2)" "$(node_name 3)" >/dev/null
 sleep 30
 echo "steady, two nodes down: $(tool ops)"
 log=$(mktemp)
@@ -30,4 +32,4 @@ wait "$watcher" || true
 echo "states seen while reloading $n times (two nodes down):"
 sed 's/^[0-9.]* /  /' "$log"
 rm -f "$log"
-docker start "${project}-node2-1" "${project}-node3-1" >/dev/null
+docker start "$(node_name 2)" "$(node_name 3)" >/dev/null

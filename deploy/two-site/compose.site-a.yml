@@ -12,16 +12,30 @@ name: rustfsha-twosite
 
 services:
   rustfs-a:
-    image: rustfs/rustfs:1.0.7
+    image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
     container_name: rustfsha-twosite-a
+    # The IAM master key is read from the TLS volume by this wrapper and exported
+    # for the RustFS process only, so it is not part of the container configuration
+    # (docker inspect). The image is unmodified; it fails closed if the key is missing.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        [ -s /opt/tls/iam-master.key ] || { echo "missing /opt/tls/iam-master.key" >&2; exit 1; }
+        RUSTFS_IAM_MASTER_KEY=$$(cat /opt/tls/iam-master.key)
+        [ "$${#RUSTFS_IAM_MASTER_KEY}" -ge 32 ] || { echo "IAM master key shorter than 32 characters" >&2; exit 1; }
+        export RUSTFS_IAM_MASTER_KEY
+        exec /etc/rustfs/entrypoint.sh "$$@"
+      - --
+    command: ["rustfs"]
     user: "10001:10001"
     restart: "no"
     security_opt:
       - "no-new-privileges:true"
-      # Hosts whose AppArmor profile denies the unix sockets the runtime needs
-      # (container exits at startup with "failed to create UnixStream") can set
-      # EXTRA_SECURITY_OPT=apparmor=unconfined for this container only.
-      - "${EXTRA_SECURITY_OPT:-no-new-privileges=true}"
+      # Confined by the custom profile in apparmor/ (the stock Docker profile plus a
+      # `unix,` rule). deploy.sh loads it. Override the name with APPARMOR_PROFILE;
+      # never use unconfined.
+      - "apparmor=${APPARMOR_PROFILE:-rustfs-hardening-default}"
     cap_drop:
       - ALL
     cpus: ${RUSTFS_CPUS:-2}
@@ -37,9 +51,15 @@ services:
       RUSTFS_TLS_PATH: /opt/tls
       RUSTFS_OBS_LOGGER_LEVEL: info
       RUSTFS_OBS_LOG_DIRECTORY: /logs
+      # Root credential and IAM key come from files in the TLS volume, so nothing
+      # secret is part of the container configuration (docker inspect).
+      RUSTFS_ACCESS_KEY_FILE: /opt/tls/root-access-key
+      RUSTFS_SECRET_KEY_FILE: /opt/tls/root-secret-key
+      # No proxy sits in front of the nodes (the inter-site relay is plain TCP and
+      # adds no headers): trust forwarding headers from loopback only.
+      RUSTFS_TRUSTED_PROXY_IMPLEMENTATION: legacy
+      RUSTFS_TRUSTED_PROXY_NETWORKS: "127.0.0.1,::1"
     env_file:
-      # RUSTFS_ACCESS_KEY / RUSTFS_SECRET_KEY, generated on the server, mode 600
-      - ${TWOSITE_HOME:?set TWOSITE_HOME}/creds/a-root.compose.env
       # optional tuning overrides, for example RUSTFS_REPL_* values
       - path: ${TWOSITE_HOME}/etc/extra-a.env
         required: false

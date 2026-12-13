@@ -411,3 +411,61 @@ readinessProbe:
   failureThreshold: {{ .Values.readinessProbe.failureThreshold | default 3 }}
 {{- end }}
 {{- end -}}
+
+{{/*
+IAM master key (RUSTFS_IAM_MASTER_KEY). RustFS stores IAM users, service accounts and policies
+encrypted only when this key is set. The chart never puts the key in the environment, where it
+would show up in "kubectl get pod -o yaml" and in the Pod spec. It mounts the key as a file and
+starts the server through a small wrapper that reads the file and execs /usr/bin/rustfs.
+*/}}
+{{- define "rustfs.iamMasterKey.secretName" -}}
+{{- if .Values.iamMasterKey.existingSecret }}
+{{- .Values.iamMasterKey.existingSecret }}
+{{- else }}
+{{- printf "%s-iam-master-key" (include "rustfs.fullname" .) }}
+{{- end }}
+{{- end }}
+
+{{- define "rustfs.iamMasterKey.entrypointName" -}}
+{{- printf "%s-iam-key-entrypoint" (include "rustfs.fullname" .) }}
+{{- end }}
+
+{{/* Fail early on a missing or weak key. Included once from iam-master-key.yaml. */}}
+{{- define "rustfs.iamMasterKey.validate" -}}
+{{- if .Values.iamMasterKey.enabled }}
+{{- if and (not .Values.iamMasterKey.existingSecret) (not .Values.iamMasterKey.key) }}
+{{- fail "iamMasterKey.enabled=true needs iamMasterKey.existingSecret (a Secret you control, recommended) or iamMasterKey.key. Without a master key RustFS writes IAM user secret keys to the data drives in plain text. Generate one with: openssl rand -hex 32" }}
+{{- end }}
+{{- if and (not .Values.iamMasterKey.existingSecret) (lt (len .Values.iamMasterKey.key) 32) }}
+{{- fail "iamMasterKey.key must be at least 32 characters. Generate one with: openssl rand -hex 32" }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "rustfs.iamMasterKey.volumeMounts" -}}
+{{- if .Values.iamMasterKey.enabled }}
+- name: iam-master-key
+  mountPath: /run/secrets
+  readOnly: true
+- name: iam-key-entrypoint
+  mountPath: /opt/rustfs-iam
+  readOnly: true
+{{- end }}
+{{- end }}
+
+{{- define "rustfs.iamMasterKey.volumes" -}}
+{{- if .Values.iamMasterKey.enabled }}
+- name: iam-master-key
+  secret:
+    secretName: {{ include "rustfs.iamMasterKey.secretName" . }}
+    # Readable by the pod group (podSecurityContext.fsGroup), not by other users of the node.
+    defaultMode: 0440
+    items:
+      - key: {{ .Values.iamMasterKey.existingSecretKey | default "iam-master-key" }}
+        path: iam_master_key
+- name: iam-key-entrypoint
+  configMap:
+    name: {{ include "rustfs.iamMasterKey.entrypointName" . }}
+    defaultMode: 0555
+{{- end }}
+{{- end }}

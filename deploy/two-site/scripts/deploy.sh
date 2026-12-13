@@ -17,11 +17,13 @@ compose_dir=$(cd "$here/.." && pwd)
 
 push_tree() { # HOST
   local host=$1
-  ssh "${SSH_OPTS[@]}" "$host" "mkdir -p \"\$HOME/$REMOTE_DIR\"/{scripts,compose,tls,creds} && chmod 700 \"\$HOME/$REMOTE_DIR\" \"\$HOME/$REMOTE_DIR/creds\" \"\$HOME/$REMOTE_DIR/tls\""
+  ssh "${SSH_OPTS[@]}" "$host" "mkdir -p \"\$HOME/$REMOTE_DIR\"/{scripts,compose,tls,creds,apparmor} && chmod 700 \"\$HOME/$REMOTE_DIR\" \"\$HOME/$REMOTE_DIR/creds\" \"\$HOME/$REMOTE_DIR/tls\""
   COPYFILE_DISABLE=1 tar -C "$here" -cf - --exclude '__pycache__' . |
     ssh "${SSH_OPTS[@]}" "$host" "tar -C \"\$HOME/$REMOTE_DIR/scripts\" -xf -"
-  COPYFILE_DISABLE=1 tar -C "$compose_dir" -cf - compose.site-a.yml compose.site-b.yml policies |
+  COPYFILE_DISABLE=1 tar -C "$compose_dir" -cf - compose.site-a.yml compose.site-b.yml compose.kms-a.yml compose.kms-b.yml policies |
     ssh "${SSH_OPTS[@]}" "$host" "tar -C \"\$HOME/$REMOTE_DIR/compose\" -xf -"
+  COPYFILE_DISABLE=1 tar -C "$compose_dir/apparmor" -cf - rustfs-hardening-default |
+    ssh "${SSH_OPTS[@]}" "$host" "tar -C \"\$HOME/$REMOTE_DIR/apparmor\" -xf -"
 }
 
 push_tls() { # HOST SITE
@@ -47,11 +49,14 @@ up() {
   push_tree "$HOST_B"
   push_tls "$HOST_A" a
   push_tls "$HOST_B" b
-  ra env "EXTRA_SECURITY_OPT=${EXTRA_SECURITY_OPT_A:-no-new-privileges=true}" \
+  ra env "APPARMOR_PROFILE=${APPARMOR_PROFILE_A:-rustfs-hardening-default}" \
     scripts/server/prepare-site.sh a "$LAN_IP_A" "$LAN_IP_A" "$LAN_IP_B" "$RELAY_GW"
-  rb env "EXTRA_SECURITY_OPT=${EXTRA_SECURITY_OPT_B:-no-new-privileges=true}" \
+  rb env "APPARMOR_PROFILE=${APPARMOR_PROFILE_B:-rustfs-hardening-default}" \
     scripts/server/prepare-site.sh b "$LAN_IP_B" "$LAN_IP_A" "$LAN_IP_B" "$RELAY_GW"
   copy_creds
+  # load the confined profile on each host before the containers start
+  [ "${APPARMOR_PROFILE_A:-rustfs-hardening-default}" = rustfs-hardening-default ] && ra scripts/server/apparmor-load.sh load
+  [ "${APPARMOR_PROFILE_B:-rustfs-hardening-default}" = rustfs-hardening-default ] && rb scripts/server/apparmor-load.sh load
   ra bash -c "printf 'LISTEN_HOST=%s\nLISTEN_PORT=%s\nTARGET_HOST=%s\nTARGET_PORT=%s\n' '$RELAY_GW' '$RELAY_PORT_A' '$LAN_IP_B' '$S3_PORT' > etc/relay.env"
   rb bash -c "printf 'LISTEN_HOST=%s\nLISTEN_PORT=%s\nTARGET_HOST=%s\nTARGET_PORT=%s\n' '$RELAY_GW' '$RELAY_PORT_B' '$LAN_IP_A' '$S3_PORT' > etc/relay.env"
   site_ctl a up

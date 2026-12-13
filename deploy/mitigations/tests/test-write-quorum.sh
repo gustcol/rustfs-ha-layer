@@ -18,6 +18,9 @@ hold=${HOLD_SECONDS:-30}
 pre=${PRE_SECONDS:-6}
 post=${POST_SECONDS:-30}
 
+# Container name of node N. The encrypted stack names them <project>-node<N>: MITIG_NODE_FMT='%s-node%s'.
+# shellcheck disable=SC2059  # the format comes from the environment on purpose
+node_name() { printf "${MITIG_NODE_FMT:-%s-node%s-1}" "$project" "$1"; }
 tool() { "$here/run-tool.sh" "$net" "$secrets" "$@"; }
 now() { date +%s.%N; }
 
@@ -39,7 +42,7 @@ wait_steady() {
 
 for k in "${counts[@]}"; do
   echo "=== $k node(s) stopped ==="
-  for n in 0 1 2 3; do docker start "${project}-node${n}-1" >/dev/null 2>&1 || true; done
+  for n in 0 1 2 3; do docker start "$(node_name "$n")" >/dev/null 2>&1 || true; done
   wait_steady
   total=$((pre + hold + post))
   log=$(mktemp)
@@ -47,7 +50,7 @@ for k in "${counts[@]}"; do
   watcher=$!
   sleep "$pre"
   victims=()
-  for i in $(seq 1 "$k"); do victims+=("${project}-node$((4 - i))-1"); done
+  for i in $(seq 1 "$k"); do victims+=("$(node_name $((4 - i)))"); done
   t_stop=$(now)
   docker kill "${victims[@]}" >/dev/null
   sleep "$hold"

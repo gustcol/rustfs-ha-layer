@@ -43,7 +43,11 @@ printf '%s' "$sk" > "$dir/rustfs_secret_key"
 printf '%s' "$sp" > "$dir/haproxy_stats_password"
 chmod 644 "$dir/rustfs_access_key" "$dir/rustfs_secret_key" "$dir/haproxy_stats_password"
 
+# IAM master key for the base stacks (4e68ee654 and later): mode 0640, read by the container through its group.
+if [ ! -s "$dir/iam_master_key" ]; then (umask 027; rand 32 > "$dir/iam_master_key"); fi
+chmod 640 "$dir/iam_master_key"
+
 printf 'S3_ACCESS_KEY=%s\nS3_SECRET_KEY=%s\nSTATS_PASSWORD=%s\n' "$ak" "$sk" "$sp" > "$dir/client.env"
 chmod 600 "$dir/client.env"
 
-echo "wrote 3 secret files and client.env in $dir (values not shown)"
+echo "wrote 3 secret files, iam_master_key and client.env in $dir (values not shown)"
