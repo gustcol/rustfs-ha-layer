@@ -7,7 +7,7 @@ file	bench/harness/compare.py	perf-harness	perf-harness/compare.py	dir	054b4d1b9
 file	bench/harness/handshake.sh	perf-harness	perf-harness/handshake.sh	dir	9c22889e22f2188b38fa42744b6e5cd7e41442d51ef67256588c11ce0c762b97
 file	bench/harness/lib/common.sh	perf-harness	perf-harness/lib/common.sh	dir	8eac672826f730abcb6e9a0fef78151b65492905abf8c4a8abc3c307f1495b71
 file	bench/harness/manifest.py	perf-harness	perf-harness/manifest.py	dir	036bcca0f9f2e0512af6812778680b0eea8f03b3ba6278f85dea6740558b7e8f
-file	bench/harness/pin.host-a.conf	perf-harness	perf-harness/pin.host-a.conf	dir	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+file	bench/harness/pin.host-a.conf	perf-harness	perf-harness/pin.host-a.conf	dir	dd072f6fc0173ebe006fb1e02a5ed1647562c8cee63dbfcad8f3e0e9c9a6c603
 file	bench/harness/pin.host-b.conf	perf-harness	perf-harness/pin.host-b.conf	dir	38a0d57a7c29150fbf6500d87fba3c66dd41d430852c3cf09d3b8a4176b80932
 file	bench/harness/presign.py	perf-harness	perf-harness/presign.py	dir	3ada9ca1c011d19da37f3c1e301c7bb274f7aa2cef59a589371d0082ae0bf4ed
 file	bench/harness/run.sh	perf-harness	perf-harness/run.sh	dir	b0103e651897ca4a829fe0f25322f1b29c11e400065502aa985345906722bef2
