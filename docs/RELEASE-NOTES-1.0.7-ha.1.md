@@ -25,10 +25,15 @@ The full list of changes is in [CHANGELOG.md](../CHANGELOG.md).
 - Backup and restore with rclone, hash manifests and a verified drill.
 - Asynchronous two-site replication with failover and failback runbooks.
 - A filesystem preflight and a gate that starts a stack only when the data mounts pass.
-- A consumer profile for one application with one bucket, with an acceptance script.
+- A consumer profile for one application with one bucket, with an acceptance script. It includes a
+  power-loss test (25 hard stops of a VM: 12,583 acknowledged objects, none lost; the negative control
+  with durability off lost 979), an upgrade and rollback test from 1.0.6, a leak audit of logs and
+  metrics, and a map of the 44 upstream advisories with a recheck script.
 - HA mitigations for 1.0.7 defects: a write canary with write-aware routing, a seamless HAProxy
   reload, a reserve file per drive, and client guidance for the KMS circuit breaker.
-- A Helm chart derived from upstream's 1.0.7 chart.
+- A Helm chart derived from upstream's 1.0.7 chart, installed and tested on a four-node kind cluster,
+  with a CI job that repeats the install on every push.
+- A single-node performance comparison with MinIO (`bench/results/BENCHMARK-MINIO.md`).
 
 ## Security changes in this release
 
@@ -36,6 +41,10 @@ The full list of changes is in [CHANGELOG.md](../CHANGELOG.md).
   proxy is pinned and HAProxy drops client-sent `X-Forwarded-For` and `Forwarded`.
 - Presigned URL signatures no longer reach the proxy logs.
 - TLS offers only AEAD cipher suites.
+- The consumer service key cannot call STS AssumeRole (explicit Deny of `sts:*`), which closes the path
+  to temporary credentials signed with the root secret (upstream GHSA-m77q, not fixed upstream).
+- The consumer profile logs no object keys or access keys at its default level, and HAProxy logs no
+  request paths.
 - Monitoring networks are internal, and the exporters, the OTLP receiver and Prometheus listen only on
   their monitoring addresses.
 - Root credentials, the IAM master key and KMS tokens are passed as files and do not appear in

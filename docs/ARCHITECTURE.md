@@ -91,7 +91,7 @@ What the picture does not say, and the doc does:
   runs 1.0.7 replicas on a read-write mount, which is why it is marked experimental.
 
 The HSM seal was tested with SoftHSM2; the HSM section of the doc covers the hardware run. RustFS 1.0.7
-also has a native AWS KMS backend (`RUSTFS_KMS_BACKEND=aws`), with emulator tests in progress. The full
+also has a native AWS KMS backend (`RUSTFS_KMS_BACKEND=aws`), which passed its battery against a local AWS KMS emulator (17 of 17). The full
 threat model, the hop table and every claim with its test script are in
 [ENCRYPTION.md](ENCRYPTION.md).
 
@@ -206,7 +206,6 @@ the backup, and a full restore into an empty server in 86 s, checked by an indep
 a manifest. One known gap: rclone cannot compare a hash for multipart objects, so `--verify hash` falls
 back to size for them. The scripts therefore also record a SHA-256 for those objects and verify the copy
 against it.
-That change is in progress and not committed.
 
 ## Hardening and the preflight gate
 

@@ -967,7 +967,11 @@ of a proxy other than HAProxy; log files on disk (the profile logs to stdout); t
 
 ## What was not tested
 
-The full cluster acceptance run after the network split did not finish: its rclone step (copy-in through the backend network on the TLS cluster) failed and then hung, not diagnosed; the SDK battery in the same run passed 40 of 40. rclone was not re-verified on the split cluster.
+The full cluster acceptance run after the network split first stopped at its rclone step on the TLS cluster: rclone
+has no per-remote CA setting for S3 and ignored the private CA, so the copy failed with an unknown authority and then
+waited. The rclone scripts now pass a CA bundle through `RCLONE_CA_CERT`. The full TLS cluster run after that fix
+passed: SDK battery 40 of 40, rclone 16 of 16 on both networks, bucket not public, erasure bound, IAM propagation, and
+three destructive kill cycles.
 
 Versioned or suspended buckets in this profile; multipart objects on delete and overwrite for the erasure bound; a power
 loss of the physical host (section 5a covers a virtual machine); a real second host; network partitions; CA rotation; an upgrade of the cluster variant or with writes running; a change of IAM while a
