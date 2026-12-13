@@ -35,8 +35,9 @@ The checks, with the CI step each one matches:
 
 | Check | What it does |
 | --- | --- |
+| `files` | `tools/check-repo-files.sh`: no file the layer does not need (the `deny` globs in `tools/policy.tsv`, such as `Cargo.*`, `*.rs`, caches, logs, archives, a real `.env`), and no empty, binary, symlinked or oversized (over 1 MiB) file |
 | `shellcheck` | every `*.sh` file and every file with a sh or bash shebang |
-| `tests` | `tools/tests/test-import-layer.sh`, only when the import tools change in a hook |
+| `tests` | `tools/tests/test-import-layer.sh` and `tools/tests/test-check-repo-files.sh`, only when those tools change in a hook |
 | `import-lock` | imported files still match `tools/import/import.lock` |
 | `actionlint` | the workflows, in the pinned image (it bundles its own shellcheck) |
 | `hadolint` | every Dockerfile, with `.hadolint.yaml` |
@@ -47,7 +48,7 @@ The checks, with the CI step each one matches:
 | `helm` | `helm lint` and the template matrix (needs `helm` and `yq` v4) |
 | `private` | `tools/check-private.sh`; set `RUSTFS_HA_POLICY` to a local policy file to include your own terms |
 
-The first seven are the CI Lint job. The others run in other CI jobs, but they fail late and are
+The first eight are the CI Lint job. The others run in other CI jobs, but they fail late and are
 cheap to run early. A hook only runs the checks that apply to the files it sees.
 
 Tool versions and image digests are in `tools/lint/versions.conf`. To bump a tool, change it there

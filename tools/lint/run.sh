@@ -40,7 +40,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=versions.conf
 . "${HERE}/versions.conf"
 
-LINT_SET=(shellcheck tests import-lock dependabot actionlint hadolint links ty)
+LINT_SET=(files shellcheck tests import-lock dependabot actionlint hadolint links ty)
 EXTRA_SET=(compose haproxy promtool helm private)
 ALL_CHECKS=("${LINT_SET[@]}" "${EXTRA_SET[@]}")
 SEP=$'\037'
@@ -59,6 +59,7 @@ usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0
 list_checks() {
   cat <<'LIST'
 check        CI step (Lint job unless noted)
+files        tools/check-repo-files.sh: no denied, empty, binary, oversized or symlinked files
 shellcheck   shellcheck, pinned image, files from tools/list-shell-files.sh logic
 tests        Tool regression tests (make tests)
 import-lock  Imported files match import.lock (make import-lock)
@@ -346,8 +347,9 @@ heavy_has() { # heavy_has COMMAND: is it available where heavy runs?
 # ---------------------------------------------------------------------------------------------
 applies() {
   case "$1" in
+    files) has_script tools/check-repo-files.sh ;;
     shellcheck) [[ ${#SH[@]} -gt 0 ]] ;;
-    tests) has_script tools/tests/test-import-layer.sh && { [[ "${MODE}" == all ]] || files_match '^tools/(import-layer\.sh|import/|tests/|lib/)'; } ;;
+    tests) has_script tools/tests/test-import-layer.sh && { [[ "${MODE}" == all ]] || files_match '^tools/(import-layer\.sh|import/|tests/|lib/|check-repo-files\.sh|policy\.tsv)'; } ;;
     import-lock) has_script tools/check-import-lock.sh ;;
     dependabot) has_script tools/check-dependabot.sh && { [[ "${MODE}" == all ]] || files_match '(^\.github/dependabot\.yml$|Dockerfile|\.ya?ml$|package\.json$|requirements.*\.txt$|pyproject\.toml$)'; } ;;
     actionlint) [[ "${MODE}" == all || ${#WF[@]} -gt 0 ]] && [[ -d "${ROOT}/.github/workflows" ]] ;;
@@ -381,7 +383,8 @@ check_shellcheck() {
   fi
 }
 
-check_tests() { heavy "tools/tests/test-import-layer.sh"; }
+check_files() { (cd "${ROOT}" && tools/check-repo-files.sh); }
+check_tests() { heavy "tools/tests/test-import-layer.sh" && heavy "tools/tests/test-check-repo-files.sh"; }
 check_import_lock() { (cd "${ROOT}" && tools/check-import-lock.sh); }
 check_dependabot() { (cd "${ROOT}" && tools/check-dependabot.sh); }
 

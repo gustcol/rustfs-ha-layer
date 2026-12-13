@@ -40,6 +40,7 @@ targets:
 | `make actionlint` | actionlint on the workflows | Docker |
 | `make python` | `ty check` on the Python files | ty |
 | `make secrets` | gitleaks on the git history | Docker |
+| `make files` | `tools/check-repo-files.sh`: no denied, empty, binary, symlinked or oversized files | none |
 | `make private` | `tools/check-private.sh` | Perl; set `RUSTFS_HA_POLICY` to your local policy |
 | `make helm-upstream` | compares the chart with the published upstream chart | Helm, network |
 | `make integration` | starts the distributed stack and runs the S3 smoke test | Docker, about 4 GB of RAM |

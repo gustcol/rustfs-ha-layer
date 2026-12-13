@@ -30,8 +30,25 @@ bench/harness/out/
 .cache/
 *.tgz
 
-# OS files.
+# Caches, build output, editor and OS files (tools/check-repo-files.sh refuses them as well).
 .DS_Store
+Thumbs.db
+__pycache__/
+*.py[co]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/
+target/
+.idea/
+.vscode/
+*.swp
+*~
+*.log
+*.orig
+*.rej
+*.bak
 
 # Local tool config
 .claude/

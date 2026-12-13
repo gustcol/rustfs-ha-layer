@@ -19,7 +19,9 @@ term	/Users/[^/\s"'`]+
 # Private keys.
 term	-----BEGIN [A-Z ]*PRIVATE KEY-----
 
-# Files an import never brings in.
+# Files an import never brings in and tools/check-repo-files.sh refuses in a commit. The layer has no
+# source to build: build inputs and outputs, caches, editor and OS files, archives and local files
+# have no place in it. A glob matches the whole path or the file name.
 deny	.DS_Store
 deny	*/.DS_Store
 deny	crates/*
@@ -37,6 +39,53 @@ deny	*/id_rsa*
 deny	*/id_ed25519*
 deny	*/certs/*
 deny	*/secrets/*
+# Rust and Nix build files (the alpha snapshot carried a RustFS source tree; the layer does not).
+deny	*.rs
+deny	*.rlib
+deny	rust-toolchain*
+deny	rustfmt.toml
+deny	clippy.toml
+deny	flake.nix
+deny	flake.lock
+deny	Justfile
+deny	target/*
+deny	*/target/*
+deny	.cargo/*
+# Dependency and language caches. Lock files are fine where a manifest uses them (npm ci).
+deny	node_modules/*
+deny	*/node_modules/*
+deny	*/__pycache__/*
+deny	*.pyc
+deny	*.pyo
+deny	.venv/*
+deny	*/.venv/*
+deny	*/.pytest_cache/*
+deny	*/.mypy_cache/*
+deny	*/.ruff_cache/*
+# Editor and OS files.
+deny	.idea/*
+deny	.vscode/*
+deny	*.swp
+deny	*.swo
+deny	*~
+deny	Thumbs.db
+# Run output, archives and leftovers.
+deny	*.log
+deny	*.out
+deny	*.tmp
+deny	*.bak
+deny	*.orig
+deny	*.rej
+deny	*.tar
+deny	*.tar.*
+deny	*.tgz
+deny	*.zip
+deny	*.7z
+# Environment files with real values (only *.example files are committed) and local policy files.
+deny	.env
+deny	*.env
+deny	*.local
+deny	private-policy*
 
 # Reviewed lines.
 allow	helm/rustfs-ha/values.yaml	loadBalancerSourceRanges: [] # Restrict client IPs (e.g. ["10.0.0.0/8"])

@@ -16,9 +16,9 @@ LINT := tools/lint/run.sh --all --only
 DOCKER_RUN := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
 
 .PHONY: check import-lock import-lock-replay shellcheck compose haproxy helm helm-upstream promtool links hadolint actionlint \
-        python secrets private tests integration integration-all import-dry-run help
+        files python secrets private tests integration integration-all import-dry-run help
 
-check: shellcheck tests import-lock compose haproxy helm promtool links hadolint actionlint python secrets private ## everything without network or a running stack
+check: files shellcheck tests import-lock compose haproxy helm promtool links hadolint actionlint python secrets private ## everything without network or a running stack
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
@@ -28,6 +28,9 @@ import-lock: ## every imported file matches tools/import/import.lock (--replay w
 
 import-lock-replay: ## replay the import at the locked commits; needs RUSTFS_HA_SOURCE_REPO, RUSTFS_HA_REPORTS_DIR, RUSTFS_HA_POLICY
 	tools/check-import-lock.sh --replay
+
+files: ## no file the layer does not need (deny globs in tools/policy.tsv, empty, binary, large)
+	$(LINT) files
 
 tests: ## regression tests of the repository tools
 	$(LINT) tests
