@@ -26,7 +26,13 @@ if [ ! -s "${PIN_DIR}/pin" ]; then
 fi
 # The OpenBao process in the container is not the host user; it reads the PIN through the
 # shared secret group (group_add in the compose file), so the files must carry that group.
-chgrp "${ENC_SECRET_GID:-10443}" "${PIN_DIR}" "${PIN_DIR}/pin" "${PIN_DIR}/so-pin"
+# A user that is not root can only hand files to a group it belongs to: set ENC_SECRET_GID (here and in
+# .env, so the compose group_add matches) to one of your groups, or run as root.
+if ! chgrp "${ENC_SECRET_GID:-10443}" "${PIN_DIR}" "${PIN_DIR}/pin" "${PIN_DIR}/so-pin" 2>/dev/null; then
+  echo "cannot give the PIN files to group ${ENC_SECRET_GID:-10443}; run as root, or set ENC_SECRET_GID in the" >&2
+  echo "environment and in .env to a group you belong to (id -G lists them)" >&2
+  exit 2
+fi
 chmod 640 "${PIN_DIR}/pin" "${PIN_DIR}/so-pin"
 
 # ENC_HSM_SEAL=plugin (default): standard OpenBao image (OPENBAO_IMAGE, 2.7+) with the pkcs11
