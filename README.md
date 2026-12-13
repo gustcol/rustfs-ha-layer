@@ -75,8 +75,8 @@ servers on one LAN (see [What was tested](#what-was-tested) for the conditions),
   [docs/CONSUMER-PROFILE.md](docs/CONSUMER-PROFILE.md)
 - **Kubernetes through a Helm chart.** `rustfs-ha` is derived from upstream's 1.0.7 chart: a
   four-pod StatefulSet, the IAM master key from a Secret, a PodDisruptionBudget, an optional
-  NetworkPolicy and HPA, a PrometheusRule with the same alerts, hardened pod defaults and a refusal to
-  render with default credentials. So far it is checked with lint and a render matrix; an install test
+  NetworkPolicy, an HPA for standalone mode, a PrometheusRule with the same alerts, hardened pod
+  defaults and a refusal to render with default credentials. So far it is checked with lint and a render matrix; an install test
   on a real cluster and a CI job for it are in progress. [helm/README.md](helm/README.md)
 - **CI that starts real stacks.** Ten integration jobs each bring up a real stack (distributed, hardened,
   encrypted, backup, preflight, consumer, two-site, external KMS, HSM, KMS failover) and end in PASS or
@@ -166,6 +166,15 @@ and client guidance for the KMS failover gap. Described in [docs/HA-MITIGATIONS.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/mitigations-dark.svg">
   <img src="docs/images/mitigations-light.svg" alt="HAProxy sends reads, HEAD, LIST and DELETE to a read backend that needs only readiness, and PUT, POST and PATCH to a write backend where a node is up only while its canary check passes. A canary sidecar does a PUT and DELETE on every node each second. When no node can write, HAProxy answers writes itself with 503 and Retry-After. Each drive holds a reserve file so DELETE still works when the drive fills.">
+</picture>
+
+**Kubernetes.** A Helm chart, `rustfs-ha`, derived from upstream's 1.0.7 chart. Its status is in the table
+below: lint and render checks so far, with a kind install test and a CI job in progress.
+[helm/README.md](helm/README.md).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/kubernetes-dark.svg">
+  <img src="docs/images/kubernetes-light.svg" alt="Clients reach a Service, which spreads requests over the pods of a StatefulSet in distributed mode, four pods with four PVCs each by default. Credentials come from a Secret and an optional second Secret holds the IAM master key, mounted as a file. Optional parts: a NetworkPolicy, a PodDisruptionBudget, a PrometheusRule and cert-manager certificates for mTLS.">
 </picture>
 
 ## Quick start

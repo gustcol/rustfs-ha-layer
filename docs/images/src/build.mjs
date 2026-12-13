@@ -321,7 +321,34 @@ function backup(t) {
   return c.render();
 }
 
-const diagrams = { overview, topologies, encryption, hardening, mitigations, twosite, monitoring, backup };
+// ---------------------------------------------------------------- 8. Kubernetes
+function kubernetes(t) {
+  const c = new Canvas(t, 760, 600, 'Helm chart rustfs-ha on Kubernetes',
+    'Clients reach a Service, which spreads requests over the pods of a StatefulSet in distributed mode. By default there are four pods with four PVCs each. ' +
+    'Credentials come from a Secret, and an optional second Secret holds the IAM master key, which the pods read as a file. ' +
+    'Optional parts: a NetworkPolicy around the pods, a PodDisruptionBudget, a PrometheusRule for alerts, and cert-manager certificates for mTLS. Pods run with hardened defaults.');
+  c.box({ x: 280, y: 20, w: 200, h: 50, kind: 'box', title: 'S3 client' });
+  c.arrow([[380, 70], [380, 108]]);
+  c.box({ x: 230, y: 110, w: 300, h: 60, kind: 'blue', title: 'Service', lines: ['S3 API; console off by default'], lsize: 13, tsize: 17, pad: 10 });
+  c.arrow([[380, 170], [380, 206]]);
+  c.frame({ x: 20, y: 206, w: 720, h: 232, label: 'NetworkPolicy (optional) around the pods', kind: 'purple', dashed: true, fillOpacity: 0.15 });
+  c.frame({ x: 36, y: 240, w: 688, h: 184, label: 'StatefulSet, distributed mode, replicaCount 4 by default', kind: 'green', fillOpacity: 0.3 });
+  for (let i = 0; i < 4; i++) {
+    const x = 52 + i * 166;
+    c.box({ x, y: 276, w: 150, h: 64, kind: 'green', title: `rustfs-${i}`, lines: ['non-root, seccomp', 'hardened defaults'], lsize: 12, tsize: 16, pad: 10 });
+    c.arrow([[x + 75, 340], [x + 75, 358]]);
+    c.box({ x, y: 360, w: 150, h: 50, kind: 'box', title: 'PVCs', lines: ['4 drives per pod'], lsize: 12, tsize: 15, pad: 8 });
+  }
+  c.box({ x: 20, y: 470, w: 220, h: 84, kind: 'amber', title: 'Secret: credentials', lines: ['read through envFrom;', 'render fails without it'], lsize: 13, tsize: 16, pad: 10 });
+  c.box({ x: 270, y: 470, w: 220, h: 84, kind: 'amber', title: 'Secret: IAM master key', lines: ['mounted as a file, so it is', 'not in the Pod spec'], lsize: 13, tsize: 16, pad: 10 });
+  c.arrow([[130, 470], [130, 438]], { dashed: true });
+  c.arrow([[380, 470], [380, 438]], { dashed: true });
+  c.box({ x: 520, y: 470, w: 220, h: 96, kind: 'box', dashed: true, title: 'Optional', lines: ['PodDisruptionBudget', 'PrometheusRule', 'cert-manager mTLS'], lsize: 13, tsize: 16, pad: 10 });
+  c.text(20, 586, 'Derived from the upstream 1.0.7 chart. Rendered and linted in CI; see the status table for what was run.', { size: 13, fill: t.muted });
+  return c.render();
+}
+
+const diagrams = { overview, topologies, encryption, hardening, mitigations, twosite, monitoring, backup, kubernetes };
 for (const [name, fn] of Object.entries(diagrams)) {
   for (const mode of ['light', 'dark']) {
     writeFileSync(join(outDir, `${name}-${mode}.svg`), fn(themes[mode]));
