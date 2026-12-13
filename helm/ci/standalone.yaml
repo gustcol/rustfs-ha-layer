@@ -7,5 +7,3 @@ mode:
 replicaCount: 1
 secret:
   existingSecret: rustfs-credentials
-storageclass:
-  dataAccessMode: ReadWriteMany

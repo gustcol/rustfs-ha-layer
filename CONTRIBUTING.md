@@ -49,6 +49,7 @@ targets:
 | `make files` | `tools/check-repo-files.sh`: no denied, empty, binary, symlinked or oversized files | none |
 | `make private` | `tools/check-private.sh` | Perl; set `RUSTFS_HA_POLICY` to your local policy |
 | `make helm-upstream` | compares the chart with the published upstream chart | Helm, network |
+| `tools/ci/integration.sh kubernetes` | installs the chart on a kind cluster and runs `helm test` and an S3 round trip | Docker, kind, kubectl, Helm (`tools/ci/install-kind.sh`), about 6 GB of RAM |
 | `make integration` | starts the distributed stack and runs the S3 smoke test | Docker, about 4 GB of RAM |
 
 Commit messages: short imperative subject, a body that says why. One logical change per commit.

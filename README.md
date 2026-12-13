@@ -300,7 +300,7 @@ the piece is not in this repository yet.
 | Filesystem preflight and gate | tested with caveats | [docs/PREFLIGHT.md](docs/PREFLIGHT.md), [scripts/preflight](scripts/preflight/gate.sh) | Run on two Linux hosts, with a gate run that stopped a stack and one that let it start. No power loss, no multi-host layout, no NFS data paths. |
 | Single-application consumer profile | tested with caveats | [docs/CONSUMER-PROFILE.md](docs/CONSUMER-PROFILE.md), [docs/CONSUMER-ACCEPTANCE.md](docs/CONSUMER-ACCEPTANCE.md) | One usage pattern on one shared Linux server. Not tested: versioned buckets, power loss, a second real host, the upgrade procedure. |
 | HA mitigations: write canary, seamless reload, full-disk reserve | tested with caveats | [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md) | One four-node test stack, one run per arm. The KMS failover gap has guidance and alerts only. |
-| Helm chart `rustfs-ha` | experimental | [helm](helm/README.md) | Lint and render checks only. Not installed on a cluster. |
+| Helm chart `rustfs-ha` | tested with caveats | [helm](helm/README.md) | Installed and tested on a kind cluster (four nodes), and CI repeats the install and an S3 round trip on every push. Not tested: a managed cluster, real disks, TLS inside the cluster, the encrypted stack, two-site. |
 | Performance harness | experimental | [bench/harness](bench/harness/README.md) | No results published yet. |
 | Proxmox Backup Server as a client | not tested | [docs/PBS-INTEGRATION.md](docs/PBS-INTEGRATION.md) | Verified on an earlier RustFS version, not on 1.0.7. |
 

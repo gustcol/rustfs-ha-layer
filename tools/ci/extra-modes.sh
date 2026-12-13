@@ -222,3 +222,16 @@ run_kmsha() {
   read -r -a scenarios <<<"${KMSHA_SCENARIOS:-baseline leader}"
   KMS_HA_MAX_GAP="${KMS_HA_MAX_GAP:-60}" "${work}/tree/scripts/pq/kms-ha.sh" "${scenarios[@]}"
 }
+
+# ---------------------------------------------------------------------------------------------
+# kubernetes: the Helm chart on a kind cluster (tools/ci/k8s-kind.sh). kind, kubectl and helm must
+# be on PATH. The cluster, its kubeconfig and the release are removed by the script itself.
+# ---------------------------------------------------------------------------------------------
+run_kubernetes() {
+  local tool
+  for tool in kind kubectl helm; do
+    command -v "${tool}" >/dev/null || { echo "integration: ${tool} is not on PATH (tools/ci/install-kind.sh installs kind and kubectl)" >&2; return 1; }
+  done
+  export K8S_CLUSTER="${P}-k8s"
+  "${here}/k8s-kind.sh"
+}

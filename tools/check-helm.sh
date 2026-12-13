@@ -52,6 +52,7 @@ render standalone -f "${ci}/standalone.yaml"
 render read-only -f "${ci}/read-only.yaml"
 render production -f "${chart}/values-production.yaml" -f "${ci}/production.yaml"
 render mtls-traefik -f "${ci}/mtls-traefik.yaml"
+render kind -f "${ci}/default.yaml" -f "${ci}/kind.yaml"
 
 must_fail no-credentials "existingSecret"
 must_fail read-only-without-claim "existingClaim.dataClaim" -f "${ci}/default.yaml" \
@@ -168,6 +169,8 @@ expect "the NetworkPolicy selects the release's pods" \
   "$(q "${f}" 'select(.kind=="StatefulSet") | .spec.selector.matchLabels | to_entries | map(.key + "=" + .value) | join(",")')"
 expect "the NetworkPolicy opens only the S3 port while the console is off" \
   "$(q "${f}" 'select(.kind=="NetworkPolicy") | [.spec.ingress[].ports[].port] | unique | join(",")')" 9000
+expect "the NetworkPolicy lets the helm test pod reach the S3 port" \
+  "$(q "${f}" 'select(.kind=="NetworkPolicy") | .spec.ingress[0].from[].podSelector.matchLabels["app.kubernetes.io/component"] | select(. != null)')" test
 helm template t "${chart}" "${np[@]}" --set config.rustfs.console_enable=true >"${work}/np-console.yaml" 2>/dev/null
 expect "the NetworkPolicy opens the console port for allowFrom when the console is on" \
   "$(q "${work}/np-console.yaml" 'select(.kind=="NetworkPolicy") | [.spec.ingress[1].ports[].port] | join(",")')" 9000,9001

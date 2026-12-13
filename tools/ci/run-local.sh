@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the integration jobs of CI on a Docker host, with the same script, images and environment.
 #
-#   tools/ci/run-local.sh <distributed|hardened|encryption|backup|preflight|consumer|twosite|extkms|hsm|kmsha|all>
+#   tools/ci/run-local.sh <distributed|hardened|encryption|backup|preflight|consumer|twosite|extkms|hsm|kmsha|kubernetes|all>
 #
 #   CI_REMOTE=host        run over ssh: the tree is copied with rsync to a scratch directory on the
 #                         host, the suite runs there, the log is fetched, the directory is removed.
@@ -24,7 +24,7 @@ root="$(cd "${here}/../.." && pwd)"
 suites=(distributed hardened encryption backup preflight consumer twosite extkms hsm kmsha)
 case "${1:-}" in
   all) run=("${suites[@]}") ;;
-  distributed | hardened | encryption | backup | preflight | consumer | twosite | extkms | extkms-full | hsm | kmsha) run=("$1") ;;
+  distributed | hardened | encryption | backup | preflight | consumer | twosite | extkms | extkms-full | hsm | kmsha | kubernetes) run=("$1") ;;
   *) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 host="${CI_REMOTE:-}"

@@ -113,6 +113,34 @@ jobs:
         timeout-minutes: 12
         run: tools/ci/integration.sh "${{ matrix.mode }}"
 
+  # The Helm chart installed on a kind cluster (one control plane, four workers): pods ready,
+  # helm test, an S3 round trip from a pod through the Service (1 MiB object and a 20 MiB multipart
+  # upload), the pod security settings, one pod deleted under load, uninstall. kind and kubectl are
+  # installed from the versions and checksums pinned in tools/lint/versions.conf; the node image is
+  # pinned by digest there too. The last line of the output is PASS or FAIL with the failing step.
+  # Run it elsewhere with tools/ci/integration.sh kubernetes (needs Docker, kind, kubectl and helm).
+  kubernetes:
+    name: Kubernetes (kind)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    needs: [helm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - name: Install kind and kubectl
+        run: |
+          tools/ci/install-kind.sh "${RUNNER_TEMP}/bin"
+          echo "${RUNNER_TEMP}/bin" >>"${GITHUB_PATH}"
+      - name: Raise the inotify limits (five nodes need more than the default)
+        run: sudo sysctl -w fs.inotify.max_user_instances=1024 fs.inotify.max_user_watches=524288
+      - name: Run the suite
+        timeout-minutes: 15
+        run: tools/ci/integration.sh kubernetes
+
   # Components that used to get compose-config checks only (or no check at all). Same script as
   # the jobs above; tools/ci/README.md has what each one runs and why the rest cannot run here.
   # Runtimes are measured on a busy 128-core host, so a 2-vCPU runner needs the generous limits.

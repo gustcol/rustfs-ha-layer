@@ -1,0 +1,17 @@
+# For a kind cluster (tools/ci/k8s-kind.sh): the credentials Secret is created by the script, the
+# storage class is kind's default one, and the pods ask for little so that four of them fit on a
+# small CI runner. Used on top of default.yaml.
+#
+# One drive per pod. With the chart default of four drives per pod, all four claims of a pod are
+# directories on the same disk of the kind node, and RustFS refuses to start ("local erasure
+# endpoints must use distinct physical disks"). Four pods with one drive each is a four-drive
+# erasure set spread over four nodes.
+drivesPerNode: 1
+secret:
+  existingSecret: rustfs-credentials
+storageclass:
+  name: standard
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi

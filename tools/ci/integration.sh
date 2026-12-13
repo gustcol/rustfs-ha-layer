@@ -3,7 +3,7 @@
 # trip through it, and tears it down again. The last line of the output is always
 #   PASS integration MODE in Ns      or      FAIL integration MODE: step 'NAME' (status N) ...
 #
-#   tools/ci/integration.sh [MODE]        MODE: distributed (default), hardened, encryption, backup, backup-large
+#   tools/ci/integration.sh [MODE]        MODE: distributed (default), hardened, encryption, backup, backup-large, kubernetes
 #   KEEP=1 tools/ci/integration.sh MODE   leave the stack running
 #   tools/ci/run-local.sh MODE|all        the same thing on a Docker host, see tools/ci/README.md
 #
@@ -18,7 +18,7 @@
 #                download-and-hash check with an independent client (about 150 objects).
 #   backup-large the same sequence with 5000 objects and the full-size large objects (OBJECTS=n
 #                changes it). Not part of the push checks; see .github/workflows/backup-drill.yml.
-#   preflight, consumer, twosite, extkms, extkms-full, hsm, kmsha
+#   preflight, consumer, twosite, extkms, extkms-full, hsm, kmsha, kubernetes
 #                components that had no integration check (tools/ci/extra-modes.sh); what each
 #                one runs is in tools/ci/README.md.
 #
@@ -312,6 +312,7 @@ case "${mode}" in
   extkms | extkms-full) run_extkms ;;
   hsm) run_hsm ;;
   kmsha) run_kmsha ;;
+  kubernetes) run_kubernetes ;;
   hardened) run_hardened ;;
   encryption) run_encryption ;;
   backup | backup-large) run_backup ;;

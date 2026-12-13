@@ -1,7 +1,7 @@
 # Integration checks
 
 The integration jobs of CI (`Integration (distributed)`, `(hardened)`, `(encryption)`, `(backup)`,
-`(preflight)`, `(consumer)`, `(twosite)`, `(extkms)`, `(hsm)` and `(kmsha)`) are one script, `integration.sh MODE`. You can run the same script, with the same
+`(preflight)`, `(consumer)`, `(twosite)`, `(extkms)`, `(hsm)` and `(kmsha)`, plus `Kubernetes (kind)`) are one script, `integration.sh MODE`. You can run the same script, with the same
 images and environment, on a Docker host before you push.
 
 **Run it before you push changes that touch `deploy/`, `scripts/` or `tools/ci/`.**
@@ -44,6 +44,7 @@ logs (`tail -f`), and each suite stays bounded.
 | `extkms-full` | the full battery of `scripts/pq/external-kms/aws-native.sh` (17 checks). Weekly and on request: `.github/workflows/kms-batteries.yml`. About 15 minutes. The Azure, Google and external-bao batteries and the `real-*` ones are not run in CI, the reasons are in that workflow file |
 | `hsm` | `scripts/pq/hsm-seal.sh`: OpenBao sealed by a PKCS#11 token (SoftHSM2): initializes without unseal keys, unseals itself after a restart, stays down with the token missing or the PIN wrong, unseals again with the token back. This tests the seal mechanics, not hardware. The YubiHSM profile needs a device and is not run. About 2 minutes |
 | `kmsha` | the encryption stack with the three-node KMS (`ENC_KMS_HA=1`): the encrypted round trip of the `encryption` job, then `scripts/pq/kms-ha.sh baseline leader` (raft leader killed under load, new leader, client gap under 60 s, node rejoins). `KMSHA_SCENARIOS` adds more. If the first `stack.sh up` fails, it runs once more, as the docs describe. About 8 to 14 minutes |
+| `kubernetes` | `k8s-kind.sh`: a kind cluster (one control plane, four workers, node image pinned by digest in `tools/lint/versions.conf`), the Helm chart with `helm/ci/default.yaml` and `helm/ci/kind.yaml`, four pods Ready on four nodes, `helm test`, the pod security settings, an S3 round trip from a pod through the Service (`s3-smoke.sh` and a 20 MiB multipart upload with the AWS CLI), then one RustFS pod deleted under load: no more than `K8S_MAX_GAP` seconds (60) without a good answer and none failing at the end. Needs Docker, kind, kubectl and Helm on PATH; `install-kind.sh` installs kind and kubectl at the pinned versions after checking their SHA-256. About 4 to 8 minutes |
 | `backup-large` | the same sequence with `OBJECTS` (default 5000) objects and the full-size large objects. Weekly and on request: `.github/workflows/backup-drill.yml` |
 
 The exploratory drill steps (consistency under concurrent writes, cold copy, failure injection)
@@ -57,7 +58,9 @@ are not part of CI. Run them by hand from `scripts/backup/drill/`.
 | `CI_PREFIX` | prefix of projects, containers, volumes and networks (default `rustfsha-ci`; `run-local.sh` adds a random suffix) |
 | `CI_APPARMOR_PROFILE` | name of a loaded AppArmor profile for the RustFS containers. Empty on GitHub runners. Set it on hosts where the stock profile blocks unix sockets. Never `unconfined` |
 | `CI_NET_PREFIX` | for example `10.251`: each stack gets its own `/24` (`.41` to `.44`). For hosts whose default Docker address pools are used up. Empty on GitHub runners |
-| `CI_FAULT=1` | break one check on purpose. The job must then end in FAIL; this is how to check that a failing check still fails the job |
+| `CI_FAULT=1` | break one check on purpose (also in `kubernetes`: no pause allowed in the load check). The job must then end in FAIL; this is how to check that a failing check still fails the job |
+| `K8S_NODE_STATE_DIR` | `kubernetes` job on a host whose Docker storage is on ZFS: a host directory for the nodes' container and volume state (the kubelet cannot start without it). Empty on GitHub runners |
+| `K8S_MAX_GAP`, `K8S_LOAD_SECONDS` | `kubernetes` job: longest allowed pause in seconds while a pod is down (60), and how long the load client runs (120) |
 | `CI_TIMEOUT` | seconds per job in `run-local.sh` (default 1500) |
 | `KEEP=1` | leave the stack running after the job |
 | `OBJECTS` | number of small objects in the backup case |
