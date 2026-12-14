@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, layer-1.0.7]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
