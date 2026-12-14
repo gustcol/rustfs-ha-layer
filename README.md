@@ -1,6 +1,6 @@
 # rustfs-ha
 
-[![CI](https://github.com/gustcol/rustfs-ha/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gustcol/rustfs-ha/actions/workflows/ci.yml)
+[![CI](https://github.com/gustcol/rustfs-ha-layer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gustcol/rustfs-ha-layer/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/release-v1.0.7--ha.2%20pre--release-orange)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
