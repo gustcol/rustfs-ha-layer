@@ -4,11 +4,11 @@
 # scripts/pq/aws-kms-emulator.sh: fixed credentials of the local KMS emulator, used only by the
 # encryption test stack. The source branch is changing them to values generated at run time;
 # the fingerprints name the commit that introduced them, so they stay valid for that history.
-71bea4288e27df8b12ff57d0c54774537bc3b6e1:scripts/pq/aws-kms-emulator.sh:generic-api-key:27
-71bea4288e27df8b12ff57d0c54774537bc3b6e1:scripts/pq/aws-kms-emulator.sh:generic-api-key:39
+52555341cb3be97743a8fd00cfb8b360508bc745:scripts/pq/aws-kms-emulator.sh:generic-api-key:27
+52555341cb3be97743a8fd00cfb8b360508bc745:scripts/pq/aws-kms-emulator.sh:generic-api-key:39
 #
 # scripts/pq/external-kms/: fixed values of local emulators in the external-KMS harness. The AWS
 # hop test passes a throwaway RustFS secret to a container that exits after 25 s, and the Azure
 # Key Vault emulator accepts any bearer token. Neither is a real credential.
-86980a96adf0bc24c8f10d5364c8238c95aa5d9b:scripts/pq/external-kms/kms-hop-groups.sh:generic-api-key:79
-86980a96adf0bc24c8f10d5364c8238c95aa5d9b:scripts/pq/external-kms/azure.sh:curl-auth-header:24
+4504d7b32ba9eab0d04c7337cc863df518514c9f:scripts/pq/external-kms/kms-hop-groups.sh:generic-api-key:79
+4504d7b32ba9eab0d04c7337cc863df518514c9f:scripts/pq/external-kms/azure.sh:curl-auth-header:24
