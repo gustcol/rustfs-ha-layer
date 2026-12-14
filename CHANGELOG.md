@@ -4,6 +4,24 @@ All notable changes to this project are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are the upstream RustFS version
 the layer sits on, plus `-ha.N` for the layer's own releases.
 
+## [Unreleased]
+
+### Added
+- Consumer profile: three more access checks in the acceptance script. A request signed more than 15 minutes
+  off is refused, SSE-S3 and SSE-KMS requests are refused with no KMS configured (nothing is stored), and the
+  service key can list and abort its own multipart uploads.
+- Consumer profile: an optional patched image (`deploy/consumer/patched`, `scripts/consumer/build-patched.sh`)
+  that upgrades the Alpine packages of the official image and keeps the RustFS binary byte for byte. Its scan
+  went from 7 (Trivy) and 13 (Grype) HIGH findings with a fix to 0. The official digest stays the default.
+- Consumer profile: the cluster compose runs the same one-shot `prep` service as the single-node one, so the
+  four node volumes belong to `CONSUMER_UID` too. Acceptance on the cluster under uid 10002, with kill cycles:
+  51 passed, 0 failed, 1 skipped.
+
+### Changed
+- Consumer profile: `INIT_EXTRA_MULTIPART_ACTIONS` now defaults to true. The service key could already start a
+  multipart upload with `s3:PutObject`, but could not list or abort it, so an abandoned upload needed the root key
+  to clean up. Set it to false for the old policy.
+
 ## [1.0.7-ha.1] - 2026-12-13
 
 First release of the layer on top of upstream RustFS 1.0.7 (tag `1.0.7`, commit `03c8a1733`).

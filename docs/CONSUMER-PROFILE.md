@@ -85,6 +85,41 @@ rejoins, when HAProxy is reloaded (about 1 s), and permanently when the disk is 
 retry after a lost connection can repeat a PutObject; that is safe for your use because a PutObject with the same key
 replaces the object.
 
+## Optional patched image
+
+The default stays the official digest in the compose files. If your policy forbids HIGH or CRITICAL findings that have a
+fix, the official image does not pass: on 2026-12-14 it carried HIGH findings in the Alpine packages `libssl3` and
+`libcrypto3` (OpenSSL 3.5.9-r1), `busybox`, `busybox-binsh` and `ssl_client` (1.37.0-r31), all fixed upstream by
+Alpine. `deploy/consumer/patched/Dockerfile` builds a derived image: the same official image pinned by digest,
+`apk upgrade --no-cache` as root, then the original user, entrypoint and command restated, and a label with the base
+digest. Nothing else changes.
+
+```sh
+scripts/consumer/build-patched.sh --out ./patched-report     # on a server; prints the image ID
+CONSUMER_RUSTFS_IMAGE=<the tag or ID it printed> docker compose -f compose.single.yaml up -d
+```
+
+The script builds with `--no-cache` (a cached upgrade layer would hide new fixes), proves the binary and the entrypoint
+script have the same SHA-256 in both images (`/usr/bin/rustfs` is `8943cca5...fba3` in each) and that user, entrypoint,
+command, environment, ports and volumes are identical, lists the packages that changed, then scans the base and the
+patched image with Trivy 0.77.0 and Grype v0.122.1 (the settings of `scripts/hardening/scan-images.sh`, from a saved
+archive because the patched image is in no registry). It exits 1 on any HIGH or CRITICAL finding with a fix.
+
+| Scan of 2026-12-14 | Trivy HIGH / fixed | Grype HIGH / fixed | MEDIUM and LOW |
+|---|---|---|---|
+| official image | 7 / 7 | 13 / 13 | Trivy 4 + 6, all fixed; Grype 23 MEDIUM, 4 fixed |
+| patched image | 0 / 0 | 0 / 0 | Trivy 0; Grype 15 MEDIUM, none with a fix |
+
+Package changes: OpenSSL 3.5.9-r1 to 3.5.10-r0, busybox and ssl_client r31 to r32, apk-tools 3.0.9 to 3.0.12. The
+single-node acceptance run with the patched image and the profile defaults (2026-12-14) gave 49 PASS, 0 FAIL, 3 SKIP
+(IAM propagation is cluster only, the start-up log line, kill cycles), the same as the official image. Rerun it after
+any rebuild.
+
+Who should use it: anyone whose policy forbids HIGH findings with a fix. Cost: you own the rebuild. Do it on every
+upstream RustFS release and every time Alpine ships a fix, rerun the script and the acceptance run, and keep the image on
+your own host or registry (a rebuilt image has a new ID every time, so pin the one you tested). It is not an upstream
+build and carries no upstream support statement. The HAProxy and Python images are not covered.
+
 ## Acceptance script
 
 `scripts/consumer/acceptance.sh` is the release gate and needs only Docker. It touches only keys that begin with
@@ -96,7 +131,7 @@ ACC_NETWORK=the-storage-network scripts/consumer/acceptance.sh
 ```
 
 Optional inputs add checks: `ACC_ROOT_CREDS` (a real second bucket for the denied checks), `ACC_NODE_URLS` (IAM
-propagation, cluster; set `ACC_NETWORK` to the backend network then), `ACC_VOLUMES` (erasure bound), `ACC_NODES` (durability setting), `ACC_DESTRUCTIVE=1` (kills the
+propagation, cluster; set `ACC_NETWORK` to the backend network then), `ACC_VOLUMES` (erasure bound, and the plaintext search of the SSE check), `ACC_NODES` (durability setting), `ACC_MULTIPART_ACTIONS=true` (when the stack runs with the multipart actions), `ACC_DESTRUCTIVE=1` (kills the
 node containers for kill cycles; never on a live system), `ACC_CA` (TLS). It prints one PASS, FAIL or SKIP line per check
 and one final line, and exits non-zero on any failure. It ran in 93 s (single node) and 202 s (cluster).
 
@@ -116,6 +151,9 @@ The drill (`migration-test.sh`, 3,000 objects up to 10 MB with awkward keys) pas
 
 ## Known deviations
 
+- The service key can create multipart uploads (CreateMultipartUpload and UploadPart need only `s3:PutObject`) but with the
+  default policy cannot list or abort them; only the root key can. `acceptance.sh` reports this as a FAIL on
+  `item3.multipart-uploads`. Set `CONSUMER_MULTIPART_ACTIONS=true` if you want the key to clean up its own uploads.
 - A `tipo` value with raw non-ASCII characters is refused (403 `SignatureDoesNotMatch` or a client error); MinIO behaves
   the same. Percent-encode such values or keep them ASCII. Values up to 1,900 ASCII characters round-trip.
 - `/health/ready` stays 200 when writes fail (above).

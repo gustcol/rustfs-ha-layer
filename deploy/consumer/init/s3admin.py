@@ -77,14 +77,16 @@ class Client:
         headers: dict[str, str] | None = None,
         anonymous: bool = False,
         unsigned_headers: dict[str, str] | None = None,
+        now: datetime.datetime | None = None,
     ) -> Response:
+        """Send a signed request. `now` overrides the signing time (for clock skew tests)."""
         query = query or {}
         hdrs = {k.lower(): v for k, v in (headers or {}).items()}
         canon_path = quote(path, safe="/~")
         pairs = sorted((_enc(k), _enc(v)) for k, v in query.items())
         canon_query = "&".join(f"{k}={v}" for k, v in pairs)
         if not anonymous:
-            now = datetime.datetime.now(datetime.timezone.utc)
+            now = now or datetime.datetime.now(datetime.timezone.utc)
             amz_date = now.strftime("%Y%m%dT%H%M%SZ")
             day = now.strftime("%Y%m%d")
             payload_hash = _sha256(body)

@@ -27,6 +27,7 @@ updates:
     directories:
       - /deploy/compose
       - /deploy/consumer
+      - /deploy/consumer/patched
       - /deploy/encryption
       - /deploy/encryption/external-kms/aws
       - /deploy/encryption/external-kms/azure

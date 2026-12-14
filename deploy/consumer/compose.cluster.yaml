@@ -28,6 +28,8 @@ x-node: &node
   init: true
   restart: unless-stopped
   stop_grace_period: 30s
+  depends_on:
+    prep: {condition: service_completed_successfully}
   environment:
     RUSTFS_VOLUMES: http://node{0...3}:9000/data
     RUSTFS_ADDRESS: 0.0.0.0:9000
@@ -65,6 +67,32 @@ x-node: &node
   cpus: ${CONSUMER_NODE_CPUS:-2}
 
 services:
+  # One-shot, before the nodes. Gives every node's data volume to the user the nodes run as. The image ships a few
+  # empty directories under /data owned by uid 10001, and Docker copies them into a new volume, so with another
+  # CONSUMER_UID they would stay 10001. Does nothing when everything already belongs to that user. The only service
+  # that runs as root, with only the capabilities chown needs; it mounts no credentials and has no network.
+  prep:
+    <<: *hardened
+    image: ${CONSUMER_PYTHON_IMAGE:-python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7}
+    user: "0:0"
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    restart: "no"
+    network_mode: none
+    # BusyBox find has no grouping with -o, so two plain passes
+    entrypoint:
+      - sh
+      - -c
+      - 'find /data0 /data1 /data2 /data3 ! -user "$$U" -exec chown -h "$$U:$$G" {} + && find /data0 /data1 /data2 /data3 ! -group "$$G" -exec chgrp -h "$$G" {} +'
+    environment:
+      U: ${CONSUMER_UID:-10001}
+      G: ${CONSUMER_GID:-10001}
+    command: []
+    volumes: [node0-data:/data0, node1-data:/data1, node2-data:/data2, node3-data:/data3]
+    pids_limit: 16
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.5
+
   node0:
     <<: *node
     hostname: node0
@@ -131,7 +159,7 @@ services:
       S3_CA_FILE: ${CONSUMER_CA_FILE_IN_CONTAINER:-}
       BUCKET: ${CONSUMER_BUCKET:-app-data}
       POLICY_NAME: ${CONSUMER_POLICY_NAME:-}
-      INIT_EXTRA_MULTIPART_ACTIONS: ${CONSUMER_MULTIPART_ACTIONS:-false}
+      INIT_EXTRA_MULTIPART_ACTIONS: ${CONSUMER_MULTIPART_ACTIONS:-true}
       INIT_VERIFY_TIMEOUT: ${CONSUMER_INIT_VERIFY_TIMEOUT:-180}
       ROOT_ACCESS_KEY_FILE: /run/secrets/root_access_key
       ROOT_SECRET_KEY_FILE: /run/secrets/root_secret_key

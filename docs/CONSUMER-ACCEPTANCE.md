@@ -24,7 +24,7 @@ Short status table
 |------|--------|----------|
 | 1 image digest, upgrade, rollback | done, run end to end from 1.0.6 | pinned digests, acceptance criteria, and an upgrade and in-place rollback run with 2,385 objects, section 1 |
 | 2 compose definitions | done | single and 4-node; only TCP 9000 listens; console off; audit 13 of 13 per container |
-| 3 init | done | converges, refuses a public bucket, no secrets in logs; multipart actions not needed |
+| 3 init | done | converges, refuses a public bucket, no secrets in logs; multipart actions on by default |
 | 4 operations evidence | done, with one limit | SDK, rclone, both variants and TLS; raw non-ASCII `tipo` is refused (same on MinIO) |
 | 5 durability | done, disk-full recovery needs an operator | strict is the default; kill cycles lost nothing; a full volume cannot be freed through the API |
 | 6 erasure bound | done | delete: gone within 1.5 s; overwrite: up to about 300 s, not configurable; a restart empties it at once |
@@ -231,7 +231,7 @@ Init (`python -I -B /init/init.py`):
 | `S3_CA_FILE` | empty, or `/tls/ca.crt` | CA for https | no |
 | `BUCKET` | `CONSUMER_BUCKET` | the bucket | no |
 | `POLICY_NAME` | empty (then `app-<bucket>`) | policy name | no |
-| `INIT_EXTRA_MULTIPART_ACTIONS` | `false` | add the three multipart actions | no |
+| `INIT_EXTRA_MULTIPART_ACTIONS` | `true` | add the three multipart actions | no |
 | `INIT_VERIFY_TIMEOUT` | `180` | seconds to wait until the service user works through the endpoint | no |
 | `ROOT_ACCESS_KEY_FILE`, `ROOT_SECRET_KEY_FILE`, `APP_ACCESS_KEY_FILE`, `APP_SECRET_KEY_FILE` | `/run/secrets/...` | paths of the credential files | the files are |
 | `INIT_READY_TIMEOUT`, `INIT_REQUIRE_NO_BUCKET_POLICY` | not set (120, true) | wait for the endpoint; fail on any bucket policy (the profile uses IAM alone; set `false` to tolerate a policy that is provably private) | no |
@@ -358,13 +358,45 @@ shapes cannot be created on the server and are covered by the unit tests only. N
   restore. 16 of 16 checks.
 - Forcing multipart (`--s3-upload-cutoff 5M --s3-chunk-size 5M`, 10 MiB file) also works with the base policy: the upload
   itself needs only `s3:PutObject`.
-- `rclone backend list-multipart-uploads` is denied with the base policy and works with the three extra actions
+- `rclone backend list-multipart-uploads` is denied with the narrow policy (`CONSUMER_MULTIPART_ACTIONS=false`) and works with the three extra actions (the default since 2026-12-14)
   (`s3:AbortMultipartUpload`, `s3:ListMultipartUploadParts`, `s3:ListBucketMultipartUploads`; `INIT_EXTRA_MULTIPART_ACTIONS=true`;
   evidence `rclone-multipart-mode.txt`, 16 of 16). Add them only if you want to be able to abort and list abandoned
   uploads as that user (for example after an interrupted rclone of a file over the cutoff, or with a different
   upload tool). Switching between the two policies with the init worked and is the "different policy version" case.
 - The SDK needs nothing beyond the policy: a Buffer body goes out as one PutObject. `@aws-sdk/lib-storage` `Upload`
   (multipart) is not used by this application and was not tested.
+
+### 3a. Access-control sub-checks as the service key (clock skew, SSE, interrupted multipart)
+
+`scripts/consumer/py/t12_extra.py` holds three checks, run by `acceptance.sh` as `item3.clock-skew`,
+`item3.multipart-uploads` and `item3.sse-no-kms`. Run 2026-12-14 on the single node (plain and with the multipart
+actions), the cluster under 10002 and the patched image of the profile document; the results were the same each time.
+
+Final run with the defaults (multipart actions on, 2026-12-14, single node, official image): 49 PASS, 0 FAIL, 3 SKIP
+(IAM propagation is cluster only, the start-up log line, kill cycles), multipart included.
+
+- **Clock skew: PASS.** A request signed 16 minutes in the past and one 16 minutes in the future are both refused with
+  403. The limit is exactly 15 minutes: signed 894 s in the past is accepted and 900 s is refused; 900 s in the future is
+  accepted and 906 s is refused (probes 6 s apart). Signed 14 minutes off in either direction is accepted (200). The 1.0.6
+  behavior of accepting 20 minutes does not appear in 1.0.7.
+- **SSE-S3 and SSE-KMS without a KMS: PASS, refused.** `PutObject` with `x-amz-server-side-encryption: AES256`, with
+  `aws:kms`, and with `aws:kms` plus a key id each answer 400 `InvalidRequest` and store nothing. So the case the check
+  was written for (stored, reported as encrypted, plaintext on disk) cannot happen on this profile. The check still
+  greps a unique marker over the data volumes whenever a PutObject is accepted, and fails if the marker is in plaintext
+  while the response claims encryption.
+- **Interrupted multipart with the three extra actions (the default): PASS.** CreateMultipartUpload and
+  UploadPart (1 MiB, never completed) work, ListMultipartUploads as the service key shows the open upload, ListParts
+  answers 200, AbortMultipartUpload answers 204 and the upload is gone from the list.
+- **Interrupted multipart with the narrow policy (`CONSUMER_MULTIPART_ACTIONS=false`): the key cannot clean up.** The first
+  version of the check expected CreateMultipartUpload to be refused and failed. It answers 200, and UploadPart answers 200, because both need only
+  `s3:PutObject`, which the key must have. ListMultipartUploads and AbortMultipartUpload answer 403, so the key can
+  start uploads it can neither see nor abort; only the root key removes them (204). An application that never calls
+  CreateMultipartUpload is not affected, and the monitoring probe alerts on open uploads. A key that leaks could fill
+  `.rustfs.sys/multipart` with 1 MiB parts that only the root key can list and abort. That run, with the actions off, gave
+  1 FAIL in each of the single node, the cluster and the patched-image runs. Decision: the profile now includes the three
+  actions by default, so the key can clean up its own uploads. With `false` the check records what the key can do and
+  reports SKIP. The rclone check that expects ListMultipartUploads to be denied runs in its `multipart` mode by default
+  (`ACC_MULTIPART_ACTIONS` defaults to true); the denied side is still tested with `ACC_MULTIPART_ACTIONS=false`.
 
 ## 4. Operations evidence: status done
 
@@ -502,12 +534,23 @@ not tested.
 containers, and the owner `gen-secrets.sh` gives the secret files. With the volume and secrets owned by 10002 the node starts
 as 10002 (`docker top` shows `rustfs` and `docker-init` as 10002) and init converges. Finding: the image ships
 `/data/.rustfs/{events,audit}` owned by 10001, and Docker copies them into a new volume, so they stayed 10001 (mode 755,
-empty). The single-node compose now runs a one-shot `prep` service before the node that gives every file of the data
+empty). Both composes now run a one-shot `prep` service before the nodes that gives every file of the data
 volume to `CONSUMER_UID:CONSUMER_GID` (no network, no credentials, only the chown capabilities), and the acceptance check
 `item5.data-ownership` fails on any file owned by another user. Run under 10002 after the fix: `prep` exit 0, acceptance
 44 passed, 3 skipped; the ownership check itself first failed only because BusyBox `find` has no `-uid` (now `-user`),
-and a direct listing of the volume found 76 entries, none owned by another user or group. The cluster compose has no
-`prep` service yet.
+and a direct listing of the volume found 76 entries, none owned by another user or group. The cluster `prep` service covers the four node volumes. Final run on the 4-node cluster under 10002 with the defaults (multipart actions on) and
+`ACC_DESTRUCTIVE=1` (2026-12-14): 51 PASS, 0 FAIL, 1 SKIP (the start-up log line). `item5.data-ownership` PASS,
+`item5.kill-cycles` PASS (3 cycles), `item3.multipart-uploads` PASS, IAM propagation 0.06 s. The earlier run, described
+next, was made with the actions off and the kill cycles not set.
+
+An earlier run on the 4-node cluster with `CONSUMER_UID=CONSUMER_GID=10002`
+(2026-12-14, new project name, secrets owned by 10002): `prep` exited 0, all four nodes healthy, init converged, and
+`acceptance.sh` with `ACC_NODES` set to the four node containers, `ACC_VOLUMES` to the four volumes, `ACC_NODE_URLS` and
+root credentials ran 49 PASS, 1 FAIL, 2 SKIP. `item5.data-ownership` PASSED (every file of the four volumes belongs to
+the node user), SDK battery 40 of 40, rclone 16 of 16, erasure bound, IAM propagation (slowest change visible on every
+node after 0.06 s), and the new clock skew and SSE checks. The one FAIL is the multipart check of the next section, run
+with the actions off, which was the default that day. The two SKIP lines are the start-up log line (the default log level hides it) and the
+kill cycles (`ACC_DESTRUCTIVE` was not set). The stack and its volumes were removed afterwards.
 
 ## 6. Erasure with a bound: status done
 
@@ -805,14 +848,14 @@ would switch to multipart above 200 MiB), versioned source buckets, ACLs.
 
 `scripts/consumer/acceptance.sh`: inputs by environment (header of the script): `ACC_ENDPOINT`, `ACC_BUCKET`, `ACC_CREDS`
 (restricted credentials file with `S3_ACCESS_KEY=` and `S3_SECRET_KEY=` lines), optional `ACC_ROOT_CREDS`, `ACC_CA`,
-`ACC_NETWORK`, `ACC_NODE_URLS`, `ACC_VOLUMES`, `ACC_NODES`, `ACC_DESTRUCTIVE`. Needs only Docker; it starts throwaway
+`ACC_NETWORK`, `ACC_NODE_URLS`, `ACC_VOLUMES`, `ACC_NODES`, `ACC_MULTIPART_ACTIONS`, `ACC_DESTRUCTIVE`. Needs only Docker; it starts throwaway
 containers (and installs the pinned SDK into a named volume the first time, which needs access to the npm registry
 from the default bridge network). It touches only keys beginning with `nt-ci-` and a second bucket named `nt-ci-other-*`
 created and deleted with the root credentials when those are given. One PASS, FAIL or SKIP line per check, one final line,
 non-zero exit on any FAIL.
 
 Checks: item 4 (every line of the SDK battery as its own result, then the rclone round trip), item 3 (the bucket is not
-anonymously readable), item 6 (delete bounded at 30 s for inline and 3 MiB objects; the overwrite of a 3 MiB object gone
+anonymously readable, STS denied, clock skew, multipart uploads and SSE without a KMS as in section 3a), item 6 (delete bounded at 30 s for inline and 3 MiB objects; the overwrite of a 3 MiB object gone
 within 330 s), item 10 (IAM propagation, 5 trials, slowest under 10 s, none missing), item 5 (strict durability from the
 node log and the absence of an override; with `ACC_DESTRUCTIVE=1` kill cycles on the listed containers).
 Measured on the cluster (`acceptance-cluster-nodestructive.txt`): 45 PASS, 0 FAIL, 2 SKIP in 202 s (SDK battery 40 of 40,
@@ -964,6 +1007,12 @@ of a proxy other than HAProxy; log files on disk (the profile logs to stdout); t
     PASS). The `Forwarded` and `X-Real-IP` headers answered 400 before the change. Also 5 of 5 on the single node and 5 of 5 plus node unreachable on the plain-HTTP cluster. Not affected: the profile ships no
     IP-based policy; this closes the door for one a team adds later, and makes the node's request logs record the real
     address.
+
+12. **The service key could start multipart uploads it could not list or abort** (section 3a): fixed by default.
+    CreateMultipartUpload and UploadPart need only `s3:PutObject`, so the policy cannot stop them. With the narrow policy the
+    key got 403 on ListMultipartUploads and AbortMultipartUpload and only the root key could remove the leftover parts.
+    Reproduction: `py/t12_extra.py multipart` against a stack started with `CONSUMER_MULTIPART_ACTIONS=false`. The three
+    actions are now in the policy by default; with `false` abandoned uploads need a root cleanup.
 
 ## What was not tested
 

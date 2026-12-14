@@ -18,6 +18,8 @@
 #   ACC_VOLUMES       space separated Docker volume names of the data volumes (optional): enables the erasure bound check
 #   ACC_NODES         space separated node container names (optional): enables the durability setting check; with
 #                     ACC_DESTRUCTIVE=1 also the kill cycles (kills those containers!)
+#   ACC_MULTIPART_ACTIONS  true when the stack runs with the multipart actions in the policy (default true, like the profile): the
+#                     multipart check expects the list and abort calls to work; with false it only records what the key can do
 #   ACC_DESTRUCTIVE   1 to run the kill cycles (default 0)
 #   ACC_KILL_CYCLES   number of kill cycles (default 3)
 #   ACC_ERASURE_OVERWRITE  1 to wait for an overwritten 3 MiB object to disappear (up to 330 s, default 1 when ACC_VOLUMES is set)
@@ -100,7 +102,7 @@ done < "$work/sdk.log"
 run_check item4.sdk-battery "$work/sdk.log" "$rc"
 
 # ---- item 4: rclone as the restricted user (same endpoint, a second prefix as the backup target)
-BKP_SUFFIX=-bkp BKP_SAME_ENDPOINT=1 bash "$here/run-rclone.sh" base "$net" "$endpoint" "$bucket" "$creds" "$net" "$endpoint" "$bucket" "$creds" "$ca" > "$work/rclone.log" 2>&1
+BKP_SUFFIX=-bkp BKP_SAME_ENDPOINT=1 bash "$here/run-rclone.sh" "$([ "${ACC_MULTIPART_ACTIONS:-true}" = true ] && echo multipart || echo base)" "$net" "$endpoint" "$bucket" "$creds" "$net" "$endpoint" "$bucket" "$creds" "$ca" > "$work/rclone.log" 2>&1
 run_check item4.rclone "$work/rclone.log" $?
 
 # ---- item 2/3 effects visible from outside: anonymous access refused, init policy is in force
@@ -128,6 +130,27 @@ PY_DOCKER_OPTS=(-v "$creds:/s/app.env:ro")
 [ -z "$ca" ] || PY_DOCKER_OPTS+=(-v "$ca:/s/ca.pem:ro")
 run_py "$net" "$here/py/sts_check.py" > "$work/sts.log" 2>&1
 run_check item3.sts-denied "$work/sts.log" $?
+
+# ---- item 3 (T12 h, f, g): clock skew, server-side encryption, interrupted multipart, all as the service key
+t12_check() { # t12_check <id> <mode>; extra mounts in PY_DOCKER_OPTS; exit 3 from the tool means "could not judge"
+    run_py "$net" "$here/py/t12_extra.py" "$2" > "$work/t12-$2.log" 2>&1
+    local rc=$?
+    if [ "$rc" -eq 3 ]; then report "$1" SKIP "$(grep -m1 '^INFO' "$work/t12-$2.log" | cut -c1-200)"; else run_check "$1" "$work/t12-$2.log" "$rc"; fi
+}
+PY_ENV=(-e "S3_ENDPOINT=$endpoint" -e "S3_BUCKET=$bucket" -e APP_ENV=/s/app.env -e "EXPECT_MULTIPART_ACTIONS=${ACC_MULTIPART_ACTIONS:-true}" -e "S3_CA_FILE=${ca:+/s/ca.pem}")
+PY_DOCKER_OPTS=(-v "$creds:/s/app.env:ro")
+[ -z "$ca" ] || PY_DOCKER_OPTS+=(-v "$ca:/s/ca.pem:ro")
+t12_check item3.clock-skew skew
+if [ -n "$rootcreds" ]; then
+    PY_ENV+=(-e ROOT_ACCESS_KEY_FILE=/s/ra -e ROOT_SECRET_KEY_FILE=/s/rs)
+    PY_DOCKER_OPTS+=(-v "$work/ra:/s/ra:ro" -v "$work/rs:/s/rs:ro")
+fi
+t12_check item3.multipart-uploads multipart
+if [ -n "${ACC_VOLUMES:-}" ]; then
+    i=0
+    for v in $ACC_VOLUMES; do PY_DOCKER_OPTS+=(-v "$v:/vols/$i:ro"); i=$((i + 1)); done
+fi
+t12_check item3.sse-no-kms sse
 
 # ---- item 6: erasure bound (needs the data volumes)
 if [ -n "${ACC_VOLUMES:-}" ]; then

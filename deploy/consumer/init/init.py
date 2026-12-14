@@ -7,7 +7,8 @@ Environment:
   POLICY_NAME                    name of the IAM policy (default app-<BUCKET>)
   ROOT_ACCESS_KEY_FILE, ROOT_SECRET_KEY_FILE   root credentials (files)
   APP_ACCESS_KEY_FILE, APP_SECRET_KEY_FILE     credentials of the service user (files)
-  INIT_EXTRA_MULTIPART_ACTIONS   "true" adds the three multipart management actions to the policy
+  INIT_EXTRA_MULTIPART_ACTIONS   "true" (the default) adds the three multipart management actions to the policy, so the
+                                 service key can list and abort its own uploads; "false" leaves them out
   INIT_READY_TIMEOUT             seconds to wait for the endpoint (default 120)
   INIT_VERIFY_TIMEOUT            seconds to wait until the service user works (default 180)
   INIT_REQUIRE_NO_BUCKET_POLICY  default "true": any bucket policy fails (the profile uses IAM alone).
@@ -89,7 +90,7 @@ def main() -> int:
         log("FAIL BUCKET is missing or not a valid bucket name")
         return 1
     policy_name = os.environ.get("POLICY_NAME") or f"app-{bucket}"
-    extra = os.environ.get("INIT_EXTRA_MULTIPART_ACTIONS", "false").lower() == "true"
+    extra = os.environ.get("INIT_EXTRA_MULTIPART_ACTIONS", "true").lower() == "true"
     ready_timeout = float(os.environ.get("INIT_READY_TIMEOUT", "120"))
     verify_timeout = float(os.environ.get("INIT_VERIFY_TIMEOUT", "180"))
     require_no_policy = os.environ.get("INIT_REQUIRE_NO_BUCKET_POLICY", "true").lower() == "true"
