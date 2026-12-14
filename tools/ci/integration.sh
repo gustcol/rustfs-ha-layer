@@ -127,9 +127,11 @@ compose_tree() { # compose_tree SUBNET_INDEX paths...
   local idx="$1" f="${work}/tree/deploy/compose/distributed.yaml"
   shift
   copy_tree deploy/compose deploy/haproxy "$@"
+  # distributed.yaml takes its subnet and the HAProxy address from the environment, so set those
+  # instead of adding a second ipam block.
   if [[ -n "${NET_PREFIX}" ]]; then
-    awk -v blk="$(ipam_block '    ' "${idx}")" '{ print } /^    driver: bridge$/ { print blk }' "${f}" >"${f}.new" && mv "${f}.new" "${f}"
-    grep -q "subnet: ${NET_PREFIX}.${idx}.0/24" "${f}" || { echo "integration: could not set the network of the stack" >&2; return 1; }
+    grep -q 'RUSTFS_NET_SUBNET' "${f}" || { echo "integration: ${f} has no RUSTFS_NET_SUBNET" >&2; return 1; }
+    export RUSTFS_NET_SUBNET="${NET_PREFIX}.${idx}.0/24" RUSTFS_PROXY_IP="${NET_PREFIX}.${idx}.250"
   fi
 }
 
