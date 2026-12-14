@@ -2,7 +2,8 @@
 # Network exposure of the stack.
 #   Published ports: only the HAProxy edge (and, in the read-only topology, the writer for
 #   uploads) unless ENC_DEBUG_PUBLISH=1. OpenBao, the stats page and the monitoring services are
-#   not published.
+#   not published. Exception: with the monitoring-grafana override in ENC_EXTRA_COMPOSE_FILES, Grafana
+#   may publish its UI, and only on 127.0.0.1.
 #   Reachability (from inside each container's network namespace):
 #     HAProxy cannot reach OpenBao; RustFS nodes can; with ENC_OBS=1 Prometheus cannot reach a
 #     node's S3 port or OpenBao, but can reach the collector and the HAProxy exporter; the otlp and mon networks are internal.
@@ -17,6 +18,17 @@ NODE=node0; [ "${ENC_TOPOLOGY}" = readonly ] && NODE=writer
 pub="$(docker ps --format '{{.Names}} {{.Ports}}' --filter "name=^${P}-" | awk '/->/ { n = $1; sub("^'"${P}"'-", "", n); print n }' | sort | tr '\n' ' ')"
 info "containers with a published port: ${pub}"
 want="haproxy "
+# The container hardening override docker-compose.hardening.monitoring-grafana.yml publishes the Grafana UI on
+# a loopback port on purpose. When that file is in use, grafana-1 may publish, but only on 127.0.0.1.
+case "${ENC_EXTRA_COMPOSE_FILES:-}" in
+  *monitoring-grafana*)
+    gports="$(docker ps --format '{{.Ports}}' --filter "name=^${P}-grafana-1\$" | tr ',' '\n' | grep -- '->' | sed 's/^ *//')"
+    if [ -n "${gports}" ]; then
+      nonloop="$(printf '%s\n' "${gports}" | grep -vc '^127\.0\.0\.1:' || true)"
+      check_eq "the Grafana UI is published on loopback only (monitoring-grafana override)" "0" "${nonloop}"
+      pub="$(printf '%s' "${pub}" | sed 's/grafana-1 //')"
+    fi ;;
+esac
 [ "${ENC_TOPOLOGY}" = readonly ] && want="haproxy writer "
 if [ -n "${ENC_DEBUG_PUBLISH:-}" ] && [ "${ENC_DEBUG_PUBLISH}" = 1 ]; then info "ENC_DEBUG_PUBLISH=1: expecting extra published ports"; else check_eq "only the edge (and the writer in the read-only topology) publish a port" "${want}" "${pub}"; fi
 
