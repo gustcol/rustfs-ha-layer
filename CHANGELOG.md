@@ -4,7 +4,10 @@ All notable changes to this project are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are the upstream RustFS version
 the layer sits on, plus `-ha.N` for the layer's own releases.
 
-## [Unreleased]
+## [1.0.7-ha.2] - 2026-12-14
+
+Same upstream image and digest as 1.0.7-ha.1. Validated with the local CI gate (every lint job and all
+integration suites, including the kind job) on a Linux host, since hosted CI was not available.
 
 ### Added
 - Consumer profile: three more access checks in the acceptance script. A request signed more than 15 minutes
@@ -21,6 +24,17 @@ the layer sits on, plus `-ha.N` for the layer's own releases.
 - Consumer profile: `INIT_EXTRA_MULTIPART_ACTIONS` now defaults to true. The service key could already start a
   multipart upload with `s3:PutObject`, but could not list or abort it, so an abandoned upload needed the root key
   to clean up. Set it to false for the old policy.
+
+### Fixed
+- CI tooling: with `CI_NET_PREFIX` set, the distributed compose file got a second `ipam` block and was rejected;
+  the subnet and the HAProxy address are now set through `RUSTFS_NET_SUBNET` and `RUSTFS_PROXY_IP`.
+- CI tooling: in the preflight gate stack, HAProxy now gets the `CI_APPARMOR_PROFILE` too. On hosts whose stock
+  profile blocks unix sockets it could not create its master-worker socketpair and exited at start.
+- `scripts/pq/net-check.sh` accepts the loopback-only Grafana UI of the monitoring-grafana override, and
+  `docs/ENCRYPTION.md` says that HAProxy rejects the monitoring network right after accepting the connection.
+
+### Removed
+- The `layer-1.0.7` branch. Releases are tagged from `main`.
 
 ## [1.0.7-ha.1] - 2026-12-13
 

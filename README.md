@@ -15,7 +15,7 @@ profile, and the tests and write-ups behind each of them.
 > project or RustFS, Inc. RustFS 1.0.7 is the upstream project's software, and problems with it belong
 > upstream (see [SECURITY.md](SECURITY.md)).
 
-Release: `1.0.7-ha.1`, a pre-release. See [CHANGELOG.md](CHANGELOG.md) for what is in it.
+Release: `1.0.7-ha.2`, a pre-release. See [CHANGELOG.md](CHANGELOG.md) for what is in it.
 
 ## Who it is for
 
