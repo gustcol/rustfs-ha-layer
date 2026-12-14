@@ -1,7 +1,7 @@
 # rustfs-ha
 
 [![CI](https://github.com/gustcol/rustfs-ha/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gustcol/rustfs-ha/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v1.0.7--ha.1%20pre--release-orange)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.0.7--ha.2%20pre--release-orange)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 An HA, encryption and operations layer around the unmodified official
@@ -34,6 +34,51 @@ servers on one LAN, usually busy ones. Read [What was tested](#what-was-tested) 
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.svg">
   <img src="docs/images/overview-light.svg" alt="An S3 client talks to HAProxy, which balances over four RustFS nodes in one erasure set. Four optional parts hang off the cluster: OpenBao Transit for data keys, monitoring through a Collector, Prometheus and Grafana, a backup target filled by rclone, and a second site fed by asynchronous replication.">
 </picture>
+
+## RustFS 1.0.7 compared with MinIO
+
+One server, one drive, plain HTTP over loopback, default settings on both sides, 123 cells per server,
+each the median of three repetitions. MinIO is a community rebuild of `RELEASE.2025-10-15T17-29-55Z`,
+because official community images are no longer published.
+
+In short: RustFS is clearly faster at small reads and at listing, and uses much less memory. MinIO is
+faster at large reads and at writes. RustFS also makes more sync calls per object, a likely but unmeasured
+part of the write gap; that durable default is the one the [power-loss test](docs/CONSUMER-ACCEPTANCE.md)
+exercised, with no acknowledged object lost.
+
+| Workload | RustFS | MinIO | Who is ahead |
+|---|---|---|---|
+| GET 4 KiB, 1 client | 3,423 ops/s | 2,200 ops/s | RustFS, 1.6x |
+| GET 4 KiB, 16 clients (single URL) | 70,681 ops/s | 39,138 ops/s | RustFS, 1.8x |
+| GET 64 KiB, 16 clients | 40,920 ops/s | 27,953 ops/s | RustFS, 1.5x |
+| GET 4 KiB, 64 clients, p99 latency | 1.9 ms | 4.2 ms | RustFS |
+| LIST over 5,000 objects, 16 clients | 652 ops/s | 191 ops/s | RustFS, 3.4x |
+| LIST over 5,000 objects, 64 clients | 4,043 ops/s | 792 ops/s | RustFS, 5.1x |
+| GET 1 MiB, 16 clients | 3,221 ops/s | 5,080 ops/s | MinIO, 1.6x |
+| GET 16 MiB, 16 clients | 195 ops/s | 443 ops/s | MinIO, 2.3x (noisy) |
+| Range GET 64 KiB from 1 GiB, 16 clients | 4,290 ops/s | 5,478 ops/s | MinIO, 1.3x |
+| PUT, small and mid-size objects | | | MinIO, 1.2x to 4x (noisy, see below) |
+| Server CPU per GiB, small GETs | about 50 core-s | about 100 core-s | RustFS uses half |
+| Server peak memory, typical cell | 0.4 to 0.6 GiB | 2.5 to 3 GiB | RustFS uses about a fifth |
+
+What fits which workload:
+
+- Many small objects that are read often (thumbnails, documents, API payloads), or heavy listing: RustFS.
+- Large media files and bulk downloads: MinIO is faster on one node. Over a real network the link is likely
+  to be the limit before either server.
+- Write-heavy workloads: measure on your own hardware first. Every PUT cell was noisy on both servers.
+
+Before quoting a number:
+
+- The MinIO run happened while the shared host was busier (11 of its 123 cells crossed the heavy-load
+  threshold, none of the RustFS cells did). This favors RustFS, most of all in the write rows.
+- Reads came from a warm cache, on one drive, with no erasure coding, TLS or encryption. Distributed mode
+  was not measured.
+- RustFS issued about 2.4 to 4 `fsync` plus 1.2 to 2.5 `fdatasync` calls per PUT, MinIO one `fdatasync`.
+  Both are durable by default; the cost of RustFS's extra syncs was not measured on its own.
+
+Full tables, latency percentiles, flags and the commands to reproduce:
+[bench/results/BENCHMARK-MINIO.md](bench/results/BENCHMARK-MINIO.md).
 
 ## Highlights
 
@@ -281,21 +326,8 @@ Full method and tables: [bench/results/ENCRYPTION-PERFORMANCE.md](bench/results/
 
 ### Compared with MinIO
 
-One host, one drive, loopback, defaults on both sides, RustFS 1.0.7 against a MinIO community build
-(a third-party rebuild of `RELEASE.2025-10-15T17-29-55Z`, since official community images are no
-longer published). Ratios are medians of three repetitions.
-
-| Workload | Result |
-|---|---|
-| GET 4 KiB and 64 KiB | RustFS about 1.5 times the throughput, at about half the CPU per GiB |
-| LIST at concurrency 16 and 64 | RustFS 3 to 5 times the throughput |
-| GET 1 MiB and 16 MiB | MinIO 1.4 to 2 times the throughput |
-| PUT, mixed, multipart | MinIO higher in most cells, but these cells are noisy |
-| Peak memory | RustFS 0.2 to 1.6 GiB, MinIO 2.4 to 3.4 GiB |
-
-RustFS issues several sync calls per PUT where MinIO issues one, and the MinIO run saw heavier load
-from other tenants of the shared host. Read the limits before quoting a number:
-[bench/results/BENCHMARK-MINIO.md](bench/results/BENCHMARK-MINIO.md).
+See [RustFS 1.0.7 compared with MinIO](#rustfs-107-compared-with-minio) near the top of this page, and the
+full report in [bench/results/BENCHMARK-MINIO.md](bench/results/BENCHMARK-MINIO.md).
 
 ## Status by component
 
