@@ -25,8 +25,10 @@ patch_distributed() {
   local f="${work}/tree/deploy/compose/distributed.yaml"
   sed -i.bak '/^  haproxy:$/a\    ulimits: {nofile: {soft: 200000, hard: 200000}}' "${f}" && rm -f "${f}.bak"
   if [[ -n "${APPARMOR}" ]]; then
-    sed -i.bak "s/^    - no-new-privileges:true\$/&\n    - apparmor=${APPARMOR}/" "${f}" && rm -f "${f}.bak"
-    grep -q "apparmor=${APPARMOR}" "${f}" || { echo "integration: could not set the AppArmor profile" >&2; return 1; }
+    # Every service, HAProxy included: where the stock profile blocks unix sockets, HAProxy cannot
+    # create its master-worker socketpair either. Keep each service's own indentation.
+    sed -i.bak "s/^\( *\)- no-new-privileges:true\$/&\n\1- apparmor=${APPARMOR}/" "${f}" && rm -f "${f}.bak"
+    [[ "$(grep -c "apparmor=${APPARMOR}" "${f}")" -ge 2 ]] || { echo "integration: could not set the AppArmor profile" >&2; return 1; }
   fi
   grep -q 'nofile: {soft: 200000' "${f}" || { echo "integration: could not set the HAProxy file limit" >&2; return 1; }
 }
