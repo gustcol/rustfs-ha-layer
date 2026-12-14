@@ -1,5 +1,14 @@
 # Contributing
 
+## Reviews, suggestions and bug reports
+
+Outside review is the most useful contribution right now. [ROADMAP.md](ROADMAP.md) lists the open work
+and, at the end, the questions where another point of view helps most. Open an issue for a question, a
+wrong number, a claim that goes further than its evidence, or a test you would add. Say what you ran and
+on what, if you ran something. A pull request is welcome too; because most files are imported (see the
+next section), a change to an imported file may be applied at its source and imported, with credit in
+the commit message.
+
 ## How content gets here
 
 Most of this repository is imported. Work happens on branches of a RustFS working tree, and
