@@ -5,7 +5,7 @@
   "description": "Checks the seven storage operations of a single-application consumer with the AWS SDK for JavaScript v3",
   "type": "module",
   "dependencies": {
-    "@aws-sdk/client-s3": "3.1189.0"
+    "@aws-sdk/client-s3": "3.1193.0"
   },
   "engines": {
     "node": ">=22"
