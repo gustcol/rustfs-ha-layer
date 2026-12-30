@@ -1,7 +1,8 @@
 name: Image scan
 
-# Weekly vulnerability report for every image pinned by digest in the deploy files. It reports
-# (job summary and code scanning) and never fails, so it does not block anything.
+# Weekly vulnerability report for every image pinned by digest in the deploy files. Findings are
+# reported (job summary and code scanning) and do not fail the run. A scan or an upload that does not
+# happen does fail it. It is not a required check, so it blocks nothing.
 
 on:
   schedule:
@@ -19,44 +20,67 @@ env:
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 jobs:
-  scan:
+  list:
+    name: List pinned images
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      security-events: write
+    timeout-minutes: 5
+    outputs:
+      images: ${{ steps.list.outputs.images }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Scan pinned images
-        continue-on-error: true
+      - name: List
+        id: list
+        shell: bash
         run: |
-          mkdir -p sarif
-          mapfile -t images < <(git grep -h -o -E '[a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' -- deploy helm bench | sort -u)
+          # A name starts with a letter or a digit, so the "-" of "${VAR:-image}" is not part of it.
+          images="$(git grep -h -o -E '[a-z0-9][a-z0-9./_-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' -- deploy helm bench |
+            sort -u |
+            jq -R -s -c 'split("\n") | map(select(length > 0) | {ref: ., name: (split("@")[0] | gsub("[/:]"; "_"))})')"
+          [[ "$(jq length <<<"${images}")" -gt 0 ]] || { echo "no pinned image found" >&2; exit 1; }
+          echo "images=${images}" >>"$GITHUB_OUTPUT"
           {
-            echo "## Images pinned by digest"
-            echo
-          } >>"$GITHUB_STEP_SUMMARY"
-          for img in "${images[@]}"; do
-            name="$(echo "${img%%@*}" | tr '/:' '__')"
-            echo "### ${img%%@*}" >>"$GITHUB_STEP_SUMMARY"
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/sarif:/out" "$TRIVY_IMAGE" \
-              image --quiet --severity HIGH,CRITICAL --ignore-unfixed --format sarif \
-              --output "/out/${name}.sarif" "$img" || echo "scan failed for $img" >>"$GITHUB_STEP_SUMMARY"
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
-              image --quiet --severity HIGH,CRITICAL --ignore-unfixed --format table "$img" \
-              | sed 's/^/    /' >>"$GITHUB_STEP_SUMMARY" || true
-          done
-          {
-            echo
             echo "## Images without a digest (not scanned)"
             git grep -h -E '^\s*image:\s*[^$"]+' -- deploy | grep -v '@sha256:' | sed 's/^\s*/- /' | sort -u || true
           } >>"$GITHUB_STEP_SUMMARY"
+
+  scan:
+    name: Scan ${{ matrix.target.name }}
+    needs: list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        target: ${{ fromJSON(needs.list.outputs.images) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.target.ref }}
+        run: |
+          mkdir -p sarif
+          trivy() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/sarif:/out" "$TRIVY_IMAGE" \
+              image --quiet --severity HIGH,CRITICAL --ignore-unfixed "$@"
+          }
+          trivy --format sarif --output /out/image.sarif "$IMAGE"
+          test -s sarif/image.sarif
+          {
+            echo "### ${IMAGE%%@*}"
+            trivy --format table "$IMAGE" | sed 's/^/    /'
+          } >>"$GITHUB_STEP_SUMMARY"
+      # One category per image: code scanning refuses several runs that share one.
       - name: Upload to code scanning
-        if: always()
-        continue-on-error: true
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          sarif_file: sarif
-          category: pinned-images
+          sarif_file: sarif/image.sarif
+          category: pinned-images/${{ matrix.target.name }}
