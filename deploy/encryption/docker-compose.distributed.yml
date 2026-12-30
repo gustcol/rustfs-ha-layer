@@ -70,6 +70,12 @@ x-rustfs-base: &rustfs-base
 services:
   haproxy:
     image: "${HAPROXY_IMAGE:?run ./stack.sh init}"
+    # "maxconn 50000" needs about 100k file descriptors. Docker on Linux gives containers fewer,
+    # and HAProxy then exits at start.
+    ulimits:
+      nofile:
+        soft: 200000
+        hard: 200000
     container_name: "${COMPOSE_PROJECT_NAME}-haproxy"
     security_opt:
       - no-new-privileges:true

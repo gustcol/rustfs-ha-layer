@@ -150,7 +150,7 @@ run_distributed() {
   (umask 027; openssl rand -hex 32 >"${work}/iam-master-key")
   RUSTFS_IAM_MASTER_KEY_FILE="${work}/iam-master-key" RUSTFS_IAM_KEY_GID="$(id -g)"
   export RUSTFS_IAM_MASTER_KEY_FILE RUSTFS_IAM_KEY_GID
-  dcfiles=(-f distributed.yaml -f "${here}/compose-haproxy-nofile.yaml")
+  dcfiles=(-f distributed.yaml)
   [[ -z "${APPARMOR}" ]] || dcfiles+=(-f "$(apparmor_override)")
   dc() { docker compose "${dcfiles[@]}" "$@"; }
   diag() { dc ps -a; dc logs --no-color --tail 30; }
@@ -253,16 +253,16 @@ run_encryption() {
   # Own project names, so a stack someone runs from the source branch on the same Docker host
   # is not reused or torn down.
   sed -i.bak "s/^ENC_PROJECT_BASE=.*/ENC_PROJECT_BASE=${P}-enc/" "${enc}/.env" && rm -f "${enc}/.env.bak"
-  # Same HAProxy file limit as the base stack needs on Linux runners (see compose-haproxy-nofile.yaml).
-  cp "${here}/compose-haproxy-nofile.yaml" "${enc}/ci-haproxy-nofile.yml"
-  extra="-f ci-haproxy-nofile.yml"
+  extra=""
   if [[ -n "${NET_PREFIX}" ]]; then
     { echo "networks:"; echo "  default:"; ipam_block '    ' 43; } >"${enc}/ci-network.yml"
     extra="${extra} -f ci-network.yml"
   fi
   # shellcheck disable=SC2016  # ${KMS_FILE} is text in stack.sh, not a variable here
-  sed -i.bak "s#-f \"\${KMS_FILE}\")#-f \"\${KMS_FILE}\" ${extra})#" "${enc}/stack.sh" && rm -f "${enc}/stack.sh.bak"
-  grep -q ci-haproxy-nofile.yml "${enc}/stack.sh" || { echo "integration: could not add the HAProxy file limit" >&2; return 1; }
+  if [[ -n "${extra}" ]]; then
+    sed -i.bak "s#-f \"\${KMS_FILE}\")#-f \"\${KMS_FILE}\" ${extra})#" "${enc}/stack.sh" && rm -f "${enc}/stack.sh.bak"
+    grep -q ci-network.yml "${enc}/stack.sh" || { echo "integration: could not add the CI network" >&2; return 1; }
+  fi
   # The range check pipes "tail | head"; head exits first and tail prints "Broken pipe" for every
   # range check. Same bytes, no noise. Applied only while the imported script still has the old line.
   # shellcheck disable=SC2016  # the pattern is text in s3-roundtrip.sh
