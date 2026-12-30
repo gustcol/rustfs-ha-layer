@@ -168,8 +168,8 @@ creates the application user. Replication is asynchronous: after a hard kill of 
 write loop, 3 of 586 acknowledged writes (the last 0.3 to 1.5 s) were missing on the standby. They
 were still on the primary's disk and reached the standby 34 s after it restarted. A link cut of 180 s
 recovered by itself in 35 s with all 404 objects intact. Replication copies mistakes too, so it is not
-a backup. Setup, the replication user's policy, the runbooks and what was not tested (WAN latency, SSE
-objects, Object Lock) are in [TWO-SITE-REPLICATION.md](TWO-SITE-REPLICATION.md); the scripts are in
+a backup. Setup, the replication user's policy, the runbooks, the tests with SSE and Object Lock objects, and what was not
+tested (a WAN) are in [TWO-SITE-REPLICATION.md](TWO-SITE-REPLICATION.md); the scripts are in
 [deploy/two-site](../deploy/two-site/README.md).
 
 ## Backup and restore
@@ -255,15 +255,15 @@ shows up through HAProxy (`haproxy_server_status`) and through stale samples
 (`RustFSNodeMetricsStale`). With a `resolvers` section in HAProxy, a stopped container reads as
 `MAINT`, so the alerts treat "not UP" as down. The rules, their unit tests and a demo stack are in
 [deploy/observability](../deploy/observability/README.md); [MONITORING.md](MONITORING.md) lists what is
-not covered, including replica lag and certificate expiry. The thresholds are starting points, and the
-drive, quorum and heal alerts are unit tested, not triggered on a live multi-node cluster.
+not covered, including replica lag and certificate expiry. The thresholds are starting points. Most alerts
+were fired in live drills on a four-node cluster; the heal backlog alert only has a unit test.
 
 ## Kubernetes
 
 `helm/rustfs-ha` is a copy of the upstream chart at 1.0.7 with this project's changes. Distributed
 mode is a StatefulSet. Standalone mode is a Deployment, optionally read-only against another
-release's claim and scaled by an HPA. The chart passes lint and render checks in CI and has not been
-installed on a cluster. See [helm/README.md](../helm/README.md).
+release's claim and scaled by an HPA. CI runs lint and render checks and installs the chart on a
+kind cluster. It has not been installed on any other kind of cluster. See [helm/README.md](../helm/README.md).
 
 ## What depends on what
 

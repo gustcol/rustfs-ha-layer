@@ -1,12 +1,36 @@
 # Upstream security advisories mapped to RustFS 1.0.7
 
+**The pinned RustFS 1.0.7 is affected by nine advisories published on 2026-12-21.** The advisories say 1.1.0
+fixes all of them. This layer has not been tested in full on 1.1.0 yet and still pins 1.0.7.
+
+## Advisories that affect 1.0.7
+
+"Exposed" means a configuration of this layer, as shipped or as its documents describe, can be hit.
+
+| Advisory | Severity | What it is | Exposed? |
+| --- | --- | --- | --- |
+| [GHSA-5w3q-7xwp-p66h](https://github.com/rustfs/rustfs/security/advisories/GHSA-5w3q-7xwp-p66h) | high | A bucket policy could override an explicit IAM deny | Yes, if you deny an S3 action in an IAM policy and a bucket policy grants it. Reproduced on the pinned 1.0.7; 1.1.0 refuses. The shipped policies deny no S3 action and the consumer application key cannot set bucket policies. In the same test the Deny of `sts:*` held on both versions. |
+| [GHSA-j5h3-x9gm-6wg3](https://github.com/rustfs/rustfs/security/advisories/GHSA-j5h3-x9gm-6wg3) | high | Swift bulk operations skipped the container write check | No: Swift is a build feature that is neither a default nor in the upstream release build. Checked in the source, not against the image. |
+| [GHSA-qfcc-546r-4946](https://github.com/rustfs/rustfs/security/advisories/GHSA-qfcc-546r-4946) | high | Console PDF preview could run other content | No with the shipped compose files and chart, which turn the console off. Yes if you turn it on. Some test scripts start a throwaway node without that setting. |
+| [GHSA-f2x7-m8gh-p9q7](https://github.com/rustfs/rustfs/security/advisories/GHSA-f2x7-m8gh-p9q7) | medium | Staged multipart uploads could exceed a bucket quota | Only with a bucket hard quota. The layer sets none. |
+| [GHSA-552w-rwrw-7vcg](https://github.com/rustfs/rustfs/security/advisories/GHSA-552w-rwrw-7vcg) | medium | A tier bucket name could redirect outbound requests | Only if an administrator configures a remote storage tier. The layer configures none. |
+| [GHSA-273p-cwvc-x8f8](https://github.com/rustfs/rustfs/security/advisories/GHSA-273p-cwvc-x8f8) | medium | An incomplete legal hold update could clear a hold | Yes if you use Object Lock legal holds. The layer sets none outside the two-site tests. |
+| [GHSA-8j3r-vh3g-cf53](https://github.com/rustfs/rustfs/security/advisories/GHSA-8j3r-vh3g-cf53) | medium | Policy variables could widen a resource match | Only with policy variables such as `${aws:username}`. The shipped policies use none. |
+| [GHSA-6q2w-qq72-9qxc](https://github.com/rustfs/rustfs/security/advisories/GHSA-6q2w-qq72-9qxc) | medium | Table catalog credentials could outlive an identity change | The layer does not configure or use the table catalog. Whether it answers without configuration: not checked. |
+| [GHSA-q3g5-fj37-x2h4](https://github.com/rustfs/rustfs/security/advisories/GHSA-q3g5-fj37-x2h4) | medium | Delete recovery could stall on unrelated child objects | Possibly, on any 1.0.5 to 1.0.7 deployment, whatever the configuration. Not reproduced. |
+
+The patched image of the consumer profile carries the same 1.0.7 binary, so it is affected too. The 1.0.4 image of
+the replica stacks is in the range of all of these except q3g5 and qfcc.
+
+## First capture and method
+
 This closes the "security advisories" gate of the go/no-go list for a single-application consumer: every published
 advisory of the upstream project, mapped to the exact source of release 1.0.7 (upstream commit 03c8a1733, tag
 1.0.7), with a verdict and the place in the code where the fix was read.
 
-Captured on 2026-12-13. The list came from the public advisory endpoint of the upstream repository
+Captured on 2026-12-13 and extended on 2026-12-30. The list came from the public advisory endpoint of the upstream repository
 (`repos/rustfs/rustfs/security-advisories`, read only). It held 44 published advisories and nothing in another
-state. The mapping is `scripts/consumer/advisories-1.0.7.json`; the raw list is kept with the acceptance evidence.
+state; on 2026-12-30 it holds 53. The mapping is `scripts/consumer/advisories-1.0.7.json`; the raw list is kept with the acceptance evidence.
 
 ## Result
 
@@ -14,7 +38,7 @@ state. The mapping is `scripts/consumer/advisories-1.0.7.json`; the raw list is 
 | --- | --- |
 | Fixed in 1.0.7, verified | 44 |
 | Not applicable and not verified | 0 |
-| OPEN among the published advisories | 0 |
+| OPEN among the published advisories (the table above) | 9 |
 | Not fixed upstream, outside the published list, mitigated for the service key (GHSA-m77q-r63m-pj89) | 1 |
 
 33 of the 44 advisories touch authentication, IAM, policy or RPC. All 33 are verified as fixed in the code at the 1.0.7 tag.
@@ -22,8 +46,8 @@ Two verdicts rest on something other than the fork source: the two console advis
 embedded in the pinned image, and GHSA-w5fh-f8xh-5x3p was read in the s3s dependency, with its fix commit shown to be an
 ancestor of the pinned revision.
 
-The newest affected range in the published list ends at 1.0.1 (fixed in 1.0.2), so no published advisory covers 1.0.7.
-The checker described below backs that statement.
+The 44 of the first capture have affected ranges that end at 1.0.1 or earlier. The nine published later cover 1.0.7,
+and `scripts/consumer/advisories-check.sh 1.0.7` now fails because of them.
 
 ## Items to read before a decision
 

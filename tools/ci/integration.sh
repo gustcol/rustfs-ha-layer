@@ -3,11 +3,13 @@
 # trip through it, and tears it down again. The last line of the output is always
 #   PASS integration MODE in Ns      or      FAIL integration MODE: step 'NAME' (status N) ...
 #
-#   tools/ci/integration.sh [MODE]        MODE: distributed (default), hardened, encryption, backup, backup-large, kubernetes
+#   tools/ci/integration.sh [MODE]        MODE: distributed (default), quickstart, hardened, encryption, backup, backup-large, kubernetes
 #   KEEP=1 tools/ci/integration.sh MODE   leave the stack running
 #   tools/ci/run-local.sh MODE|all        the same thing on a Docker host, see tools/ci/README.md
 #
 #   distributed  4 RustFS nodes behind HAProxy; HAProxy must see all four up; S3 smoke test.
+#   quickstart   the commands of the Quick start section of README.md, run as written (ports 8090
+#                and 8405 must be free).
 #   hardened     the same stack with deploy/hardening applied (non-root, read-only root fs,
 #                credentials as files); checks those properties, then the S3 smoke test.
 #   encryption   deploy/encryption distributed stack, hybrid PQ TLS at the edge, SSE-S3 with
@@ -162,6 +164,25 @@ run_distributed() {
   ENDPOINT="http://127.0.0.1:${RUSTFS_PROXY_PORT}" "${here}/s3-smoke.sh"
 }
 
+# The quick start of the top README, as written, on a copy of the tree.
+run_quickstart() {
+  compose_tree 47
+  cp "${root}/README.md" "${work}/tree/README.md"
+  export RUSTFS_PROJECT_NAME="${RUSTFS_PROJECT_NAME:-${P}-quick}"
+  local script="${work}/quickstart.sh"
+  "${here}/readme-quickstart.sh" "${work}/tree/README.md" >"${script}"
+  # Hosts that need an AppArmor profile get it as one more compose file; nothing else changes.
+  if [[ -n "${APPARMOR}" ]]; then
+    sed "s#-f distributed.yaml#-f distributed.yaml -f $(apparmor_override)#" "${script}" >"${script}.aa"
+    mv "${script}.aa" "${script}"
+  fi
+  diag() { (cd "${work}/tree/deploy/compose" && docker compose -f distributed.yaml ps -a && docker compose -f distributed.yaml logs --no-color --tail 30); }
+  down() { (cd "${work}/tree/deploy/compose" && docker compose -f distributed.yaml down -v --remove-orphans); }
+  step "run the README quick start"
+  (cd "${work}/tree" && bash -euo pipefail "${script}")
+  echo
+}
+
 run_hardened() {
   local c user ro
   secrets="${work}/secrets"
@@ -308,6 +329,7 @@ run_backup() {
 
 case "${mode}" in
   distributed) run_distributed ;;
+  quickstart) run_quickstart ;;
   preflight) run_preflight ;;
   consumer) run_consumer ;;
   twosite) run_twosite ;;

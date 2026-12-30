@@ -26,6 +26,7 @@ private-policy*
 
 # Run output.
 deploy/compose/benchmark-results/
+deploy/compose/.iam-master-key
 bench/harness/out/
 .cache/
 *.tgz
