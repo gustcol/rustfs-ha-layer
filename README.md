@@ -19,10 +19,6 @@ Release: `1.0.7-ha.2`, a pre-release. See [CHANGELOG.md](CHANGELOG.md) for what 
 What comes next, and where reviews and suggestions help most: [ROADMAP.md](ROADMAP.md).
 Questions, corrections and ideas: [issue #4](https://github.com/gustcol/rustfs-ha-layer/issues/4).
 
-Project site: <https://www.rustfs-ha.com>. A sister project, [sealcmd](https://www.sealcmd.com), is an S3
-command line client that is still in development and not released. No claim is made here about how it works
-with this layer.
-
 ## Who it is for
 
 - Operators who want to run RustFS 1.0.7 behind HAProxy with failure behavior that has been measured.
