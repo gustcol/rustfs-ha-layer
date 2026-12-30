@@ -50,6 +50,13 @@ ownership from the image. Bind-mounted data directories must be owned by uid and
 containers also raise the open files limit to 65536; with the default of 1024 RustFS logs that its file
 descriptor cache is disabled.
 
+HAProxy asks for a limit of 200000 open files, because the configs set `maxconn 50000`. A rootful Docker
+daemon grants it even when its default is lower. Rootless Docker, or a daemon that is not allowed to raise the
+limit that far, refuses to start the container. In that case lower both together: set `maxconn` in the HAProxy
+config and the `nofile` ulimit of the `haproxy` service in the compose file, with the ulimit at least twice
+`maxconn` plus a few hundred. For example, `maxconn 20000` fits under a limit of 65536. With a limit that is
+too low for `maxconn`, HAProxy exits with `Cannot raise FD limit`.
+
 ## Approach A: distributed
 
 Four nodes, four drives each (`RUSTFS_VOLUMES=http://node{0...3}:9000/data/rustfs{0...3}`), so 16 drives in one
