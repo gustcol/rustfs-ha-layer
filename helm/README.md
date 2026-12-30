@@ -60,7 +60,7 @@ The service exposes the console port only when `config.rustfs.console_enable` is
 
 ## Installing on Kubernetes
 
-The chart installs and runs on a real cluster. It was tested on kind (Kubernetes 1.37, one control plane and
+The chart installs and runs on kind, the only kind of cluster it has been tried on. The test used (Kubernetes 1.37, one control plane and
 four workers); CI repeats the install on every push (job "Kubernetes (kind)", `tools/ci/integration.sh kubernetes`).
 Things to know before the first install:
 

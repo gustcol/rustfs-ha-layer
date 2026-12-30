@@ -1,6 +1,6 @@
 # Integration checks
 
-The integration jobs of CI (`Integration (distributed)`, `(hardened)`, `(encryption)`, `(backup)`,
+The integration jobs of CI (`Integration (distributed)`, `(quickstart)`, `(hardened)`, `(encryption)`, `(backup)`,
 `(preflight)`, `(consumer)`, `(twosite)`, `(extkms)`, `(hsm)` and `(kmsha)`, plus `Kubernetes (kind)`) are one script, `integration.sh MODE`. You can run the same script, with the same
 images and environment, on a Docker host before you push.
 
@@ -34,6 +34,7 @@ logs (`tail -f`), and each suite stays bounded.
 | Mode | What it checks |
 | --- | --- |
 | `distributed` | 4 RustFS nodes behind HAProxy, all four up, S3 smoke test |
+| `quickstart` | The commands of the Quick start section of `README.md`, run as written |
 | `hardened` | the same stack with `deploy/hardening`: non-root, read-only root, credentials as files |
 | `encryption` | `deploy/encryption` with hybrid post-quantum TLS and SSE-S3 (OpenBao Transit): multipart, range and copy on encrypted objects |
 | `backup` | small and self-contained (`backup-ci.sh`): seed about 150 objects, full backup, incremental, the delete guard (refused with exit 3, applied with `ALLOW_MASS_DELETE=1`), restore into an empty server, point-in-time restore. Every restore is checked by an independent client (own SigV4 code) that lists, downloads and hashes each object against the manifest |

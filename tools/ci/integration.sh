@@ -3,11 +3,13 @@
 # trip through it, and tears it down again. The last line of the output is always
 #   PASS integration MODE in Ns      or      FAIL integration MODE: step 'NAME' (status N) ...
 #
-#   tools/ci/integration.sh [MODE]        MODE: distributed (default), hardened, encryption, backup, backup-large, kubernetes
+#   tools/ci/integration.sh [MODE]        MODE: distributed (default), quickstart, hardened, encryption, backup, backup-large, kubernetes
 #   KEEP=1 tools/ci/integration.sh MODE   leave the stack running
 #   tools/ci/run-local.sh MODE|all        the same thing on a Docker host, see tools/ci/README.md
 #
 #   distributed  4 RustFS nodes behind HAProxy; HAProxy must see all four up; S3 smoke test.
+#   quickstart   the commands of the Quick start section of README.md, run as written (ports 8090
+#                and 8405 must be free).
 #   hardened     the same stack with deploy/hardening applied (non-root, read-only root fs,
 #                credentials as files); checks those properties, then the S3 smoke test.
 #   encryption   deploy/encryption distributed stack, hybrid PQ TLS at the edge, SSE-S3 with
@@ -148,7 +150,7 @@ run_distributed() {
   (umask 027; openssl rand -hex 32 >"${work}/iam-master-key")
   RUSTFS_IAM_MASTER_KEY_FILE="${work}/iam-master-key" RUSTFS_IAM_KEY_GID="$(id -g)"
   export RUSTFS_IAM_MASTER_KEY_FILE RUSTFS_IAM_KEY_GID
-  dcfiles=(-f distributed.yaml -f "${here}/compose-haproxy-nofile.yaml")
+  dcfiles=(-f distributed.yaml)
   [[ -z "${APPARMOR}" ]] || dcfiles+=(-f "$(apparmor_override)")
   dc() { docker compose "${dcfiles[@]}" "$@"; }
   diag() { dc ps -a; dc logs --no-color --tail 30; }
@@ -160,6 +162,25 @@ run_distributed() {
   wait_servers "${HAPROXY_STATS_PORT}" rustfs_distributed "${HAPROXY_STATS_PASSWORD}" 4
   step "S3 smoke test"
   ENDPOINT="http://127.0.0.1:${RUSTFS_PROXY_PORT}" "${here}/s3-smoke.sh"
+}
+
+# The quick start of the top README, as written, on a copy of the tree.
+run_quickstart() {
+  compose_tree 47
+  cp "${root}/README.md" "${work}/tree/README.md"
+  export RUSTFS_PROJECT_NAME="${RUSTFS_PROJECT_NAME:-${P}-quick}"
+  local script="${work}/quickstart.sh"
+  "${here}/readme-quickstart.sh" "${work}/tree/README.md" >"${script}"
+  # Hosts that need an AppArmor profile get it as one more compose file; nothing else changes.
+  if [[ -n "${APPARMOR}" ]]; then
+    sed "s#-f distributed.yaml#-f distributed.yaml -f $(apparmor_override)#" "${script}" >"${script}.aa"
+    mv "${script}.aa" "${script}"
+  fi
+  diag() { (cd "${work}/tree/deploy/compose" && docker compose -f distributed.yaml ps -a && docker compose -f distributed.yaml logs --no-color --tail 30); }
+  down() { (cd "${work}/tree/deploy/compose" && docker compose -f distributed.yaml down -v --remove-orphans); }
+  step "run the README quick start"
+  (cd "${work}/tree" && bash -euo pipefail "${script}")
+  echo
 }
 
 run_hardened() {
@@ -232,16 +253,16 @@ run_encryption() {
   # Own project names, so a stack someone runs from the source branch on the same Docker host
   # is not reused or torn down.
   sed -i.bak "s/^ENC_PROJECT_BASE=.*/ENC_PROJECT_BASE=${P}-enc/" "${enc}/.env" && rm -f "${enc}/.env.bak"
-  # Same HAProxy file limit as the base stack needs on Linux runners (see compose-haproxy-nofile.yaml).
-  cp "${here}/compose-haproxy-nofile.yaml" "${enc}/ci-haproxy-nofile.yml"
-  extra="-f ci-haproxy-nofile.yml"
+  extra=""
   if [[ -n "${NET_PREFIX}" ]]; then
     { echo "networks:"; echo "  default:"; ipam_block '    ' 43; } >"${enc}/ci-network.yml"
     extra="${extra} -f ci-network.yml"
   fi
   # shellcheck disable=SC2016  # ${KMS_FILE} is text in stack.sh, not a variable here
-  sed -i.bak "s#-f \"\${KMS_FILE}\")#-f \"\${KMS_FILE}\" ${extra})#" "${enc}/stack.sh" && rm -f "${enc}/stack.sh.bak"
-  grep -q ci-haproxy-nofile.yml "${enc}/stack.sh" || { echo "integration: could not add the HAProxy file limit" >&2; return 1; }
+  if [[ -n "${extra}" ]]; then
+    sed -i.bak "s#-f \"\${KMS_FILE}\")#-f \"\${KMS_FILE}\" ${extra})#" "${enc}/stack.sh" && rm -f "${enc}/stack.sh.bak"
+    grep -q ci-network.yml "${enc}/stack.sh" || { echo "integration: could not add the CI network" >&2; return 1; }
+  fi
   # The range check pipes "tail | head"; head exits first and tail prints "Broken pipe" for every
   # range check. Same bytes, no noise. Applied only while the imported script still has the old line.
   # shellcheck disable=SC2016  # the pattern is text in s3-roundtrip.sh
@@ -308,6 +329,7 @@ run_backup() {
 
 case "${mode}" in
   distributed) run_distributed ;;
+  quickstart) run_quickstart ;;
   preflight) run_preflight ;;
   consumer) run_consumer ;;
   twosite) run_twosite ;;

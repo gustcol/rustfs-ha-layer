@@ -95,6 +95,12 @@ x-rustfs-replica: &rustfs-replica
 services:
   haproxy:
     image: haproxy:3.2.28-alpine@sha256:eafff59d618230cbbfac285637a1d4e8320b44f36d5fafde41926e86b2bb126e
+    # "maxconn 50000" needs about 100k file descriptors. Docker on Linux gives containers fewer,
+    # and HAProxy then exits at start.
+    ulimits:
+      nofile:
+        soft: 200000
+        hard: 200000
     ports:
       - "${RUSTFS_BIND_ADDR:-127.0.0.1}:${RUSTFS_PROXY_PORT:-8090}:8080"
       - "${RUSTFS_BIND_ADDR:-127.0.0.1}:${HAPROXY_STATS_PORT:-8405}:8404"

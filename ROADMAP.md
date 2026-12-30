@@ -7,15 +7,17 @@ matters and what "done" would look like.
 **Reviews, suggestions and corrections are welcome.** See [Feedback wanted](#feedback-wanted) at the end for
 the questions where outside input would help most, and [CONTRIBUTING.md](CONTRIBUTING.md) for how to send it.
 
-## Next version: 1.0.7-ha.3 or the first release on RustFS 1.0.8
+## Next version: 1.1.0-ha.1, on RustFS 1.1.0
 
 ### Upstream and images
 
-- [ ] **Track the next RustFS release.** Rerun the whole gate (lint, every integration suite, the kind job,
-  the consumer acceptance, power loss and the upgrade test) on it before moving the digest pin.
-  Done when the pin moves with a passing gate, or the reasons not to move are written down.
-- [ ] **Recheck the published advisories against the new release** with `scripts/consumer/advisories-check.sh`,
-  including the STS AssumeRole advisory that is still open on 1.0.7 and mitigated here by a Deny of `sts:*`.
+- [ ] **Move to RustFS 1.1.0**, released on 2026-12-18. It fixes the nine advisories of 2026-12-21 that
+  cover the pinned 1.0.7 (see [SECURITY.md](SECURITY.md#advisories-that-affect-the-pinned-rustfs)). Rerun the
+  whole gate (lint, every integration suite, the kind job, the consumer acceptance, power loss, upgrade and
+  rollback) before moving the digest pin. Done when the pin moves with a passing gate, or the reasons not to
+  move are written down.
+- [ ] **Recheck the advisories against 1.1.0** with `scripts/consumer/advisories-check.sh`, including the STS
+  AssumeRole problem that is not fixed in 1.0.7 and is mitigated here by a Deny of `sts:*`.
 - [ ] **Report upstream what this layer works around**: `/health/ready` answering 200 without write quorum,
   DELETE refused on a full drive, read-only data directories refused, `Vary: Origin` with no
   `Cache-Control` on object GETs, the KMS circuit breaker delay, and keys in logs at debug level.
@@ -62,8 +64,8 @@ the questions where outside input would help most, and [CONTRIBUTING.md](CONTRIB
 
 ### Operations
 
-- [ ] **Hosted CI.** CI currently runs on a Linux host with `tools/ci/run-local.sh` because hosted runners
-  were not available. Bring hosted CI back, or add an equivalent pipeline for a self-hosted GitLab.
+- [ ] **The same checks for a self-hosted GitLab.** CI runs on GitHub Actions; `tools/ci/run-local.sh` runs
+  the integration suites on a Linux host. There is no pipeline file for GitLab.
 - [ ] **Explain or fix the log-level filter oddity**: `info,rustfs::storage::access=error` does not behave
   like `warn,rustfs::storage::access=error` for the access log target.
 - [ ] **HSM seal without RSA.** The tested YubiHSM 2 has no AES-GCM, so the OpenBao seal uses RSA, which is
@@ -73,7 +75,8 @@ the questions where outside input would help most, and [CONTRIBUTING.md](CONTRIB
 
 ## Feedback wanted
 
-These are the places where a review or a different point of view would help most:
+Comment on the pinned [issue #4](https://github.com/gustcol/rustfs-ha-layer/issues/4). These are the places
+where a review or a different point of view would help most:
 
 1. **Threat model.** Is anything important missing from [docs/ENCRYPTION.md](docs/ENCRYPTION.md) and
    [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md)? What would you attack first?
@@ -87,5 +90,5 @@ These are the places where a review or a different point of view would help most
    [docs/TWO-SITE-REPLICATION.md](docs/TWO-SITE-REPLICATION.md) something you would run at 3 a.m.?
 6. **Priorities.** Which of the items above would you need first, and which would you drop?
 
-Open an issue with the question number in the title, or comment on an existing one. Reports of wrong
+Put the question number in your comment, or open a separate issue for a longer one. Reports of wrong
 numbers, unclear text and claims that go further than the evidence are as welcome as code.

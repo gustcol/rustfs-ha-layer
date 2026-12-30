@@ -17,6 +17,7 @@ profile, and the tests and write-ups behind each of them.
 
 Release: `1.0.7-ha.2`, a pre-release. See [CHANGELOG.md](CHANGELOG.md) for what is in it.
 What comes next, and where reviews and suggestions help most: [ROADMAP.md](ROADMAP.md).
+Questions, corrections and ideas: [issue #4](https://github.com/gustcol/rustfs-ha-layer/issues/4).
 
 ## Who it is for
 
@@ -232,14 +233,20 @@ takes a few minutes, most of it pulling images.
 
 ```bash
 cd deploy/compose
-cp .env.example .env
-# fill in .env, for example:
-#   RUSTFS_ACCESS_KEY=$(openssl rand -hex 12)
-#   RUSTFS_SECRET_KEY=$(openssl rand -hex 24)
-#   HAPROXY_STATS_PASSWORD=$(openssl rand -hex 16)
+umask 077
+# .env is written anew each time; .env.example lists every other variable
+{ echo RUSTFS_ACCESS_KEY="$(openssl rand -hex 12)"
+  echo RUSTFS_SECRET_KEY="$(openssl rand -hex 24)"
+  echo HAPROXY_STATS_PASSWORD="$(openssl rand -hex 16)"
+  echo RUSTFS_IAM_KEY_GID="$(id -g)"; } > .env
+# the IAM master key is created once: a new key cannot read IAM data written with the old one
+[ -e .iam-master-key ] || (umask 027; openssl rand -hex 32 > .iam-master-key)
 docker compose -f distributed.yaml up -d --wait
-curl -fsS http://127.0.0.1:8090/health/ready
+curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8090/health/ready
 ```
+
+`/health/ready` can answer 503 for a few seconds after `up --wait` returns, which is why the last line
+retries.
 
 S3 clients use `http://127.0.0.1:8090`. The HAProxy stats page is at
 `http://127.0.0.1:8405/stats` (user `admin`). `docker compose -f distributed.yaml down -v` removes
@@ -342,7 +349,7 @@ the piece is not in this repository yet.
 | Distributed cluster behind HAProxy, 4 nodes, erasure coded | tested | [deploy/compose](deploy/compose/README.md) | CI runs an S3 smoke test through HAProxy. The compose stack bypasses the shared-disk check, so it tests behavior, not availability. |
 | Read-only replicas | tested with caveats | [docs/REPLICA-CONSISTENCY.md](docs/REPLICA-CONSISTENCY.md) | 1.0.4 replica image only. Bucket configuration on replicas can be stale. |
 | HAProxy response cache | experimental | [deploy/haproxy/cached.cfg](deploy/haproxy/cached.cfg) | Never used for a request with credentials or a query string, so presigned URLs are not cached. Stores only responses marked `public`. RustFS 1.0.7 sends `Vary: Origin`, and with `process-vary off` HAProxy refuses to store such a response, so on 1.0.7 it stores nothing. No invalidation for what it does store, up to 5 minutes. Ran in a benchmark with 1.0.4 replicas. |
-| TLS with hybrid key exchange, SSE-S3 and SSE-C | tested with caveats | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | The runtime scripts in `scripts/pq` run by hand, and CI runs an encrypted round trip. Authentication is classical. Performance not measured. |
+| TLS with hybrid key exchange, SSE-S3 and SSE-C | tested with caveats | [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | The runtime scripts in `scripts/pq` run by hand, and CI runs an encrypted round trip. Authentication is classical. Performance only partly measured: encryption at rest on one node, in a [draft report](bench/results/ENCRYPTION-PERFORMANCE.md); TLS not measured. |
 | HSM-sealed OpenBao | tested with caveats | [docs/HSM-YUBIHSM.md](docs/HSM-YUBIHSM.md), [docs/ENCRYPTION.md](docs/ENCRYPTION.md) | One run on a real YubiHSM 2 (firmware 2.4.1, 27 of 27 checks) with the OpenBao 2.6.6 HSM build, and runs on SoftHSM2 (the 2.7.3 plugin path only on SoftHSM2). The device has no AES-GCM, so the seal uses RSA, which is not post-quantum. |
 | External key service: AWS KMS, Azure Key Vault, Google Cloud KMS, an existing OpenBao or Vault | tested with caveats | [docs/EXTERNAL-KMS.md](docs/EXTERNAL-KMS.md) | Every cloud result is from a local emulator (moto, Lowkey Vault, a community Cloud KMS emulator), none from a real cloud account. The OpenBao or Vault case ran against a local OpenBao server. Scripts for real accounts exist and have only had a dry run. |
 | Container hardening | tested with caveats | [docs/CONTAINER-HARDENING.md](docs/CONTAINER-HARDENING.md) | Two hosts. One needs a custom AppArmor profile. Helm values installed on a kind cluster only. Image scans find HIGH issues (see Known issues). |
@@ -358,6 +365,12 @@ the piece is not in this repository yet.
 
 ## Known issues
 
+- **The pinned RustFS 1.0.7 is affected by nine security advisories published on 2026-12-21**, three of them
+  high. The advisories say RustFS 1.1.0 fixes all nine. This layer has not been tested in full on 1.1.0 yet and
+  still pins 1.0.7. The most relevant one: a bucket policy can override an explicit IAM deny of an S3 action
+  (reproduced on the pinned image, fixed in 1.1.0; the `Deny sts:*` the consumer profile relies on held in the
+  same test). What each advisory means here: [SECURITY.md](SECURITY.md#advisories-that-affect-the-pinned-rustfs)
+  and [docs/ADVISORIES-1.0.7.md](docs/ADVISORIES-1.0.7.md).
 - **RustFS answers 200 on `/health/ready` while it cannot write** (lost write quorum, full drive).
   Workaround: the write canary and write-aware routing in [docs/HA-MITIGATIONS.md](docs/HA-MITIGATIONS.md). A real fix needs a
   RustFS change.
