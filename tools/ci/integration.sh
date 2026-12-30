@@ -171,6 +171,11 @@ run_quickstart() {
   export RUSTFS_PROJECT_NAME="${RUSTFS_PROJECT_NAME:-${P}-quick}"
   local script="${work}/quickstart.sh"
   "${here}/readme-quickstart.sh" "${work}/tree/README.md" >"${script}"
+  # The README names port 8090; a host that uses it can pick another with RUSTFS_PROXY_PORT.
+  if [[ -n "${RUSTFS_PROXY_PORT:-}" ]]; then
+    sed "s#127.0.0.1:8090#127.0.0.1:${RUSTFS_PROXY_PORT}#" "${script}" >"${script}.port"
+    mv "${script}.port" "${script}"
+  fi
   # Hosts that need an AppArmor profile get it as one more compose file; nothing else changes.
   if [[ -n "${APPARMOR}" ]]; then
     sed "s#-f distributed.yaml#-f distributed.yaml -f $(apparmor_override)#" "${script}" >"${script}.aa"
