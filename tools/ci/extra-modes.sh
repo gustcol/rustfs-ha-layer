@@ -19,18 +19,16 @@ remove_by_prefix() {
   return 0
 }
 
-# patch_distributed: in the work copy of deploy/compose/distributed.yaml, give HAProxy the file
-# limit it needs on stock Linux and, when a profile is set, run every container under it.
+# patch_distributed: in the work copy of deploy/compose/distributed.yaml, run every container
+# under the AppArmor profile, when one is set.
 patch_distributed() {
   local f="${work}/tree/deploy/compose/distributed.yaml"
-  sed -i.bak '/^  haproxy:$/a\    ulimits: {nofile: {soft: 200000, hard: 200000}}' "${f}" && rm -f "${f}.bak"
   if [[ -n "${APPARMOR}" ]]; then
     # Every service, HAProxy included: where the stock profile blocks unix sockets, HAProxy cannot
     # create its master-worker socketpair either. Keep each service's own indentation.
     sed -i.bak "s/^\( *\)- no-new-privileges:true\$/&\n\1- apparmor=${APPARMOR}/" "${f}" && rm -f "${f}.bak"
     [[ "$(grep -c "apparmor=${APPARMOR}" "${f}")" -ge 2 ]] || { echo "integration: could not set the AppArmor profile" >&2; return 1; }
   fi
-  grep -q 'nofile: {soft: 200000' "${f}" || { echo "integration: could not set the HAProxy file limit" >&2; return 1; }
 }
 
 # ---------------------------------------------------------------------------------------------
